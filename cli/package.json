@@ -1,0 +1,27 @@
+{
+  "name": "@tshop/cli",
+  "version": "0.1.0",
+  "private": true,
+  "bin": {
+    "tshop": "./src/bin.ts"
+  },
+  "type": "module",
+  "scripts": {
+    "tshop": "bun run src/bin.ts",
+    "check": "vp check",
+    "fmt": "vp fmt",
+    "lint": "vp lint",
+    "typecheck": "tsc --noEmit",
+    "test": "vp test run --passWithNoTests"
+  },
+  "dependencies": {
+    "@tshop/shared": "workspace:*"
+  },
+  "devDependencies": {
+    "@cloudflare/oxlint-config": "^0.2.0",
+    "@types/bun": "^1.4.5",
+    "@types/node": "^26.6.11",
+    "typescript": "^7.0.2",
+    "vite-plus": "^1.8.0"
+  }
+}

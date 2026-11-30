@@ -5,7 +5,9 @@ import {
   signPointer,
 } from "./signing";
 import type { UnsignedPointer } from "./signing";
+import { CATEGORY_ORDER } from "./types";
 import type {
+  AssetKind,
   CapabilityTag,
   Catalog,
   CategoryFrame,
@@ -26,12 +28,6 @@ const DEFAULT_APK_BASE_URL = "/apk";
 const DEFAULT_MIN_CLIENT_VERSION_CODE = 1;
 const DEFAULT_STATS_URL = "https://stats.tshop.local/";
 const MAX_CHANGELOGS_PER_ENTRY = 5;
-const CATEGORY_ORDER: ReadonlyArray<CategoryId> = [
-  "Emulators",
-  "Frontends",
-  "Games",
-  "Utilities",
-];
 const ART_FILENAME_PATTERN = /^[a-f0-9]{64}\.(webp|png|jpg|jpeg)$/;
 const SHA256_HEX_PATTERN = /^[a-f0-9]{64}$/;
 
@@ -158,9 +154,7 @@ export interface SignedArtifacts {
   pointerJson: string;
 }
 
-type AssetKind = "icon" | "feature" | "screenshot";
-
-interface AppRow {
+export interface CompilerAppRow {
   package_name: string;
   slug: string;
   rehost_mode: RehostMode;
@@ -183,17 +177,17 @@ interface AppRow {
   approved_release_id: number | null;
 }
 
-interface CertRow {
+export interface CompilerCertRow {
   package_name: string;
   sha256_fingerprint: string;
 }
 
-interface CapabilityTagRow {
+export interface CompilerCapabilityTagRow {
   tag: string;
   label_i18n: string;
 }
 
-interface ReleaseRow {
+export interface CompilerReleaseRow {
   id: number;
   package_name: string;
   version_code: number | null;
@@ -204,7 +198,7 @@ interface ReleaseRow {
   variants_are_user_choice: number;
 }
 
-interface VariantRow {
+export interface CompilerVariantRow {
   release_id: number;
   sha256: string;
   size_bytes: number;
@@ -216,7 +210,7 @@ interface VariantRow {
   upstream_url: string;
 }
 
-interface AssetRow {
+export interface CompilerAssetRow {
   package_name: string;
   kind: AssetKind;
   sort_order: number;
@@ -226,7 +220,7 @@ interface AssetRow {
   height: number;
 }
 
-interface ClientReleaseRow {
+export interface CompilerClientReleaseRow {
   version_code: number;
   version_name: string;
   released_at: string;
@@ -266,13 +260,13 @@ export async function compileCatalog(
     assetRows,
     clientReleaseRows,
   ] = await Promise.all([
-    db.all<AppRow>(SELECT_PUBLISHED_APPS_SQL),
-    db.all<CertRow>(SELECT_ACTIVE_CERTS_SQL),
-    db.all<CapabilityTagRow>(SELECT_CAPABILITY_TAGS_SQL),
-    db.all<ReleaseRow>(SELECT_RELEASES_SQL),
-    db.all<VariantRow>(SELECT_VARIANTS_SQL),
-    db.all<AssetRow>(SELECT_ASSETS_SQL),
-    db.all<ClientReleaseRow>(SELECT_CURRENT_CLIENT_RELEASE_SQL),
+    db.all<CompilerAppRow>(SELECT_PUBLISHED_APPS_SQL),
+    db.all<CompilerCertRow>(SELECT_ACTIVE_CERTS_SQL),
+    db.all<CompilerCapabilityTagRow>(SELECT_CAPABILITY_TAGS_SQL),
+    db.all<CompilerReleaseRow>(SELECT_RELEASES_SQL),
+    db.all<CompilerVariantRow>(SELECT_VARIANTS_SQL),
+    db.all<CompilerAssetRow>(SELECT_ASSETS_SQL),
+    db.all<CompilerClientReleaseRow>(SELECT_CURRENT_CLIENT_RELEASE_SQL),
   ]);
 
   const certsByPackage = groupCertsByPackage(certRows);
@@ -353,11 +347,11 @@ export function buildSignedArtifacts(
 }
 
 function buildEntry(
-  app: AppRow,
+  app: CompilerAppRow,
   rank: number,
   activeCerts: ReadonlyArray<string>,
-  releasesById: ReadonlyMap<number, ReleaseRow>,
-  packageReleases: ReadonlyArray<ReleaseRow>,
+  releasesById: ReadonlyMap<number, CompilerReleaseRow>,
+  packageReleases: ReadonlyArray<CompilerReleaseRow>,
   variantsByReleaseId: ReadonlyMap<number, Array<Variant>>,
   assets: GroupedAssets | undefined,
 ): Entry {
@@ -434,7 +428,7 @@ function buildEntry(
 }
 
 function buildLandingInfo(
-  app: AppRow,
+  app: CompilerAppRow,
   rehostMode: RehostMode,
 ): LandingInfo | null {
   switch (rehostMode) {
@@ -460,7 +454,7 @@ function buildLandingInfo(
 }
 
 function buildRelease(
-  row: ReleaseRow | null,
+  row: CompilerReleaseRow | null,
   rehostMode: RehostMode,
   variantsByReleaseId: ReadonlyMap<number, Array<Variant>>,
 ): Release | null {
@@ -483,7 +477,7 @@ function buildRelease(
 }
 
 function buildChangelogs(
-  packageReleases: ReadonlyArray<ReleaseRow>,
+  packageReleases: ReadonlyArray<CompilerReleaseRow>,
 ): Array<Changelog> {
   return [...packageReleases]
     .sort(compareReleaseRowsDesc)
@@ -525,7 +519,7 @@ function buildCategoryFrames(
 }
 
 function buildClientRelease(
-  row: ClientReleaseRow | null,
+  row: CompilerClientReleaseRow | null,
 ): ClientRelease | null {
   if (row === null) {
     return null;
@@ -546,7 +540,7 @@ function buildClientRelease(
 }
 
 function groupCertsByPackage(
-  rows: ReadonlyArray<CertRow>,
+  rows: ReadonlyArray<CompilerCertRow>,
 ): Map<string, Array<string>> {
   const map = new Map<string, Array<string>>();
   for (const row of rows) {
@@ -561,9 +555,9 @@ function groupCertsByPackage(
 }
 
 function groupReleasesByPackage(
-  rows: ReadonlyArray<ReleaseRow>,
-): Map<string, Array<ReleaseRow>> {
-  const map = new Map<string, Array<ReleaseRow>>();
+  rows: ReadonlyArray<CompilerReleaseRow>,
+): Map<string, Array<CompilerReleaseRow>> {
+  const map = new Map<string, Array<CompilerReleaseRow>>();
   for (const row of rows) {
     const list = map.get(row.package_name);
     if (list) {
@@ -576,9 +570,9 @@ function groupReleasesByPackage(
 }
 
 function indexReleasesById(
-  rows: ReadonlyArray<ReleaseRow>,
-): Map<number, ReleaseRow> {
-  const map = new Map<number, ReleaseRow>();
+  rows: ReadonlyArray<CompilerReleaseRow>,
+): Map<number, CompilerReleaseRow> {
+  const map = new Map<number, CompilerReleaseRow>();
   for (const row of rows) {
     map.set(row.id, row);
   }
@@ -586,7 +580,7 @@ function indexReleasesById(
 }
 
 function groupVariantsByReleaseId(
-  rows: ReadonlyArray<VariantRow>,
+  rows: ReadonlyArray<CompilerVariantRow>,
 ): Map<number, Array<Variant>> {
   const map = new Map<number, Array<Variant>>();
   for (const row of rows) {
@@ -626,7 +620,7 @@ function groupVariantsByReleaseId(
 }
 
 function groupAssetsByPackage(
-  rows: ReadonlyArray<AssetRow>,
+  rows: ReadonlyArray<CompilerAssetRow>,
 ): Map<string, GroupedAssets> {
   const map = new Map<string, GroupedAssets>();
   const sorted = [...rows].sort((a, b) => a.sort_order - b.sort_order);
@@ -683,7 +677,7 @@ function formatArtUrl(assetRef: string): string {
   );
 }
 
-function compareAppRows(a: AppRow, b: AppRow): number {
+function compareAppRows(a: CompilerAppRow, b: CompilerAppRow): number {
   if (a.editorial_pin !== null && b.editorial_pin === null) {
     return -1;
   }
@@ -703,7 +697,10 @@ function compareAppRows(a: AppRow, b: AppRow): number {
   return a.slug.localeCompare(b.slug);
 }
 
-function compareReleaseRowsDesc(a: ReleaseRow, b: ReleaseRow): number {
+function compareReleaseRowsDesc(
+  a: CompilerReleaseRow,
+  b: CompilerReleaseRow,
+): number {
   if (a.version_code !== null && b.version_code === null) {
     return -1;
   }

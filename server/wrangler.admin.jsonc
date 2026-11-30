@@ -1,7 +1,7 @@
 {
-  "$schema": "./node_modules/wrangler/config-schema.json",
-  "name": "tshop-dev-server",
-  "main": "src/index.ts",
+  "$schema": "../node_modules/wrangler/config-schema.json",
+  "name": "tshop-admin",
+  "main": "src/admin-worker.ts",
   "compatibility_date": "2026-04-01",
   "compatibility_flags": ["nodejs_compat"],
   "observability": {

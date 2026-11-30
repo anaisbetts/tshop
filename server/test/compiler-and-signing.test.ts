@@ -3,11 +3,10 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { SQLInputValue } from "node:sqlite";
-import { describe, expect, it } from "vite-plus/test";
-import { buildSignedArtifacts, compileCatalog } from "../src/compiler";
-import type { CatalogQueryDb, SqlParam } from "../src/compiler";
 import {
+  buildSignedArtifacts,
   canonicalPointerBytes,
+  compileCatalog,
   derivePublicKeyBase64,
   DEV_KEY_ID,
   DEV_PRIVATE_SEED_BASE64,
@@ -15,8 +14,9 @@ import {
   sha256Hex,
   signPointer,
   verifyPointer,
-} from "../src/signing";
-import type { UnsignedPointer } from "../src/signing";
+} from "@tshop/shared";
+import type { CatalogQueryDb, SqlParam, UnsignedPointer } from "@tshop/shared";
+import { describe, expect, it } from "vite-plus/test";
 
 const CATALOG_MIGRATION_PATH = resolve(
   import.meta.dirname,

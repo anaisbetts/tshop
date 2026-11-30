@@ -5,9 +5,10 @@
   "type": "module",
   "scripts": {
     "dev": "vp dev --host 0.0.0.0 --port 8787",
-    "dev:wrangler": "wrangler dev --config wrangler.fallback.jsonc --ip 0.0.0.0 --port 8787",
     "build": "vp build",
-    "deploy": "vp exec void deploy --platform cloudflare",
+    "deploy": "bun run deploy:dl && bun run deploy:admin",
+    "deploy:dl": "wrangler deploy --config wrangler.dl.jsonc",
+    "deploy:admin": "wrangler deploy --config wrangler.admin.jsonc",
     "deploy:staging": "wrangler deploy --config wrangler.staging.jsonc",
     "prepare:void": "vp exec void prepare",
     "check": "vp check",
@@ -15,13 +16,12 @@
     "lint": "vp lint",
     "typecheck": "tsc --noEmit",
     "test": "vp test run",
-    "db:migrate:catalog": "wrangler d1 migrations apply tshop-catalog --local --config wrangler.fallback.jsonc",
-    "db:migrate:analytics": "wrangler d1 migrations apply tshop-analytics --local --config wrangler.fallback.jsonc",
-    "db:migrate": "bun run db:migrate:catalog && bun run db:migrate:analytics",
+    "db:migrate": "wrangler d1 migrations apply tshop-catalog --local --config wrangler.admin.jsonc && wrangler d1 migrations apply tshop-analytics --local --config wrangler.admin.jsonc",
     "db:migrate:staging": "wrangler d1 migrations apply tshop-catalog-staging --remote --config wrangler.staging.jsonc && wrangler d1 migrations apply tshop-analytics-staging --remote --config wrangler.staging.jsonc",
     "seed": "bun run scripts/seed.ts"
   },
   "dependencies": {
+    "@tshop/shared": "workspace:*",
     "void": "^1.12.2"
   },
   "devDependencies": {
