@@ -8,6 +8,13 @@ export const CATEGORY_ORDER: ReadonlyArray<CategoryId> = [
 /** `en` is required; other keys are BCP-47 tags. */
 export type Localized<T = string> = { en: T } & Record<string, T>;
 
+export type JsonPrimitive = string | number | boolean | null;
+export type JsonValue = JsonPrimitive | Array<JsonValue> | JsonObject;
+
+export interface JsonObject {
+  [key: string]: JsonValue;
+}
+
 export type CategoryId = "Emulators" | "Frontends" | "Games" | "Utilities";
 
 export type RehostMode = "rehost" | "landing";

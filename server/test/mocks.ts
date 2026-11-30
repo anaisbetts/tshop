@@ -13,6 +13,10 @@ const CATALOG_MIGRATION_PATH = resolve(
   import.meta.dirname,
   "../migrations/catalog/0001_init.sql",
 );
+const CATALOG_ADMIN_MIGRATION_PATH = resolve(
+  import.meta.dirname,
+  "../migrations/catalog/0002_admin_and_cli.sql",
+);
 const SINGLE_RANGE_PATTERN = /^bytes=(\d*)-(\d*)$/;
 
 export interface CompletionRow {
@@ -51,7 +55,7 @@ export function createTestHarness(): TestHarness {
     readFileSync(ANALYTICS_MIGRATION_PATH, "utf8"),
   );
   const catalogDb = new MockD1Database(
-    readFileSync(CATALOG_MIGRATION_PATH, "utf8"),
+    `${readFileSync(CATALOG_MIGRATION_PATH, "utf8")}\n${readFileSync(CATALOG_ADMIN_MIGRATION_PATH, "utf8")}`,
   );
   const ctx = new MockExecutionContext();
 

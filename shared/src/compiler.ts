@@ -1,3 +1,6 @@
+import type { PublishBundle, VerifyApkSpec } from "./admin-api";
+import { rankPublishedApps } from "./ranking";
+import type { RankingResult } from "./ranking";
 import {
   DEV_KEY_ID,
   DEV_PRIVATE_SEED_BASE64,
@@ -15,6 +18,8 @@ import type {
   Changelog,
   ClientRelease,
   Entry,
+  JsonObject,
+  JsonValue,
   LandingInfo,
   Localized,
   Pointer,
@@ -30,6 +35,7 @@ const DEFAULT_STATS_URL = "https://stats.tshop.local/";
 const MAX_CHANGELOGS_PER_ENTRY = 5;
 const ART_FILENAME_PATTERN = /^[a-f0-9]{64}\.(webp|png|jpg|jpeg)$/;
 const SHA256_HEX_PATTERN = /^[a-f0-9]{64}$/;
+const ART_URL_PREFIX = "/art/";
 
 const SELECT_PUBLISHED_APPS_SQL = `SELECT
   package_name,
@@ -139,6 +145,22 @@ export interface CompileCatalogOptions {
   apkBaseUrl?: string;
 }
 
+export interface CompileFromBundleOptions {
+  generatedAt?: string;
+  apkBaseUrl?: string;
+  minClientVersionCode?: number;
+  statsUrl?: string;
+}
+
+export interface CompileFromBundleResult {
+  catalog: Catalog;
+  ranking: RankingResult;
+  minClientVersionCode: number;
+  statsUrl: string;
+  referencedApks: Array<VerifyApkSpec>;
+  referencedArtFiles: Array<string>;
+}
+
 export interface BuildSignedArtifactsOptions {
   keyId?: string;
   privateSeedBase64?: string;
@@ -237,13 +259,6 @@ interface GroupedAssets {
   screenshots: Array<Screenshot>;
 }
 
-type JsonPrimitive = string | number | boolean | null;
-type JsonValue = JsonPrimitive | Array<JsonValue> | JsonObject;
-
-interface JsonObject {
-  [key: string]: JsonValue;
-}
-
 export async function compileCatalog(
   db: CatalogQueryDb,
   options: CompileCatalogOptions = {},
@@ -307,6 +322,99 @@ export async function compileCatalog(
   };
 }
 
+export function compileCatalogFromBundle(
+  bundle: PublishBundle,
+  options: CompileFromBundleOptions = {},
+): CompileFromBundleResult {
+  const generatedAt = options.generatedAt ?? new Date().toISOString();
+  const apkBaseUrl = options.apkBaseUrl ?? bundle.activeApkBaseUrl;
+  const minClientVersionCode =
+    options.minClientVersionCode ??
+    bundle.currentClientRelease?.min_supported_version_code ??
+    DEFAULT_MIN_CLIENT_VERSION_CODE;
+  const statsUrl = options.statsUrl ?? bundle.settings.statsUrl;
+
+  const releasesById = indexReleasesById(bundle.releases);
+  const sha256ToPackage = new Map<string, string>();
+  for (const variant of bundle.variants) {
+    const release = releasesById.get(variant.release_id);
+    if (release) {
+      sha256ToPackage.set(variant.sha256, release.package_name);
+    }
+  }
+
+  const ranking = rankPublishedApps({
+    apps: bundle.apps.map((app) => ({
+      packageName: app.package_name,
+      rehostMode: validateRehostMode(app.rehost_mode),
+      category: validateCategoryId(app.primary_category),
+      seedRank: app.seed_rank,
+      editorialPin: app.editorial_pin,
+      publishedAt: app.created_at,
+    })),
+    completions: bundle.completions,
+    sha256ToPackage,
+    asOfDate: generatedAt,
+  });
+
+  const appByPackage = new Map(
+    bundle.apps.map((app) => [app.package_name, app] as const),
+  );
+  const certsByPackage = groupCertsByPackage(bundle.certs);
+  const releasesByPackage = groupReleasesByPackage(bundle.releases);
+  const variantsByReleaseId = groupVariantsByReleaseId(bundle.variants);
+  const assetsByPackage = groupAssetsByPackage(bundle.assets);
+
+  const entries: Array<Entry> = [];
+  for (const ranked of ranking.rankedApps) {
+    const app = appByPackage.get(ranked.packageName);
+    if (!app) {
+      continue;
+    }
+    entries.push(
+      buildEntry(
+        app,
+        ranked.rank,
+        certsByPackage.get(app.package_name) ?? [],
+        releasesById,
+        releasesByPackage.get(app.package_name) ?? [],
+        variantsByReleaseId,
+        assetsByPackage.get(app.package_name),
+      ),
+    );
+  }
+
+  const capabilityTags: Array<CapabilityTag> = bundle.capabilityTags.map(
+    (row) => ({
+      tag: row.tag,
+      label: parseJsonLocalized(row.label_i18n, `capability_tags.${row.tag}`),
+    }),
+  );
+
+  const client = buildClientRelease(bundle.currentClientRelease);
+  const catalog: Catalog = {
+    schemaVersion: 1,
+    generatedAt,
+    apkBaseUrl,
+    client,
+    capabilityTags,
+    categories: ranking.categoryFrames,
+    entries,
+  };
+
+  const referencedApks = collectReferencedApks(catalog);
+  const referencedArtFiles = collectReferencedArtFiles(catalog);
+
+  return {
+    catalog,
+    ranking,
+    minClientVersionCode,
+    statsUrl,
+    referencedApks,
+    referencedArtFiles,
+  };
+}
+
 export function buildSignedArtifacts(
   catalog: Catalog,
   options: BuildSignedArtifactsOptions = {},
@@ -344,6 +452,53 @@ export function buildSignedArtifacts(
     pointer,
     pointerJson,
   };
+}
+
+function collectReferencedApks(catalog: Catalog): Array<VerifyApkSpec> {
+  const bySha = new Map<string, number>();
+
+  for (const entry of catalog.entries) {
+    if (entry.rehostMode !== "rehost" || entry.release === null) {
+      continue;
+    }
+    for (const variant of entry.release.variants) {
+      if (!bySha.has(variant.sha256)) {
+        bySha.set(variant.sha256, variant.sizeBytes);
+      }
+    }
+  }
+
+  if (catalog.client !== null && !bySha.has(catalog.client.sha256)) {
+    bySha.set(catalog.client.sha256, catalog.client.sizeBytes);
+  }
+
+  return [...bySha.entries()].map(([sha256, expectedSizeBytes]) => ({
+    sha256,
+    expectedSizeBytes,
+  }));
+}
+
+function collectReferencedArtFiles(catalog: Catalog): Array<string> {
+  const files = new Set<string>();
+
+  for (const entry of catalog.entries) {
+    addArtUrl(files, entry.tile.iconUrl);
+    if (entry.featureUrl !== null) {
+      addArtUrl(files, entry.featureUrl);
+    }
+    for (const shot of entry.screenshots) {
+      addArtUrl(files, shot.thumbUrl);
+      addArtUrl(files, shot.fullUrl);
+    }
+  }
+
+  return [...files].sort();
+}
+
+function addArtUrl(target: Set<string>, url: string): void {
+  if (url.startsWith(ART_URL_PREFIX)) {
+    target.add(url.slice(ART_URL_PREFIX.length));
+  }
 }
 
 function buildEntry(
@@ -667,10 +822,10 @@ function groupAssetsByPackage(
 
 function formatArtUrl(assetRef: string): string {
   if (ART_FILENAME_PATTERN.test(assetRef)) {
-    return `/art/${assetRef}`;
+    return `${ART_URL_PREFIX}${assetRef}`;
   }
   if (SHA256_HEX_PATTERN.test(assetRef)) {
-    return `/art/${assetRef}.webp`;
+    return `${ART_URL_PREFIX}${assetRef}.webp`;
   }
   throw new Error(
     `Invalid app_assets reference "${assetRef}": expected 64-char lowercase hex sha256 or <sha256>.(webp|png|jpg|jpeg).`,
