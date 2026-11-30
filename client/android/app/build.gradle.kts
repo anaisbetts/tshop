@@ -1,3 +1,7 @@
+import groovy.json.JsonSlurper
+import java.util.Base64
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+
 plugins {
     id("com.android.application")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
@@ -73,7 +77,7 @@ android {
 
 kotlin {
     compilerOptions {
-        jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17
+        jvmTarget = JvmTarget.JVM_17
     }
 }
 
@@ -87,7 +91,7 @@ fun gitCommitCount(): Int =
         .standardOutput.asText.get().trim().toInt()
 
 fun serverPackageVersion(): String {
-    val json = groovy.json.JsonSlurper().parseText(
+    val json = JsonSlurper().parseText(
         rootProject.file("../../server/package.json").readText()
     ) as Map<*, *>
     return (json["version"] as? String)?.takeIf { it.isNotBlank() }
@@ -101,7 +105,7 @@ fun resolveTshopChannel(): String? {
         .mapNotNull { entry ->
             val trimmed = entry.trim()
             if (trimmed.isEmpty()) return@mapNotNull null
-            val decoded = String(java.util.Base64.getDecoder().decode(trimmed), Charsets.UTF_8)
+            val decoded = String(Base64.getDecoder().decode(trimmed), Charsets.UTF_8)
             val eqIndex = decoded.indexOf('=')
             if (eqIndex <= 0) null else decoded.substring(0, eqIndex) to decoded.substring(eqIndex + 1)
         }
