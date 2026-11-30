@@ -3,12 +3,20 @@ name: Server
 on:
   pull_request:
     paths:
+      - 'package.json'
+      - 'bun.lock'
+      - 'shared/**'
       - 'server/**'
+      - 'cli/**'
       - '.github/workflows/server.yml'
   push:
     branches: [main]
     paths:
+      - 'package.json'
+      - 'bun.lock'
+      - 'shared/**'
       - 'server/**'
+      - 'cli/**'
       - '.github/workflows/server.yml'
 
 concurrency:
@@ -23,9 +31,6 @@ jobs:
     name: Check and test
     runs-on: boat
     timeout-minutes: 10
-    defaults:
-      run:
-        working-directory: server
     steps:
       - uses: actions/checkout@v4
 
@@ -37,10 +42,13 @@ jobs:
         run: bun install --frozen-lockfile
 
       - name: Generate Void types
-        run: bun run prepare:void
+        run: bun run --cwd server prepare:void
 
-      - name: Format, lint, and typecheck
+      - name: Format, lint, and check
         run: bun run check
+
+      - name: Typecheck
+        run: bun run typecheck
 
       - name: Test
         run: bun run test
