@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -33,6 +33,14 @@ interface StoredR2Entry {
   httpMetadata: R2HTTPMetadata;
 }
 
+interface PendingMultipartUpload {
+  key: string;
+  uploadId: string;
+  httpMetadata: R2HTTPMetadata;
+  parts: Map<number, { etag: string; bytes: Uint8Array }>;
+  aborted: boolean;
+}
+
 export interface TestHarness {
   env: Env;
   ctx: MockExecutionContext;
@@ -46,7 +54,9 @@ interface GlobalWithFixedLengthStream {
   FixedLengthStream?: typeof PolyfillFixedLengthStream;
 }
 
-export function createTestHarness(): TestHarness {
+export function createTestHarness(
+  envOverrides: Partial<Env> = {},
+): TestHarness {
   installFixedLengthStreamPolyfill();
 
   const apksBucket = new MockR2Bucket();
@@ -64,6 +74,7 @@ export function createTestHarness(): TestHarness {
     ANALYTICS_DB: asD1Database(analyticsDb),
     APKS_BUCKET: asR2Bucket(apksBucket),
     ASSETS_BUCKET: asR2Bucket(assetsBucket),
+    ...envOverrides,
   };
 
   return { env, ctx, apksBucket, assetsBucket, analyticsDb, catalogDb };
@@ -71,6 +82,7 @@ export function createTestHarness(): TestHarness {
 
 export class MockR2Bucket {
   private readonly store = new Map<string, StoredR2Entry>();
+  private readonly multipartUploads = new Map<string, PendingMultipartUpload>();
 
   seed(
     key: string,
@@ -91,6 +103,14 @@ export class MockR2Bucket {
     return entry;
   }
 
+  keys(): Array<string> {
+    return [...this.store.keys()].sort();
+  }
+
+  getRaw(key: string): Uint8Array | undefined {
+    return this.store.get(key)?.body;
+  }
+
   async head(key: string): Promise<R2Object | null> {
     const entry = this.store.get(key);
     if (!entry) {
@@ -109,6 +129,152 @@ export class MockR2Bucket {
     const slice = sliceForRange(entry.body, range);
     return buildR2ObjectBody(key, entry, range, slice);
   }
+
+  async put(
+    key: string,
+    value:
+      | ReadableStream
+      | ArrayBuffer
+      | ArrayBufferView
+      | string
+      | null
+      | Blob,
+    options?: R2PutOptions,
+  ): Promise<R2Object> {
+    const bytes = await toUint8Array(value);
+    const httpMetadata = normalizeHttpMetadata(options?.httpMetadata);
+    const entry = this.seed(key, bytes, undefined, httpMetadata);
+    return buildR2Object(key, entry, undefined);
+  }
+
+  async delete(keys: string | Array<string>): Promise<void> {
+    const list = Array.isArray(keys) ? keys : [keys];
+    for (const key of list) {
+      this.store.delete(key);
+    }
+  }
+
+  async list(options: R2ListOptions = {}): Promise<R2Objects> {
+    const prefix = options.prefix ?? "";
+    const limit = options.limit ?? 1000;
+    const startIndex = options.cursor ? Number.parseInt(options.cursor, 10) : 0;
+
+    const matchingKeys = [...this.store.keys()]
+      .filter((key) => key.startsWith(prefix))
+      .sort();
+
+    const pageKeys = matchingKeys.slice(startIndex, startIndex + limit);
+    const truncated = startIndex + limit < matchingKeys.length;
+    const objects: Array<R2Object> = [];
+    for (const key of pageKeys) {
+      const entry = this.store.get(key);
+      if (entry) {
+        objects.push(buildR2Object(key, entry, undefined));
+      }
+    }
+
+    if (truncated) {
+      return {
+        objects,
+        truncated: true,
+        cursor: String(startIndex + limit),
+        delimitedPrefixes: [],
+      };
+    }
+
+    return {
+      objects,
+      truncated: false,
+      delimitedPrefixes: [],
+    };
+  }
+
+  async createMultipartUpload(
+    key: string,
+    options?: R2MultipartOptions,
+  ): Promise<R2MultipartUpload> {
+    const uploadId = `mp_${randomUUID()}`;
+    const state: PendingMultipartUpload = {
+      key,
+      uploadId,
+      httpMetadata: normalizeHttpMetadata(options?.httpMetadata),
+      parts: new Map(),
+      aborted: false,
+    };
+    this.multipartUploads.set(uploadId, state);
+    return this.createMultipartHandle(key, uploadId);
+  }
+
+  resumeMultipartUpload(key: string, uploadId: string): R2MultipartUpload {
+    return this.createMultipartHandle(key, uploadId);
+  }
+
+  private createMultipartHandle(
+    key: string,
+    uploadId: string,
+  ): R2MultipartUpload {
+    const bucket = this;
+    return {
+      key,
+      uploadId,
+      async uploadPart(
+        partNumber: number,
+        value: ReadableStream | ArrayBuffer | ArrayBufferView | string | Blob,
+      ): Promise<R2UploadedPart> {
+        const state = bucket.multipartUploads.get(uploadId);
+        if (!state || state.aborted || state.key !== key) {
+          throw new Error(
+            `Multipart upload ${uploadId} for ${key} does not exist.`,
+          );
+        }
+        const bytes = await toUint8Array(value);
+        const etag = computeEtag(bytes);
+        state.parts.set(partNumber, { etag, bytes });
+        return { partNumber, etag };
+      },
+      async abort(): Promise<void> {
+        const state = bucket.multipartUploads.get(uploadId);
+        if (state) {
+          state.aborted = true;
+          bucket.multipartUploads.delete(uploadId);
+        }
+      },
+      async complete(uploadedParts: Array<R2UploadedPart>): Promise<R2Object> {
+        const state = bucket.multipartUploads.get(uploadId);
+        if (!state || state.aborted || state.key !== key) {
+          throw new Error(
+            `Multipart upload ${uploadId} for ${key} does not exist.`,
+          );
+        }
+        const sortedParts = [...uploadedParts].sort(
+          (a, b) => a.partNumber - b.partNumber,
+        );
+        const chunks: Array<Uint8Array> = [];
+        let totalLength = 0;
+        for (const partRef of sortedParts) {
+          const stored = state.parts.get(partRef.partNumber);
+          if (!stored || stored.etag !== partRef.etag) {
+            throw new Error(
+              `Invalid part ${partRef.partNumber} for multipart upload ${uploadId}.`,
+            );
+          }
+          chunks.push(stored.bytes);
+          totalLength += stored.bytes.byteLength;
+        }
+
+        const combined = new Uint8Array(totalLength);
+        let offset = 0;
+        for (const chunk of chunks) {
+          combined.set(chunk, offset);
+          offset += chunk.byteLength;
+        }
+
+        bucket.multipartUploads.delete(uploadId);
+        const entry = bucket.seed(key, combined, undefined, state.httpMetadata);
+        return buildR2Object(key, entry, undefined);
+      },
+    };
+  }
 }
 
 export class MockD1Database {
@@ -123,6 +289,18 @@ export class MockD1Database {
 
   prepare(query: string): MockD1PreparedStatement {
     return new MockD1PreparedStatement(this.db, query);
+  }
+
+  exec(sql: string): void {
+    this.db.exec(sql);
+  }
+
+  queryRows<T = Record<string, SQLInputValue>>(
+    sql: string,
+    params: ReadonlyArray<SQLInputValue> = [],
+  ): Array<T> {
+    const stmt = this.db.prepare(sql);
+    return stmt.all(...params).map((row) => ({ ...row }) as T);
   }
 
   queryCompletions(): Array<CompletionRow> {
@@ -257,7 +435,76 @@ function asD1Database(db: MockD1Database): D1Database {
 }
 
 function asR2Bucket(bucket: MockR2Bucket): R2Bucket {
-  return bucket as unknown as R2Bucket;
+  return bucket;
+}
+
+function normalizeHttpMetadata(
+  meta: R2HTTPMetadata | Headers | undefined,
+): R2HTTPMetadata {
+  if (!meta) {
+    return {};
+  }
+  if (isHeadersObject(meta)) {
+    return {
+      contentType: meta.get("Content-Type") ?? undefined,
+      cacheControl: meta.get("Cache-Control") ?? undefined,
+    };
+  }
+  return meta;
+}
+
+function isHeadersObject(value: R2HTTPMetadata | Headers): value is Headers {
+  return "get" in value && typeof value.get === "function";
+}
+
+function isReadableStreamValue(
+  value: ReadableStream | ArrayBuffer | Blob,
+): value is ReadableStream {
+  return "getReader" in value && typeof value.getReader === "function";
+}
+
+function isBlobValue(value: ArrayBuffer | Blob): value is Blob {
+  return "arrayBuffer" in value && typeof value.arrayBuffer === "function";
+}
+
+async function toUint8Array(
+  value: ReadableStream | ArrayBuffer | ArrayBufferView | string | null | Blob,
+): Promise<Uint8Array> {
+  if (value === null) {
+    return new Uint8Array(0);
+  }
+  if (typeof value === "string") {
+    return new TextEncoder().encode(value);
+  }
+  if (ArrayBuffer.isView(value)) {
+    return new Uint8Array(
+      value.buffer.slice(value.byteOffset, value.byteOffset + value.byteLength),
+    );
+  }
+  if (isReadableStreamValue(value)) {
+    const reader = (value as ReadableStream<Uint8Array>).getReader();
+    const chunks: Array<Uint8Array> = [];
+    let total = 0;
+    while (true) {
+      const { done, value: chunk } = await reader.read();
+      if (done) {
+        break;
+      }
+      chunks.push(chunk);
+      total += chunk.byteLength;
+    }
+    const combined = new Uint8Array(total);
+    let offset = 0;
+    for (const chunk of chunks) {
+      combined.set(chunk, offset);
+      offset += chunk.byteLength;
+    }
+    return combined;
+  }
+  if (isBlobValue(value)) {
+    return new Uint8Array(await value.arrayBuffer());
+  }
+  return new Uint8Array(value.slice(0));
 }
 
 function buildR2Object(

@@ -1,0 +1,898 @@
+import { sha256Hex } from "@tshop/shared";
+import type {
+  AddCertResponse,
+  ApkUploadCompleteResponse,
+  ApkUploadInitResponse,
+  ApkUploadPartResponse,
+  ApkUploadSingleResponse,
+  CreateAssetResponse,
+  CreateCapabilityTagResponse,
+  CreateClientReleaseResponse,
+  CreateReleaseResponse,
+  GetAppResponse,
+  GetDegradeSettingsResponse,
+  ListAlertsResponse,
+  ListAppsResponse,
+  ListAuditLogResponse,
+  ListPublishHistoryResponse,
+  MutateAppResponse,
+  PromoteReleaseResponse,
+  PublishBundle,
+  PublishReceiptResponse,
+  RollbackAppResponse,
+  RunGcResponse,
+  UploadBackupResponse,
+  UploadR2ArtifactsResponse,
+  VerifyApksResponse,
+} from "@tshop/shared";
+import { describe, expect, it } from "vite-plus/test";
+import adminWorker from "../src/admin-worker";
+import { createTestHarness } from "./mocks";
+import type { TestHarness } from "./mocks";
+
+const ADMIN_BASE = "https://admin.tshop.example";
+const CLI_TOKEN = "tshop_cli_admin_api_test_token";
+const CERT_1 = "1".repeat(64);
+const CERT_2 = "2".repeat(64);
+const APK_BYTES_1 = new TextEncoder().encode("PK\u0003\u0004apk-v1-payload");
+const APK_SHA_1 = sha256Hex(APK_BYTES_1);
+const APK_BYTES_2 = new TextEncoder().encode(
+  "PK\u0003\u0004apk-v2-payload-longer",
+);
+const APK_SHA_2 = sha256Hex(APK_BYTES_2);
+const APK_BYTES_3 = new TextEncoder().encode(
+  "PK\u0003\u0004apk-v3-payload-newest",
+);
+const APK_SHA_3 = sha256Hex(APK_BYTES_3);
+const CLIENT_APK_BYTES = new TextEncoder().encode(
+  "PK\u0003\u0004tshop-client-apk",
+);
+const CLIENT_APK_SHA = sha256Hex(CLIENT_APK_BYTES);
+
+describe("Admin Worker API: apps, certs, releases, uploads, assets", () => {
+  it("supports full app CRUD, mandatory reasons on mode transitions/delist/delete, and immediate vs 7d delist GC", async () => {
+    const harness = createAuthedHarness();
+
+    // Create rehost app.
+    const createRes = await apiJson<MutateAppResponse>(
+      harness,
+      "POST",
+      "/api/admin/apps",
+      {
+        packageName: "org.example.retro",
+        slug: "retro",
+        rehostMode: "rehost",
+        name: "Retro Emu",
+        summary: "Great emulator",
+        description: ["Paragraph one."],
+        publisher: "Retro Team",
+        homepageUrl: "https://retro.example",
+        primaryCategory: "Emulators",
+        searchTags: ["snes", "nes"],
+        capabilities: [],
+        backdropColors: ["#112233", "#445566"],
+        seedRank: 1,
+        licenseSpdx: "GPL-3.0-only",
+      },
+    );
+    expect(createRes.status).toBe(201);
+    expect(createRes.body.app.status).toBe("draft");
+    expect(createRes.body.app.name).toEqual({ en: "Retro Emu" });
+
+    // List with filters.
+    const listDrafts = await apiJson<ListAppsResponse>(
+      harness,
+      "GET",
+      "/api/admin/apps?status=draft&category=Emulators",
+    );
+    expect(listDrafts.status).toBe(200);
+    expect(listDrafts.body.apps).toHaveLength(1);
+
+    // Transitioning rehostMode without reason fails with reason_required.
+    const missingReason = await apiJson<{ error: string }>(
+      harness,
+      "PATCH",
+      "/api/admin/apps/org.example.retro",
+      { rehostMode: "landing" },
+    );
+    expect(missingReason.status).toBe(400);
+    expect(missingReason.body.error).toBe("reason_required");
+
+    // Transitioning rehostMode WITH reason succeeds, then back to rehost.
+    const toLanding = await apiJson<MutateAppResponse>(
+      harness,
+      "PATCH",
+      "/api/admin/apps/org.example.retro",
+      {
+        rehostMode: "landing",
+        landingUrl: "https://retro.example/dl",
+        landingReason: "Publisher request",
+        reason: "Upstream requested direct links",
+      },
+    );
+    expect(toLanding.status).toBe(200);
+    expect(toLanding.body.app.rehostMode).toBe("landing");
+
+    const backToRehost = await apiJson<MutateAppResponse>(
+      harness,
+      "PATCH",
+      "/api/admin/apps/org.example.retro",
+      {
+        rehostMode: "rehost",
+        landingUrl: null,
+        landingReason: null,
+        reason: "Re-enabled rehosting",
+      },
+    );
+    expect(backToRehost.status).toBe(200);
+
+    // Seed an APK & release so we can verify 7d vs immediate GC on delist.
+    harness.apksBucket.seed(`${APK_SHA_1}.apk`, APK_BYTES_1);
+    const relRes = await apiJson<CreateReleaseResponse>(
+      harness,
+      "POST",
+      "/api/admin/apps/org.example.retro/releases",
+      {
+        versionCode: 1,
+        versionName: "1.0.0",
+        releasedAt: "2026-11-01T00:00:00Z",
+        promote: true,
+        variants: [
+          {
+            sha256: APK_SHA_1,
+            sizeBytes: APK_BYTES_1.byteLength,
+            abis: ["arm64-v8a"],
+            minSdk: 26,
+            targetSdk: 35,
+            upstreamUrl: "https://retro.example/v1.apk",
+          },
+        ],
+      },
+    );
+    expect(relRes.status).toBe(201);
+
+    // Publish app, then attempt delist without reason -> 400.
+    const pubStatus = await apiJson<MutateAppResponse>(
+      harness,
+      "POST",
+      "/api/admin/apps/org.example.retro/status",
+      { status: "published" },
+    );
+    expect(pubStatus.status).toBe(200);
+    expect(pubStatus.body.app.status).toBe("published");
+
+    const badDelist = await apiJson<{ error: string }>(
+      harness,
+      "POST",
+      "/api/admin/apps/org.example.retro/status",
+      { status: "delisted" },
+    );
+    expect(badDelist.status).toBe(400);
+    expect(badDelist.body.error).toBe("reason_required");
+
+    // Normal delist stamps 7-day r2_gc_after and preserves R2 object.
+    const softDelist = await apiJson<MutateAppResponse>(
+      harness,
+      "POST",
+      "/api/admin/apps/org.example.retro/status",
+      { status: "delisted", reason: "Temporarily unlisted" },
+    );
+    expect(softDelist.status).toBe(200);
+    expect(await harness.apksBucket.head(`${APK_SHA_1}.apk`)).not.toBeNull();
+    const afterSoft = await apiJson<GetAppResponse>(
+      harness,
+      "GET",
+      "/api/admin/apps/org.example.retro",
+    );
+    expect(afterSoft.body.releases[0]?.variants[0]?.r2GcAfter).not.toBeNull();
+    expect(afterSoft.body.releases[0]?.variants[0]?.r2Present).toBe(true);
+
+    // Immediate GC delist deletes R2 object and flips r2_present = 0.
+    const hardDelist = await apiJson<MutateAppResponse>(
+      harness,
+      "POST",
+      "/api/admin/apps/org.example.retro/status",
+      { status: "delisted", reason: "DMCA takedown", immediateGc: true },
+    );
+    expect(hardDelist.status).toBe(200);
+    expect(await harness.apksBucket.head(`${APK_SHA_1}.apk`)).toBeNull();
+    const afterHard = await apiJson<GetAppResponse>(
+      harness,
+      "GET",
+      "/api/admin/apps/org.example.retro",
+    );
+    expect(afterHard.body.releases[0]?.variants[0]?.r2Present).toBe(false);
+
+    // Delete requires reason.
+    const badDelete = await apiJson<{ error: string }>(
+      harness,
+      "DELETE",
+      "/api/admin/apps/org.example.retro",
+      {},
+    );
+    expect(badDelete.status).toBe(400);
+    expect(badDelete.body.error).toBe("reason_required");
+
+    const delOk = await apiJson<{ deleted: true; packageName: string }>(
+      harness,
+      "DELETE",
+      "/api/admin/apps/org.example.retro",
+      { reason: "Cleanup test app" },
+    );
+    expect(delOk.status).toBe(200);
+    expect(delOk.body).toEqual({
+      deleted: true,
+      packageName: "org.example.retro",
+    });
+
+    // Audit log captured all mutations for org.example.retro.
+    const audit = await apiJson<ListAuditLogResponse>(
+      harness,
+      "GET",
+      "/api/admin/audit-log?package=org.example.retro",
+    );
+    expect(audit.status).toBe(200);
+    const actions = audit.body.entries.map((entry) => entry.action);
+    expect(actions).toContain("app.create");
+    expect(actions).toContain("app.update");
+    expect(actions).toContain("app.status");
+    expect(actions).toContain("app.delete");
+  });
+
+  it("manages certs, releases, quarantine overrides, allowAddCert, promote, rollback, delete, and GC protection", async () => {
+    const harness = createAuthedHarness();
+    await seedApp(harness, "org.example.emu", "emu");
+
+    // Add cert & revoke cert (requiring reason).
+    const addedCert = await apiJson<AddCertResponse>(
+      harness,
+      "POST",
+      "/api/admin/apps/org.example.emu/certs",
+      {
+        sha256Fingerprint: CERT_1,
+        label: "Primary key",
+        reason: "Initial key onboarding",
+      },
+    );
+    expect(addedCert.status).toBe(201);
+    expect(addedCert.body.cert.active).toBe(true);
+
+    const revoked = await apiJson<{ cert: { active: boolean } }>(
+      harness,
+      "POST",
+      `/api/admin/apps/org.example.emu/certs/${addedCert.body.cert.id}/revoke`,
+      { reason: "Rotated upstream" },
+    );
+    expect(revoked.status).toBe(200);
+    expect(revoked.body.cert.active).toBe(false);
+
+    // Seed 3 APK files in R2.
+    harness.apksBucket.seed(`${APK_SHA_1}.apk`, APK_BYTES_1);
+    harness.apksBucket.seed(`${APK_SHA_2}.apk`, APK_BYTES_2);
+    harness.apksBucket.seed(`${APK_SHA_3}.apk`, APK_BYTES_3);
+
+    // Release v1 created with allowAddCert and promoted.
+    const rel1 = await apiJson<CreateReleaseResponse>(
+      harness,
+      "POST",
+      "/api/admin/apps/org.example.emu/releases",
+      {
+        versionCode: 1,
+        versionName: "1.0",
+        releasedAt: "2026-11-01T00:00:00Z",
+        promote: true,
+        allowAddCert: {
+          sha256Fingerprint: CERT_2,
+          label: "New release key",
+          reason: "First release with rotated key",
+        },
+        variants: [makeVariantInput(APK_SHA_1, APK_BYTES_1.byteLength)],
+      },
+    );
+    expect(rel1.status).toBe(201);
+    expect(rel1.body.promoted).toBe(true);
+    expect(rel1.body.addedCert?.sha256Fingerprint).toBe(CERT_2);
+
+    // Release v2 quarantined; cannot promote without overrideQuarantine + reason.
+    const rel2 = await apiJson<CreateReleaseResponse>(
+      harness,
+      "POST",
+      "/api/admin/apps/org.example.emu/releases",
+      {
+        versionCode: 2,
+        versionName: "2.0",
+        releasedAt: "2026-11-10T00:00:00Z",
+        quarantineReasons: ["new_dangerous_permissions"],
+        variants: [makeVariantInput(APK_SHA_2, APK_BYTES_2.byteLength)],
+      },
+    );
+    expect(rel2.status).toBe(201);
+    expect(rel2.body.release.state).toBe("quarantined");
+
+    const blockedPromote = await apiJson<{ error: string }>(
+      harness,
+      "POST",
+      `/api/admin/apps/org.example.emu/releases/${rel2.body.release.id}/promote`,
+      {},
+    );
+    expect(blockedPromote.status).toBe(409);
+
+    const promoteV2 = await apiJson<PromoteReleaseResponse>(
+      harness,
+      "POST",
+      `/api/admin/apps/org.example.emu/releases/${rel2.body.release.id}/promote`,
+      { overrideQuarantine: true, reason: "Reviewed permission diff" },
+    );
+    expect(promoteV2.status).toBe(200);
+    expect(promoteV2.body.previousReleaseId).toBe(rel1.body.release.id);
+
+    // Release v3 promoted -> v1 is no longer approved or previous, v2 is previous, v3 is approved.
+    const rel3 = await apiJson<CreateReleaseResponse>(
+      harness,
+      "POST",
+      "/api/admin/apps/org.example.emu/releases",
+      {
+        versionCode: 3,
+        versionName: "3.0",
+        releasedAt: "2026-11-20T00:00:00Z",
+        promote: true,
+        variants: [makeVariantInput(APK_SHA_3, APK_BYTES_3.byteLength)],
+      },
+    );
+    expect(rel3.status).toBe(201);
+
+    // Force all variants' r2_gc_after to the past to test GC protection of approved & previous releases.
+    harness.catalogDb.exec(
+      "UPDATE release_variants SET r2_gc_after = '2020-01-01T00:00:00.000Z'",
+    );
+
+    const gcDry = await apiJson<RunGcResponse>(
+      harness,
+      "POST",
+      "/api/admin/gc",
+      { dryRun: true },
+    );
+    expect(gcDry.status).toBe(200);
+    expect(gcDry.body.dryRun).toBe(true);
+    expect(gcDry.body.candidates.map((c) => c.releaseId)).toEqual([
+      rel1.body.release.id,
+    ]);
+
+    const gcRun = await apiJson<RunGcResponse>(
+      harness,
+      "POST",
+      "/api/admin/gc",
+      { dryRun: false },
+    );
+    expect(gcRun.status).toBe(200);
+    expect(gcRun.body.deletedCount).toBe(1);
+    // v1 APK deleted, v2 (previous) & v3 (approved) preserved!
+    expect(await harness.apksBucket.head(`${APK_SHA_1}.apk`)).toBeNull();
+    expect(await harness.apksBucket.head(`${APK_SHA_2}.apk`)).not.toBeNull();
+    expect(await harness.apksBucket.head(`${APK_SHA_3}.apk`)).not.toBeNull();
+
+    // Cannot delete approved or previous release.
+    const delActive = await apiJson<{ error: string }>(
+      harness,
+      "DELETE",
+      `/api/admin/apps/org.example.emu/releases/${rel3.body.release.id}`,
+    );
+    expect(delActive.status).toBe(409);
+
+    // Can delete old v1 release.
+    const delOld = await apiJson<{ deleted: true; releaseId: number }>(
+      harness,
+      "DELETE",
+      `/api/admin/apps/org.example.emu/releases/${rel1.body.release.id}`,
+    );
+    expect(delOld.status).toBe(200);
+
+    // Rollback restores v2 as active and marks v3 rolled_back.
+    const rollback = await apiJson<RollbackAppResponse>(
+      harness,
+      "POST",
+      "/api/admin/apps/org.example.emu/rollback",
+      { reason: "Crash on startup in v3" },
+    );
+    expect(rollback.status).toBe(200);
+    expect(rollback.body.activeReleaseId).toBe(rel2.body.release.id);
+    expect(rollback.body.rolledBackReleaseId).toBe(rel3.body.release.id);
+  });
+
+  it("handles single-shot and multipart APK uploads plus asset upload and art streaming", async () => {
+    const harness = createAuthedHarness();
+    await seedApp(harness, "org.example.art", "art");
+
+    // Single-shot APK upload + idempotency.
+    const single1 = await adminWorker.fetch(
+      new Request(`${ADMIN_BASE}/api/admin/uploads/apk/${APK_SHA_1}`, {
+        method: "PUT",
+        headers: {
+          Authorization: `Bearer ${CLI_TOKEN}`,
+          "Content-Type": "application/vnd.android.package-archive",
+          "X-Expected-Size": String(APK_BYTES_1.byteLength),
+        },
+        body: APK_BYTES_1,
+      }),
+      harness.env,
+      harness.ctx.asExecutionContext(),
+    );
+    expect(single1.status).toBe(200);
+    const s1Body = await single1.json<ApkUploadSingleResponse>();
+    expect(s1Body.alreadyExisted).toBe(false);
+    expect(s1Body.sizeBytes).toBe(APK_BYTES_1.byteLength);
+
+    const single2 = await adminWorker.fetch(
+      new Request(`${ADMIN_BASE}/api/admin/uploads/apk/${APK_SHA_1}`, {
+        method: "PUT",
+        headers: {
+          Authorization: `Bearer ${CLI_TOKEN}`,
+          "X-Expected-Size": String(APK_BYTES_1.byteLength),
+        },
+        body: APK_BYTES_1,
+      }),
+      harness.env,
+      harness.ctx.asExecutionContext(),
+    );
+    expect(single2.status).toBe(200);
+    const s2Body = await single2.json<ApkUploadSingleResponse>();
+    expect(s2Body.alreadyExisted).toBe(true);
+
+    // Multipart APK upload: split APK_BYTES_2 across 2 parts.
+    const splitAt = 10;
+    const part1Bytes = APK_BYTES_2.subarray(0, splitAt);
+    const part2Bytes = APK_BYTES_2.subarray(splitAt);
+
+    const initRes = await apiJson<ApkUploadInitResponse>(
+      harness,
+      "POST",
+      "/api/admin/uploads/apk/init",
+      { sha256: APK_SHA_2, sizeBytes: APK_BYTES_2.byteLength },
+    );
+    expect(initRes.status).toBe(200);
+    expect(initRes.body.alreadyExisted).toBe(false);
+    const uploadId = initRes.body.uploadId;
+
+    const p1Res = await adminWorker.fetch(
+      new Request(
+        `${ADMIN_BASE}/api/admin/uploads/apk/${APK_SHA_2}/parts/1?uploadId=${encodeURIComponent(uploadId)}`,
+        {
+          method: "PUT",
+          headers: { Authorization: `Bearer ${CLI_TOKEN}` },
+          body: part1Bytes,
+        },
+      ),
+      harness.env,
+      harness.ctx.asExecutionContext(),
+    );
+    expect(p1Res.status).toBe(200);
+    const p1Body = await p1Res.json<ApkUploadPartResponse>();
+
+    const p2Res = await adminWorker.fetch(
+      new Request(
+        `${ADMIN_BASE}/api/admin/uploads/apk/${APK_SHA_2}/parts/2?uploadId=${encodeURIComponent(uploadId)}`,
+        {
+          method: "PUT",
+          headers: { Authorization: `Bearer ${CLI_TOKEN}` },
+          body: part2Bytes,
+        },
+      ),
+      harness.env,
+      harness.ctx.asExecutionContext(),
+    );
+    expect(p2Res.status).toBe(200);
+    const p2Body = await p2Res.json<ApkUploadPartResponse>();
+
+    const completeRes = await apiJson<ApkUploadCompleteResponse>(
+      harness,
+      "POST",
+      `/api/admin/uploads/apk/${APK_SHA_2}/complete`,
+      {
+        uploadId,
+        sizeBytes: APK_BYTES_2.byteLength,
+        parts: [
+          { partNumber: p1Body.partNumber, etag: p1Body.etag },
+          { partNumber: p2Body.partNumber, etag: p2Body.etag },
+        ],
+      },
+    );
+    expect(completeRes.status).toBe(200);
+    expect(completeRes.body.sizeBytes).toBe(APK_BYTES_2.byteLength);
+    expect(harness.apksBucket.getRaw(`${APK_SHA_2}.apk`)).toEqual(APK_BYTES_2);
+
+    // Asset upload + metadata + streaming.
+    const webpBytes = new Uint8Array([0x52, 0x49, 0x46, 0x46, 0x01, 0x02]);
+    const webpSha = sha256Hex(webpBytes);
+    const uploadAssetRes = await adminWorker.fetch(
+      new Request(
+        `${ADMIN_BASE}/api/admin/uploads/asset?key=${encodeURIComponent(`public/art/${webpSha}.webp`)}`,
+        {
+          method: "PUT",
+          headers: {
+            Authorization: `Bearer ${CLI_TOKEN}`,
+            "Content-Type": "image/webp",
+          },
+          body: webpBytes,
+        },
+      ),
+      harness.env,
+      harness.ctx.asExecutionContext(),
+    );
+    expect(uploadAssetRes.status).toBe(200);
+
+    const createAssetRes = await apiJson<CreateAssetResponse>(
+      harness,
+      "POST",
+      "/api/admin/apps/org.example.art/assets",
+      {
+        kind: "icon",
+        rawR2Key: `raw/${webpSha}.png`,
+        webpSha256: webpSha,
+        width: 512,
+        height: 512,
+        sourceUrl: "https://art.example/icon.png",
+        rightsBasis: "MIT repo icon",
+      },
+    );
+    expect(createAssetRes.status).toBe(201);
+
+    const streamArt = await adminWorker.fetch(
+      new Request(`${ADMIN_BASE}/api/admin/assets/art/${webpSha}.webp`, {
+        headers: { Authorization: `Bearer ${CLI_TOKEN}` },
+      }),
+      harness.env,
+      harness.ctx.asExecutionContext(),
+    );
+    expect(streamArt.status).toBe(200);
+    expect(streamArt.headers.get("Content-Type")).toBe("image/webp");
+    expect(new Uint8Array(await streamArt.arrayBuffer())).toEqual(webpBytes);
+  });
+});
+
+describe("Admin Worker API: store-wide ops and 5 publish endpoints", () => {
+  it("handles capability-tags, client-releases, degrade settings, and all 5 publish endpoints", async () => {
+    const harness = createAuthedHarness();
+
+    // Capability tag with colon (e.g. vulkan:1.1) and delete guard when referenced.
+    const createTag = await apiJson<CreateCapabilityTagResponse>(
+      harness,
+      "POST",
+      "/api/admin/capability-tags",
+      {
+        tag: "vulkan:1.1",
+        label: "Vulkan 1.1",
+        minClientVersionCode: 1,
+      },
+    );
+    expect(createTag.status).toBe(201);
+    expect(createTag.body.capabilityTag.tag).toBe("vulkan:1.1");
+
+    await seedApp(harness, "org.example.cap", "cap", ["vulkan:1.1"]);
+
+    const blockedTagDel = await apiJson<{ error: string }>(
+      harness,
+      "DELETE",
+      `/api/admin/capability-tags/${encodeURIComponent("vulkan:1.1")}`,
+    );
+    expect(blockedTagDel.status).toBe(409);
+
+    // Client release + set-current.
+    harness.apksBucket.seed(`${CLIENT_APK_SHA}.apk`, CLIENT_APK_BYTES);
+    const cr1 = await apiJson<CreateClientReleaseResponse>(
+      harness,
+      "POST",
+      "/api/admin/client-releases",
+      {
+        versionCode: 1,
+        versionName: "0.1.0",
+        releasedAt: "2026-11-01T00:00:00Z",
+        changelog: ["Initial client"],
+        sha256: CLIENT_APK_SHA,
+        sizeBytes: CLIENT_APK_BYTES.byteLength,
+        minSdk: 26,
+        upstreamUrl: "https://tshop.example/client-1.apk",
+        minSupportedVersionCode: 1,
+        setCurrent: true,
+      },
+    );
+    expect(cr1.status).toBe(201);
+    expect(cr1.body.clientRelease.isCurrent).toBe(true);
+
+    const cr2 = await apiJson<CreateClientReleaseResponse>(
+      harness,
+      "POST",
+      "/api/admin/client-releases",
+      {
+        versionCode: 2,
+        versionName: "0.2.0",
+        releasedAt: "2026-11-20T00:00:00Z",
+        changelog: ["Faster downloads"],
+        sha256: CLIENT_APK_SHA,
+        sizeBytes: CLIENT_APK_BYTES.byteLength,
+        minSdk: 26,
+        upstreamUrl: "https://tshop.example/client-2.apk",
+        minSupportedVersionCode: 1,
+      },
+    );
+    expect(cr2.status).toBe(201);
+    expect(cr2.body.clientRelease.isCurrent).toBe(false);
+
+    const setCurrent = await apiJson<{
+      clientRelease: { versionCode: number; isCurrent: boolean };
+    }>(harness, "POST", "/api/admin/client-releases/2/set-current");
+    expect(setCurrent.status).toBe(200);
+    expect(setCurrent.body.clientRelease.isCurrent).toBe(true);
+
+    // Degrade settings GET & PUT.
+    const degInitial = await apiJson<GetDegradeSettingsResponse>(
+      harness,
+      "GET",
+      "/api/admin/settings/degrade",
+    );
+    expect(degInitial.status).toBe(200);
+    expect(degInitial.body.settings.mode).toBe("normal");
+
+    const degOn = await apiJson<GetDegradeSettingsResponse>(
+      harness,
+      "PUT",
+      "/api/admin/settings/degrade",
+      {
+        mode: "degrade",
+        degradeApkBaseUrl: "https://fallback.tshop.example/apk",
+        pagesProject: "tshop-prod",
+        reason: "Origin incident",
+      },
+    );
+    expect(degOn.status).toBe(200);
+    expect(degOn.body.activeApkBaseUrl).toBe(
+      "https://fallback.tshop.example/apk",
+    );
+
+    // Publish endpoints:
+    // 1. bundle (with includeBackup)
+    const bundleRes = await apiJson<PublishBundle>(
+      harness,
+      "POST",
+      "/api/admin/publish/bundle",
+      { includeBackup: true },
+    );
+    expect(bundleRes.status).toBe(200);
+    expect(bundleRes.body.activeApkBaseUrl).toBe(
+      "https://fallback.tshop.example/apk",
+    );
+    expect(bundleRes.body.currentClientRelease?.version_code).toBe(2);
+    expect(bundleRes.body.backup?.catalogTables.apps).toBeDefined();
+
+    // 2. verify-apks
+    const verifyRes = await apiJson<VerifyApksResponse>(
+      harness,
+      "POST",
+      "/api/admin/publish/verify-apks",
+      {
+        apks: [
+          {
+            sha256: CLIENT_APK_SHA,
+            expectedSizeBytes: CLIENT_APK_BYTES.byteLength,
+          },
+          { sha256: "f".repeat(64), expectedSizeBytes: 123 },
+        ],
+      },
+    );
+    expect(verifyRes.status).toBe(200);
+    expect(verifyRes.body.allValid).toBe(false);
+    expect(verifyRes.body.results[0]?.sizeMatches).toBe(true);
+    expect(verifyRes.body.results[1]?.exists).toBe(false);
+
+    // 3. r2-artifacts
+    const catalogJson = JSON.stringify({ schemaVersion: 1, entries: [] });
+    const catalogSha = sha256Hex(catalogJson);
+    const r2Res = await apiJson<UploadR2ArtifactsResponse>(
+      harness,
+      "PUT",
+      "/api/admin/publish/r2-artifacts",
+      {
+        catalogSha256: catalogSha,
+        catalogJson,
+        pointerJson: JSON.stringify({ catalogSha256: catalogSha }),
+        statsJson: JSON.stringify({ totals: { apps: 0 } }),
+        statsHtml: "<html>stats</html>",
+      },
+    );
+    expect(r2Res.status).toBe(200);
+    expect(r2Res.body.uploadedKeys).toContain("public/pointer.json");
+    expect(
+      await harness.assetsBucket.head(
+        `public/catalog/catalog-${catalogSha}.json`,
+      ),
+    ).not.toBeNull();
+
+    // 4. backup
+    const backupRes = await apiJson<UploadBackupResponse>(
+      harness,
+      "PUT",
+      "/api/admin/publish/backup/2026-11-30",
+      {
+        date: "2026-11-30",
+        catalogJson: "{}",
+        analyticsJson: "{}",
+        catalogSql: "BEGIN; COMMIT;",
+        analyticsSql: "BEGIN; COMMIT;",
+      },
+    );
+    expect(backupRes.status).toBe(200);
+    expect(backupRes.body.uploadedKeys).toEqual([
+      "backups/2026-11-30/catalog.json",
+      "backups/2026-11-30/analytics.json",
+      "backups/2026-11-30/catalog.sql",
+      "backups/2026-11-30/analytics.sql",
+    ]);
+
+    // 5. receipt (invoked via publish job token so jobs row transitions to succeeded + creates anomaly alert)
+    const jobToken = "tshop_job_receipt_token";
+    const now = new Date().toISOString();
+    const future = new Date(Date.now() + 3_600_000).toISOString();
+    harness.catalogDb.exec(`
+      INSERT INTO jobs (id, kind, status, created_by, created_at, token_hash, token_expires_at)
+      VALUES ('job-pub-99', 'publish', 'running', 'signer@tshop.example', '${now}', '${sha256Hex(jobToken)}', '${future}');
+    `);
+
+    const receiptRaw = await adminWorker.fetch(
+      new Request(`${ADMIN_BASE}/api/admin/publish/receipt`, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${jobToken}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          generatedAt: "2026-11-30T12:00:00.000Z",
+          schemaVersion: 1,
+          minClientVersionCode: 1,
+          keyId: "prod-1",
+          catalogSha256: catalogSha,
+          pagesDeploymentId: "deploy-xyz",
+          apkBaseUrl: "https://fallback.tshop.example/apk",
+          entryCount: 1,
+          trigger: "job",
+          anomalies: [
+            {
+              packageName: "org.example.cap",
+              utcDay: "2026-11-29",
+              rawDemand: 500,
+              clampedDemand: 50,
+              ceiling: 50,
+              trailingMedian: 0,
+              rawInstalls: 500,
+              rawUpdates: 0,
+            },
+          ],
+        }),
+      }),
+      harness.env,
+      harness.ctx.asExecutionContext(),
+    );
+    expect(receiptRaw.status).toBe(201);
+    const receiptBody = await receiptRaw.json<PublishReceiptResponse>();
+    expect(receiptBody.alertsCreated).toBe(1);
+    expect(receiptBody.jobUpdated).toBe(true);
+
+    // Verify job marked succeeded, publish_history recorded, and alert can be acked & resolved.
+    const jobRows = harness.catalogDb.queryRows<{ status: string }>(
+      "SELECT status FROM jobs WHERE id = 'job-pub-99'",
+    );
+    expect(jobRows[0]?.status).toBe("succeeded");
+
+    const history = await apiJson<ListPublishHistoryResponse>(
+      harness,
+      "GET",
+      "/api/admin/publish-history",
+    );
+    expect(history.body.history).toHaveLength(1);
+    expect(history.body.history[0]?.pagesDeploymentId).toBe("deploy-xyz");
+
+    const alerts = await apiJson<ListAlertsResponse>(
+      harness,
+      "GET",
+      "/api/admin/alerts?status=open&severity=warning",
+    );
+    expect(alerts.body.alerts).toHaveLength(1);
+    const alertId = alerts.body.alerts[0].id;
+
+    const acked = await apiJson<{ alert: { status: string } }>(
+      harness,
+      "PATCH",
+      `/api/admin/alerts/${alertId}`,
+      { status: "acknowledged" },
+    );
+    expect(acked.body.alert.status).toBe("acknowledged");
+
+    const resolved = await apiJson<{
+      alert: { status: string; resolvedAt: string | null };
+    }>(harness, "PATCH", `/api/admin/alerts/${alertId}`, {
+      status: "resolved",
+    });
+    expect(resolved.body.alert.status).toBe("resolved");
+    expect(resolved.body.alert.resolvedAt).not.toBeNull();
+  });
+});
+
+function createAuthedHarness(): TestHarness {
+  const harness = createTestHarness();
+  const now = new Date().toISOString();
+  const future = new Date(Date.now() + 86_400_000).toISOString();
+  harness.catalogDb.exec(`
+    INSERT INTO cli_tokens (id, token_hash, actor, label, created_at, expires_at)
+    VALUES ('tok-1', '${sha256Hex(CLI_TOKEN)}', 'ops@tshop.example', 'test', '${now}', '${future}');
+  `);
+  return harness;
+}
+
+async function apiJson<T>(
+  harness: TestHarness,
+  method: string,
+  path: string,
+  body?: unknown,
+): Promise<{ status: number; body: T }> {
+  const headers = new Headers({
+    Authorization: `Bearer ${CLI_TOKEN}`,
+    Accept: "application/json",
+  });
+  let serialized: string | undefined;
+  if (body !== undefined) {
+    headers.set("Content-Type", "application/json");
+    serialized = JSON.stringify(body);
+  }
+  const response = await adminWorker.fetch(
+    new Request(`${ADMIN_BASE}${path}`, {
+      method,
+      headers,
+      body: serialized,
+    }),
+    harness.env,
+    harness.ctx.asExecutionContext(),
+  );
+  await harness.ctx.flush();
+  return {
+    status: response.status,
+    body: (await response.json()) as T,
+  };
+}
+
+async function seedApp(
+  harness: TestHarness,
+  packageName: string,
+  slug: string,
+  capabilities: Array<string> = [],
+): Promise<void> {
+  const res = await apiJson<MutateAppResponse>(
+    harness,
+    "POST",
+    "/api/admin/apps",
+    {
+      packageName,
+      slug,
+      rehostMode: "rehost",
+      name: slug,
+      summary: "Summary",
+      description: ["Description"],
+      publisher: "Publisher",
+      homepageUrl: "https://example.org",
+      primaryCategory: "Utilities",
+      capabilities,
+      backdropColors: ["#112233"],
+      seedRank: 1,
+      licenseSpdx: "MIT",
+    },
+  );
+  expect(res.status).toBe(201);
+}
+
+function makeVariantInput(sha256: string, sizeBytes: number) {
+  return {
+    sha256,
+    sizeBytes,
+    abis: ["arm64-v8a"],
+    minSdk: 26,
+    targetSdk: 35,
+    upstreamUrl: `https://example.org/${sha256.slice(0, 8)}.apk`,
+  };
+}

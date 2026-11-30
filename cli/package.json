@@ -12,7 +12,7 @@
     "fmt": "vp fmt",
     "lint": "vp lint",
     "typecheck": "tsc --noEmit",
-    "test": "vp test run --passWithNoTests"
+    "test": "bun test"
   },
   "dependencies": {
     "@tshop/shared": "workspace:*"
