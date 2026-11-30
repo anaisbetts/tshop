@@ -212,7 +212,7 @@ jobs:
         env:
           TSHOP_SIGNING_PRIVATE_KEY: ${{ secrets.TSHOP_STAGING_SIGNING_PRIVATE_KEY }}
         run: |
-          pubkey="$(bun run cli/src/bin.ts publish keys show)"
+          pubkey="$(bun run cli/src/bin.ts publish keys pubkey)"
           bun run cli/src/bin.ts publish keys verify \
             https://staging.tshop.dev/pointer.json \
             --pubkey "$pubkey"
