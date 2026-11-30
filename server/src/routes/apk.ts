@@ -1,10 +1,11 @@
+import type { DownloadIntent } from "@tshop/shared";
 import {
   applyCorsHeaders,
   corsPreflightResponse,
   jsonResponse,
   methodNotAllowedResponse,
 } from "../http";
-import type { DownloadIntent, Env } from "../types";
+import type { DlEnv, WaitUntilContext } from "../types";
 
 const APK_PATH_PATTERN = /^\/apk\/([a-f0-9]{64})\.apk$/;
 const APK_CONTENT_TYPE = "application/vnd.android.package-archive";
@@ -18,13 +19,11 @@ interface ByteSpan {
   length: number;
 }
 
-export interface WaitUntilContext {
-  waitUntil(promise: Promise<unknown>): void;
-}
+export type { WaitUntilContext };
 
 export async function handleApkRequest(
   request: Request,
-  env: Env,
+  env: DlEnv,
   ctx: WaitUntilContext,
 ): Promise<Response> {
   if (request.method === "OPTIONS") {
@@ -53,7 +52,7 @@ export async function handleApkRequest(
 
 async function serveApk(
   request: Request,
-  env: Env,
+  env: DlEnv,
   ctx: WaitUntilContext,
   key: string,
   sha256: string,
@@ -97,7 +96,7 @@ async function serveApk(
 }
 
 async function headApk(
-  env: Env,
+  env: DlEnv,
   key: string,
   sha256: string,
 ): Promise<Response> {
@@ -111,7 +110,7 @@ async function headApk(
 }
 
 async function recordCompletion(
-  env: Env,
+  env: DlEnv,
   sha256: string,
   intent: DownloadIntent,
 ): Promise<void> {

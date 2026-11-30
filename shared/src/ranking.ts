@@ -1,0 +1,364 @@
+import type { PublishCompletionRow } from "./admin-api";
+import { CATEGORY_ORDER } from "./types";
+import type { CategoryFrame, CategoryId, RehostMode } from "./types";
+
+export const EWMA_HALF_LIFE_DAYS = 7;
+export const EWMA_ALPHA = 1 - Math.pow(0.5, 1 / EWMA_HALF_LIFE_DAYS);
+export const UPDATE_WEIGHT = 0.25;
+export const WARM_MIN_DAYS_PUBLISHED = 14;
+export const WARM_MIN_CUMULATIVE_INSTALLS = 25;
+export const ANOMALY_MIN_FLOOR = 50;
+export const ANOMALY_MEDIAN_MULTIPLIER = 5;
+export const ANOMALY_TRAILING_DAYS = 14;
+
+const MS_PER_DAY = 86_400_000;
+
+export interface RankableApp {
+  packageName: string;
+  rehostMode: RehostMode;
+  category: CategoryId;
+  seedRank: number;
+  editorialPin: number | null;
+  publishedAt: string;
+}
+
+export interface RankAppsInput {
+  apps: ReadonlyArray<RankableApp>;
+  completions: ReadonlyArray<PublishCompletionRow>;
+  sha256ToPackage: ReadonlyMap<string, string>;
+  /** UTC day boundary (ISO timestamp or YYYY-MM-DD); days after this are excluded. */
+  asOfDate: string;
+}
+
+export interface AnomalyWarning {
+  packageName: string;
+  utcDay: string;
+  rawDemand: number;
+  clampedDemand: number;
+  ceiling: number;
+  trailingMedian: number;
+  rawInstalls: number;
+  rawUpdates: number;
+}
+
+export interface RankedApp {
+  packageName: string;
+  rank: number;
+  ewmaScore: number;
+  cumulativeInstalls: number;
+  isWarm: boolean;
+  category: CategoryId;
+  seedRank: number;
+  editorialPin: number | null;
+}
+
+export interface RankingResult {
+  rankedApps: Array<RankedApp>;
+  categoryFrames: Array<CategoryFrame>;
+  anomalies: Array<AnomalyWarning>;
+}
+
+interface DailyPackageCounts {
+  installs: number;
+  updates: number;
+  unknown: number;
+}
+
+interface AppDemandMetrics {
+  ewmaScore: number;
+  cumulativeInstalls: number;
+  anomalies: Array<AnomalyWarning>;
+}
+
+export function rankPublishedApps(input: RankAppsInput): RankingResult {
+  const asOfDayIndex = parseUtcDayIndex(input.asOfDate);
+  const dailyByPackage = aggregateDailyCountsByPackage(
+    input.completions,
+    input.sha256ToPackage,
+    asOfDayIndex,
+  );
+
+  const anomalies: Array<AnomalyWarning> = [];
+  const warm: Array<{ app: RankableApp; metrics: AppDemandMetrics }> = [];
+  const seeded: Array<{ app: RankableApp; metrics: AppDemandMetrics }> = [];
+
+  for (const app of input.apps) {
+    const dailyMap = dailyByPackage.get(app.packageName);
+    const metrics = computeAppDemandMetrics(
+      app.packageName,
+      dailyMap,
+      asOfDayIndex,
+    );
+    anomalies.push(...metrics.anomalies);
+
+    const publishedDayIndex = parseUtcDayIndex(app.publishedAt);
+    const daysPublished = asOfDayIndex - publishedDayIndex;
+    const isWarm =
+      app.rehostMode === "rehost" &&
+      daysPublished >= WARM_MIN_DAYS_PUBLISHED &&
+      metrics.cumulativeInstalls >= WARM_MIN_CUMULATIVE_INSTALLS;
+
+    if (isWarm) {
+      warm.push({ app, metrics });
+    } else {
+      seeded.push({ app, metrics });
+    }
+  }
+
+  warm.sort((a, b) => {
+    if (b.metrics.ewmaScore !== a.metrics.ewmaScore) {
+      return b.metrics.ewmaScore - a.metrics.ewmaScore;
+    }
+    if (a.app.seedRank !== b.app.seedRank) {
+      return a.app.seedRank - b.app.seedRank;
+    }
+    return compareAscii(a.app.packageName, b.app.packageName);
+  });
+
+  seeded.sort((a, b) => {
+    if (a.app.seedRank !== b.app.seedRank) {
+      return a.app.seedRank - b.app.seedRank;
+    }
+    return compareAscii(a.app.packageName, b.app.packageName);
+  });
+
+  const combined: Array<{
+    app: RankableApp;
+    metrics: AppDemandMetrics;
+    isWarm: boolean;
+  }> = warm.map((item) => ({ ...item, isWarm: true }));
+
+  for (const item of seeded) {
+    const insertIndex = clampIndex(item.app.seedRank - 1, combined.length);
+    combined.splice(insertIndex, 0, { ...item, isWarm: false });
+  }
+
+  const rankedApps: Array<RankedApp> = combined.map((item, index) => ({
+    packageName: item.app.packageName,
+    rank: index + 1,
+    ewmaScore: item.metrics.ewmaScore,
+    cumulativeInstalls: item.metrics.cumulativeInstalls,
+    isWarm: item.isWarm,
+    category: item.app.category,
+    seedRank: item.app.seedRank,
+    editorialPin: item.app.editorialPin,
+  }));
+
+  const categoryFrames = buildRankedCategoryFrames(rankedApps);
+
+  return {
+    rankedApps,
+    categoryFrames,
+    anomalies,
+  };
+}
+
+export function buildRankedCategoryFrames(
+  rankedApps: ReadonlyArray<RankedApp>,
+): Array<CategoryFrame> {
+  const frames: Array<CategoryFrame> = [];
+
+  for (const categoryId of CATEGORY_ORDER) {
+    const inCategory = rankedApps.filter((app) => app.category === categoryId);
+    if (inCategory.length === 0) {
+      continue;
+    }
+
+    const pinned = inCategory
+      .filter((app) => app.editorialPin !== null)
+      .sort((a, b) => {
+        const pinA = a.editorialPin ?? Number.MAX_SAFE_INTEGER;
+        const pinB = b.editorialPin ?? Number.MAX_SAFE_INTEGER;
+        if (pinA !== pinB) {
+          return pinA - pinB;
+        }
+        return a.rank - b.rank;
+      });
+
+    const ordered: Array<string> = [];
+    for (const app of inCategory) {
+      if (app.editorialPin === null) {
+        ordered.push(app.packageName);
+      }
+    }
+
+    for (const pinnedApp of pinned) {
+      const targetIndex = clampIndex(
+        (pinnedApp.editorialPin ?? 1) - 1,
+        ordered.length,
+      );
+      ordered.splice(targetIndex, 0, pinnedApp.packageName);
+    }
+
+    frames.push({
+      id: categoryId,
+      name: { en: categoryId },
+      entries: ordered,
+    });
+  }
+
+  return frames;
+}
+
+export function computeMedian(values: ReadonlyArray<number>): number {
+  if (values.length === 0) {
+    return 0;
+  }
+  const sorted = [...values].sort((a, b) => a - b);
+  const mid = Math.floor(sorted.length / 2);
+  if (sorted.length % 2 === 1) {
+    return sorted[mid];
+  }
+  return (sorted[mid - 1] + sorted[mid]) / 2;
+}
+
+function aggregateDailyCountsByPackage(
+  completions: ReadonlyArray<PublishCompletionRow>,
+  sha256ToPackage: ReadonlyMap<string, string>,
+  asOfDayIndex: number,
+): Map<string, Map<number, DailyPackageCounts>> {
+  const result = new Map<string, Map<number, DailyPackageCounts>>();
+
+  for (const row of completions) {
+    if (row.n <= 0) {
+      continue;
+    }
+    const packageName = sha256ToPackage.get(row.sha256);
+    if (packageName === undefined) {
+      continue;
+    }
+    const dayIndex = parseUtcDayIndex(row.utc_day);
+    if (dayIndex > asOfDayIndex) {
+      continue;
+    }
+
+    let packageDays = result.get(packageName);
+    if (!packageDays) {
+      packageDays = new Map<number, DailyPackageCounts>();
+      result.set(packageName, packageDays);
+    }
+
+    let counts = packageDays.get(dayIndex);
+    if (!counts) {
+      counts = { installs: 0, updates: 0, unknown: 0 };
+      packageDays.set(dayIndex, counts);
+    }
+
+    switch (row.intent) {
+      case "install":
+        counts.installs += row.n;
+        break;
+      case "update":
+        counts.updates += row.n;
+        break;
+      case "unknown":
+        counts.unknown += row.n;
+        break;
+      default:
+        assertNever(row.intent);
+    }
+  }
+
+  return result;
+}
+
+function computeAppDemandMetrics(
+  packageName: string,
+  dailyMap: ReadonlyMap<number, DailyPackageCounts> | undefined,
+  asOfDayIndex: number,
+): AppDemandMetrics {
+  if (!dailyMap || dailyMap.size === 0) {
+    return { ewmaScore: 0, cumulativeInstalls: 0, anomalies: [] };
+  }
+
+  let firstDayIndex = asOfDayIndex;
+  let cumulativeInstalls = 0;
+  for (const [dayIndex, counts] of dailyMap.entries()) {
+    if (dayIndex < firstDayIndex) {
+      firstDayIndex = dayIndex;
+    }
+    cumulativeInstalls += counts.installs;
+  }
+
+  const anomalies: Array<AnomalyWarning> = [];
+  const rawDemandByDay = new Map<number, number>();
+  let ewma = 0;
+
+  for (let day = firstDayIndex; day <= asOfDayIndex; day++) {
+    const counts = dailyMap.get(day);
+    const rawInstalls = counts?.installs ?? 0;
+    const rawUpdates = counts?.updates ?? 0;
+    const rawDemand = rawInstalls + UPDATE_WEIGHT * rawUpdates;
+
+    const trailingValues: Array<number> = [];
+    for (let offset = ANOMALY_TRAILING_DAYS; offset >= 1; offset--) {
+      trailingValues.push(rawDemandByDay.get(day - offset) ?? 0);
+    }
+    const trailingMedian = computeMedian(trailingValues);
+    const ceiling = Math.max(
+      ANOMALY_MIN_FLOOR,
+      ANOMALY_MEDIAN_MULTIPLIER * trailingMedian,
+    );
+
+    let clampedDemand = rawDemand;
+    if (rawDemand > ceiling) {
+      clampedDemand = ceiling;
+      anomalies.push({
+        packageName,
+        utcDay: formatUtcDayFromIndex(day),
+        rawDemand,
+        clampedDemand,
+        ceiling,
+        trailingMedian,
+        rawInstalls,
+        rawUpdates,
+      });
+    }
+
+    rawDemandByDay.set(day, rawDemand);
+    ewma = EWMA_ALPHA * clampedDemand + (1 - EWMA_ALPHA) * ewma;
+  }
+
+  return {
+    ewmaScore: ewma,
+    cumulativeInstalls,
+    anomalies,
+  };
+}
+
+function parseUtcDayIndex(dateOrIso: string): number {
+  const datePart = dateOrIso.slice(0, 10);
+  const ms = Date.parse(`${datePart}T00:00:00Z`);
+  if (Number.isNaN(ms)) {
+    throw new Error(`Invalid UTC date or timestamp: "${dateOrIso}".`);
+  }
+  return Math.floor(ms / MS_PER_DAY);
+}
+
+function formatUtcDayFromIndex(dayIndex: number): string {
+  return new Date(dayIndex * MS_PER_DAY).toISOString().slice(0, 10);
+}
+
+function clampIndex(index: number, length: number): number {
+  if (index < 0) {
+    return 0;
+  }
+  if (index > length) {
+    return length;
+  }
+  return index;
+}
+
+function compareAscii(a: string, b: string): number {
+  if (a < b) {
+    return -1;
+  }
+  if (a > b) {
+    return 1;
+  }
+  return 0;
+}
+
+function assertNever(value: never): never {
+  throw new Error(`Unexpected value: ${String(value)}`);
+}

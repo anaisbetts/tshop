@@ -1,0 +1,29 @@
+{
+  "name": "@tshop/shared",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./types": "./src/types.ts",
+    "./signing": "./src/signing.ts",
+    "./compiler": "./src/compiler.ts",
+    "./admin-api": "./src/admin-api.ts",
+    "./ranking": "./src/ranking.ts",
+    "./invariants": "./src/invariants.ts",
+    "./stats": "./src/stats.ts"
+  },
+  "scripts": {
+    "check": "vp check",
+    "fmt": "vp fmt",
+    "lint": "vp lint",
+    "typecheck": "tsc --noEmit",
+    "test": "vp test run"
+  },
+  "devDependencies": {
+    "@cloudflare/oxlint-config": "^0.2.0",
+    "@types/node": "^26.6.11",
+    "typescript": "^7.0.2",
+    "vite-plus": "^1.8.0"
+  }
+}

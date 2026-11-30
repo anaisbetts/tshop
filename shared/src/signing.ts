@@ -2,6 +2,7 @@ import {
   createHash,
   createPrivateKey,
   createPublicKey,
+  randomBytes,
   sign,
   verify,
 } from "node:crypto";
@@ -23,6 +24,11 @@ const BASE64_PATTERN =
   /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/;
 
 export type UnsignedPointer = Omit<Pointer, "signature">;
+
+export interface Ed25519KeyPair {
+  privateSeedBase64: string;
+  publicKeyBase64: string;
+}
 
 export function signPointer(
   unsignedPointer: UnsignedPointer,
@@ -106,6 +112,13 @@ export function derivePublicKeyBase64(privateSeedBase64: string): string {
   }
 
   return bytesToBase64(spkiDer.subarray(ED25519_SPKI_PREFIX.byteLength));
+}
+
+export function generateEd25519KeyPair(): Ed25519KeyPair {
+  const seed = new Uint8Array(randomBytes(ED25519_SEED_BYTES));
+  const privateSeedBase64 = bytesToBase64(seed);
+  const publicKeyBase64 = derivePublicKeyBase64(privateSeedBase64);
+  return { privateSeedBase64, publicKeyBase64 };
 }
 
 export function sha256Hex(bytes: Uint8Array | string): string {
