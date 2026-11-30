@@ -1,4 +1,5 @@
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
@@ -134,6 +135,164 @@ void main() {
     expect(find.text('No screenshots available'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets(
+    'top-level tabs swipe directionally in a PageView beneath a pinned top bar',
+    (tester) async {
+      await _pumpTshopApp(tester);
+      final initialTopBarTopLeft = tester.getTopLeft(find.byType(TshopTopBar));
+
+      Future<void> expectAdjacentTabSwipe({
+        required String targetTabLabel,
+        required Type outgoingType,
+        required Type incomingType,
+        required bool forward,
+      }) async {
+        await tester.tap(
+          find.descendant(
+            of: find.byType(TshopTopBar),
+            matching: find.text(targetTabLabel),
+          ),
+        );
+        // First pump starts the PageView scroll; second pump advances midway
+        // through the 250ms scroll so both adjacent pages are visible.
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 100));
+
+        // The top bar stays pinned in place while only the pager scrolls.
+        expect(find.byType(TshopTopBar), findsOneWidget);
+        expect(
+          tester.getTopLeft(find.byType(TshopTopBar)),
+          initialTopBarTopLeft,
+        );
+
+        final outgoingLeft = tester.getTopLeft(find.byType(outgoingType)).dx;
+        final incomingLeft = tester.getTopLeft(find.byType(incomingType)).dx;
+
+        if (forward) {
+          expect(
+            outgoingLeft,
+            lessThan(0),
+            reason: '$outgoingType should scroll out to the left',
+          );
+          expect(
+            incomingLeft,
+            greaterThan(0),
+            reason: '$incomingType should scroll in from the right',
+          );
+          expect(
+            incomingLeft - outgoingLeft,
+            closeTo(_testViewport.width, 0.5),
+            reason: 'Outgoing and incoming pages should stay edge-to-edge',
+          );
+        } else {
+          expect(
+            outgoingLeft,
+            greaterThan(0),
+            reason: '$outgoingType should scroll out to the right',
+          );
+          expect(
+            incomingLeft,
+            lessThan(0),
+            reason: '$incomingType should scroll in from the left',
+          );
+          expect(
+            outgoingLeft - incomingLeft,
+            closeTo(_testViewport.width, 0.5),
+            reason: 'Incoming and outgoing pages should stay edge-to-edge',
+          );
+        }
+
+        await _pumpRouteTransition(tester);
+        expect(find.byType(outgoingType), findsNothing);
+        expect(find.byType(incomingType), findsOneWidget);
+        expect(tester.getTopLeft(find.byType(incomingType)).dx, 0);
+      }
+
+      // Browse -> Library (forward)
+      await expectAdjacentTabSwipe(
+        targetTabLabel: 'Library',
+        outgoingType: BrowsePage,
+        incomingType: LibraryPage,
+        forward: true,
+      );
+
+      // Library -> Settings (forward)
+      await expectAdjacentTabSwipe(
+        targetTabLabel: 'Settings',
+        outgoingType: LibraryPage,
+        incomingType: SettingsStubPage,
+        forward: true,
+      );
+
+      // Settings -> Library (backward)
+      await expectAdjacentTabSwipe(
+        targetTabLabel: 'Library',
+        outgoingType: SettingsStubPage,
+        incomingType: LibraryPage,
+        forward: false,
+      );
+
+      // Library -> Browse (backward)
+      await expectAdjacentTabSwipe(
+        targetTabLabel: 'Browse',
+        outgoingType: LibraryPage,
+        incomingType: BrowsePage,
+        forward: false,
+      );
+
+      // Skip forward: Browse -> Settings settles cleanly without sticking on
+      // Library.
+      await tester.tap(
+        find.descendant(
+          of: find.byType(TshopTopBar),
+          matching: find.text('Settings'),
+        ),
+      );
+      await _pumpRouteTransition(tester);
+      expect(find.byType(SettingsStubPage), findsOneWidget);
+      expect(find.byType(BrowsePage), findsNothing);
+      expect(find.byType(LibraryPage), findsNothing);
+
+      // Skip backward: Settings -> Browse settles cleanly without sticking on
+      // Library.
+      await tester.tap(
+        find.descendant(
+          of: find.byType(TshopTopBar),
+          matching: find.text('Browse'),
+        ),
+      );
+      await _pumpRouteTransition(tester);
+      expect(find.byType(BrowsePage), findsOneWidget);
+      expect(find.byType(SettingsStubPage), findsNothing);
+      expect(find.byType(LibraryPage), findsNothing);
+
+      // Direct horizontal swiping moves forward and backward and syncs router
+      // URL.
+      final router = _routerOf(tester);
+      await tester.fling(find.byType(PageView), const Offset(-400, 0), 1000);
+      await _pumpRouteTransition(tester);
+      expect(find.byType(LibraryPage), findsOneWidget);
+      expect(router.routeInformationProvider.value.uri.path, '/library');
+
+      await tester.fling(find.byType(PageView), const Offset(-400, 0), 1000);
+      await _pumpRouteTransition(tester);
+      expect(find.byType(SettingsStubPage), findsOneWidget);
+      expect(router.routeInformationProvider.value.uri.path, '/settings');
+
+      await tester.fling(find.byType(PageView), const Offset(400, 0), 1000);
+      await _pumpRouteTransition(tester);
+      expect(find.byType(LibraryPage), findsOneWidget);
+      expect(router.routeInformationProvider.value.uri.path, '/library');
+
+      await tester.fling(find.byType(PageView), const Offset(400, 0), 1000);
+      await _pumpRouteTransition(tester);
+      expect(find.byType(BrowsePage), findsOneWidget);
+      expect(router.routeInformationProvider.value.uri.path, '/');
+
+      expect(tester.takeException(), isNull);
+    },
+  );
 }
 
 Future<void> _pumpRouteTransition(WidgetTester tester) async {

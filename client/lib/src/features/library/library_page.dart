@@ -94,6 +94,9 @@ class LibraryPage extends HookConsumerWidget {
     super.key,
     this.initialFocusedId,
     this.tileIconBuilder,
+    this.embedded = false,
+    this.isActive = true,
+    this.onDestination,
   });
 
   /// Optional cell id (`packageName` or [libraryUpdateAllFocusId]) to focus
@@ -103,6 +106,15 @@ class LibraryPage extends HookConsumerWidget {
   /// Optional custom icon resolver; defaults to bundled assets or cached
   /// network images backed by [imageCacheProvider].
   final LibraryTileIconBuilder? tileIconBuilder;
+
+  /// Whether this page is hosted inside the shared top-level tab shell.
+  final bool embedded;
+
+  /// Whether this tab is currently active inside the top-level pager.
+  final bool isActive;
+
+  /// Optional callback for top-level tab navigation.
+  final ValueChanged<TshopDestination>? onDestination;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -237,11 +249,14 @@ class LibraryPage extends HookConsumerWidget {
         ? null
         : _confirmationKey(nextAwaiting);
     final routeIsCurrent = ModalRoute.of(context)?.isCurrent ?? true;
+    final canPromptConfirm = routeIsCurrent && isActive;
     final promptedKeys = useRef<Set<String>>(<String>{});
 
     useEffect(() {
       promptedKeys.value.removeWhere((key) => !awaitingKeys.contains(key));
-      if (!routeIsCurrent || nextAwaiting == null || nextAwaitingKey == null) {
+      if (!canPromptConfirm ||
+          nextAwaiting == null ||
+          nextAwaitingKey == null) {
         return null;
       }
       if (promptedKeys.value.add(nextAwaitingKey)) {
@@ -252,9 +267,13 @@ class LibraryPage extends HookConsumerWidget {
         );
       }
       return null;
-    }, [routeIsCurrent, nextAwaitingKey, awaitingKeys.length]);
+    }, [canPromptConfirm, nextAwaitingKey, awaitingKeys.length]);
 
     void goToDestination(TshopDestination destination) {
+      if (onDestination != null) {
+        onDestination!(destination);
+        return;
+      }
       switch (destination) {
         case TshopDestination.browse:
           context.go(_browseRoute);
@@ -346,7 +365,7 @@ class LibraryPage extends HookConsumerWidget {
     }
 
     void goToBrowse() {
-      context.go(_browseRoute);
+      goToDestination(TshopDestination.browse);
     }
 
     void handleAction(GamepadAction action) {
@@ -375,7 +394,7 @@ class LibraryPage extends HookConsumerWidget {
         case GamepadAction.tabPrev:
           goToBrowse();
         case GamepadAction.tabNext:
-          context.go(_settingsRoute);
+          goToDestination(TshopDestination.settings);
         case GamepadAction.back:
         case GamepadAction.menu:
           break;
@@ -412,7 +431,87 @@ class LibraryPage extends HookConsumerWidget {
       onRetryOrSettings: handleRetryOrSettings,
     );
 
+    final pageContent = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: 8,
+      children: [
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14),
+          child: infoStrip,
+        ),
+        Expanded(
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final fittedTileSize = _fitTileSize(
+                availableHeight: constraints.maxHeight,
+                metrics: metrics,
+              );
+              if (viewModel.isEmpty) {
+                return Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 14),
+                  child: _EmptyLibraryFrame(
+                    rows: metrics.rows,
+                    tileSize: fittedTileSize,
+                    gap: metrics.gap,
+                    tileRadius: metrics.tileRadius,
+                    onBrowse: goToBrowse,
+                  ),
+                );
+              }
+              return _LibraryShelvesStrip(
+                scrollController: stripScrollController,
+                shelves: viewModel.shelves,
+                focusedId: focusedId,
+                rows: metrics.rows,
+                tileSize: fittedTileSize,
+                gap: metrics.gap,
+                tileRadius: metrics.tileRadius,
+                locale: locale,
+                keyFor: keyFor,
+                resolveIcon: resolveIcon,
+                onFocus: focusController.focus,
+                onActivateUpdateAll: () {
+                  focusController.focus(libraryUpdateAllFocusId);
+                  unawaited(activateUpdateAll());
+                },
+                onActivateItem: (item) {
+                  focusController.focus(item.entry.packageName);
+                  unawaited(activateItem(item));
+                },
+              );
+            },
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14),
+          child: TshopLegend(
+            left: legendItems,
+            middle: showConfirmNote
+                ? const Expanded(
+                    flex: 100,
+                    child: Padding(
+                      padding: EdgeInsets.symmetric(horizontal: 8),
+                      child: Align(
+                        child: _ConfirmNote(),
+                      ),
+                    ),
+                  )
+                : null,
+          ),
+        ),
+      ],
+    );
+
+    if (embedded) {
+      return TshopGamepadScope(
+        enabled: isActive,
+        onAction: handleAction,
+        child: pageContent,
+      );
+    }
+
     return TshopGamepadScope(
+      enabled: isActive,
       onAction: handleAction,
       child: Scaffold(
         body: TshopWallpaper(
@@ -432,70 +531,7 @@ class LibraryPage extends HookConsumerWidget {
                       onDestination: goToDestination,
                     ),
                   ),
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 14),
-                    child: infoStrip,
-                  ),
-                  Expanded(
-                    child: LayoutBuilder(
-                      builder: (context, constraints) {
-                        final fittedTileSize = _fitTileSize(
-                          availableHeight: constraints.maxHeight,
-                          metrics: metrics,
-                        );
-                        if (viewModel.isEmpty) {
-                          return Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 14),
-                            child: _EmptyLibraryFrame(
-                              rows: metrics.rows,
-                              tileSize: fittedTileSize,
-                              gap: metrics.gap,
-                              tileRadius: metrics.tileRadius,
-                              onBrowse: () => context.go(_browseRoute),
-                            ),
-                          );
-                        }
-                        return _LibraryShelvesStrip(
-                          scrollController: stripScrollController,
-                          shelves: viewModel.shelves,
-                          focusedId: focusedId,
-                          rows: metrics.rows,
-                          tileSize: fittedTileSize,
-                          gap: metrics.gap,
-                          tileRadius: metrics.tileRadius,
-                          locale: locale,
-                          keyFor: keyFor,
-                          resolveIcon: resolveIcon,
-                          onFocus: focusController.focus,
-                          onActivateUpdateAll: () {
-                            focusController.focus(libraryUpdateAllFocusId);
-                            unawaited(activateUpdateAll());
-                          },
-                          onActivateItem: (item) {
-                            focusController.focus(item.entry.packageName);
-                            unawaited(activateItem(item));
-                          },
-                        );
-                      },
-                    ),
-                  ),
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 14),
-                    child: TshopLegend(
-                      left: legendItems,
-                      middle: showConfirmNote
-                          ? const Expanded(
-                              flex: 100,
-                              child: Padding(
-                                padding: EdgeInsets.symmetric(horizontal: 8),
-                                child: Align(
-                                  child: _ConfirmNote(),
-                                ),
-                              ),
-                            )
-                          : null,
-                    ),
-                  ),
+                  Expanded(child: pageContent),
                 ],
               ),
             ),

@@ -39,7 +39,40 @@ const DeviceInfo _fallbackDeviceInfo = DeviceInfo(
 /// column-major category shelves with gamepad and touch navigation.
 class BrowsePage extends HookConsumerWidget {
   /// Creates the Browse screen.
-  const BrowsePage({super.key});
+  const BrowsePage({
+    super.key,
+    this.embedded = false,
+    this.isActive = true,
+    this.searchQuery,
+    this.isSearchOpen,
+    this.onSearchQueryChanged,
+    this.onSearchOpenChanged,
+    this.onDestination,
+  });
+
+  /// Whether this page is hosted inside the shared top-level tab shell.
+  ///
+  /// When `true`, the outer scaffold, wallpaper, top bar, and search overlay
+  /// are rendered by the shell so only the page body scrolls in the pager.
+  final bool embedded;
+
+  /// Whether this tab is currently active inside the top-level pager.
+  final bool isActive;
+
+  /// Optional external search query managed by the enclosing tab shell.
+  final String? searchQuery;
+
+  /// Optional external search overlay state managed by the enclosing tab shell.
+  final bool? isSearchOpen;
+
+  /// Called when the search query changes in embedded mode.
+  final ValueChanged<String>? onSearchQueryChanged;
+
+  /// Called when the search overlay opens or closes in embedded mode.
+  final ValueChanged<bool>? onSearchOpenChanged;
+
+  /// Optional callback for top-level tab navigation.
+  final ValueChanged<TshopDestination>? onDestination;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -63,8 +96,10 @@ class BrowsePage extends HookConsumerWidget {
     final libraryBadgeCount = ref.watch(libraryBadgeCountProvider);
     final config = ref.watch(tshopConfigProvider);
 
-    final searchQuery = useState('');
-    final isSearchOpen = useState(false);
+    final localSearchQuery = useState('');
+    final localIsSearchOpen = useState(false);
+    final effectiveSearchQuery = searchQuery ?? localSearchQuery.value;
+    final effectiveIsSearchOpen = isSearchOpen ?? localIsSearchOpen.value;
     final scrollController = useScrollController();
     final stripKey = useMemoized(GlobalKey.new);
     final tileKeysRef = useRef<Map<String, GlobalKey>>(<String, GlobalKey>{});
@@ -72,7 +107,7 @@ class BrowsePage extends HookConsumerWidget {
     useEffect(() => focusController.dispose, <Object?>[focusController]);
     useListenable(focusController);
 
-    final clockText = _useClockText();
+    final clockText = _useClockText(enabled: !embedded);
     final locale = _localeTagOf(context);
     final viewportWidth = MediaQuery.sizeOf(context).width;
     final compact = viewportWidth < browseCompactWidthBreakpoint;
@@ -88,7 +123,7 @@ class BrowsePage extends HookConsumerWidget {
     final isInitialLoading =
         catalogAsync.isLoading && catalogState == null && !isOfflineEmpty;
     final isOffline = isOfflineEmpty || (catalogState?.isOffline ?? false);
-    final activeQuery = searchQuery.value.trim();
+    final activeQuery = effectiveSearchQuery.trim();
     final hasActiveQuery = activeQuery.isNotEmpty;
 
     final shelves = catalogState == null
@@ -179,6 +214,10 @@ class BrowsePage extends HookConsumerWidget {
           );
 
     void navigateToDestination(TshopDestination destination) {
+      if (onDestination != null) {
+        onDestination!(destination);
+        return;
+      }
       switch (destination) {
         case TshopDestination.browse:
           context.go('/');
@@ -198,15 +237,31 @@ class BrowsePage extends HookConsumerWidget {
       unawaited(ref.read(catalogProvider.notifier).refresh(forceRefresh: true));
     }
 
+    void setSearchOpen(bool open) {
+      if (onSearchOpenChanged != null) {
+        onSearchOpenChanged!(open);
+      } else {
+        localIsSearchOpen.value = open;
+      }
+    }
+
+    void setSearchQuery(String value) {
+      if (onSearchQueryChanged != null) {
+        onSearchQueryChanged!(value);
+      } else {
+        localSearchQuery.value = value;
+      }
+    }
+
     void openSearch() {
       if (catalogState == null) {
         return;
       }
-      isSearchOpen.value = true;
+      setSearchOpen(true);
     }
 
     void clearSearch() {
-      searchQuery.value = '';
+      setSearchQuery('');
     }
 
     void handleGamepadAction(GamepadAction action) {
@@ -273,8 +328,159 @@ class BrowsePage extends HookConsumerWidget {
       onRetry: retryCatalog,
     );
 
+    final pageContent = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: 8,
+      children: [
+        Padding(
+          padding: const EdgeInsets.symmetric(
+            horizontal: _stripHorizontalPadding,
+          ),
+          child: infoStrip,
+        ),
+        Expanded(
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final tileSize = _fitTileSize(
+                availableHeight: constraints.maxHeight,
+                rows: rows,
+                baseTileSize: baseTileSize,
+                gap: gap,
+              );
+
+              if (isInitialLoading) {
+                return Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: _stripHorizontalPadding,
+                  ),
+                  child: BrowseEmptyFrame(
+                    rows: rows,
+                    tileSize: tileSize,
+                    gap: gap,
+                    tileRadius: tileRadius,
+                    child: const _LoadingStateContent(),
+                  ),
+                );
+              }
+
+              if (isOfflineEmpty) {
+                return Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: _stripHorizontalPadding,
+                  ),
+                  child: BrowseEmptyFrame(
+                    rows: rows,
+                    tileSize: tileSize,
+                    gap: gap,
+                    tileRadius: tileRadius,
+                    child: _OfflineEmptyContent(
+                      serverUrl: config.catalogBaseUrl.toString(),
+                      onRetry: retryCatalog,
+                    ),
+                  ),
+                );
+              }
+
+              if (shelves.isEmpty) {
+                return Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: _stripHorizontalPadding,
+                  ),
+                  child: BrowseEmptyFrame(
+                    rows: rows,
+                    tileSize: tileSize,
+                    gap: gap,
+                    tileRadius: tileRadius,
+                    child: _NoResultsContent(
+                      hasActiveQuery: hasActiveQuery,
+                      onClearSearch: clearSearch,
+                    ),
+                  ),
+                );
+              }
+
+              return SingleChildScrollView(
+                key: stripKey,
+                controller: scrollController,
+                scrollDirection: Axis.horizontal,
+                clipBehavior: Clip.none,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: _stripHorizontalPadding,
+                ),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  spacing: 10,
+                  children: [
+                    for (final shelf in shelves)
+                      TshopFrame(
+                        label: shelf.label,
+                        count: shelf.entries.length,
+                        rows: rows,
+                        tileSize: tileSize,
+                        gap: gap,
+                        tiles: <Widget>[
+                          for (final entry in shelf.entries)
+                            _buildEntryTile(
+                              entry: entry,
+                              tileKey: keyForPackage(
+                                entry.packageName,
+                              ),
+                              state: resolveAppInstallState(
+                                entry: entry,
+                                installedPackages: installedMap,
+                                activeTask: installQueue.taskFor(
+                                  entry.packageName,
+                                ),
+                                metCapabilities: metCapabilities,
+                                deviceInfo: deviceInfo,
+                              ),
+                              focused: effectiveFocusedId == entry.packageName,
+                              tileSize: tileSize,
+                              tileRadius: tileRadius,
+                              locale: locale,
+                              iconProvider: ResilientTileIconProvider(
+                                entry.tile.iconUrl,
+                                cacheManager: cacheManager,
+                              ),
+                              onTap: () => openEntryDetail(entry),
+                            ),
+                        ],
+                      ),
+                  ],
+                ),
+              );
+            },
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.symmetric(
+            horizontal: _stripHorizontalPadding,
+          ),
+          child: TshopLegend(
+            left: leftHints,
+            middle: downloadSummary == null
+                ? null
+                : _TappableDownloadsPill(
+                    summary: downloadSummary,
+                    onTap: () => navigateToDestination(
+                      TshopDestination.library,
+                    ),
+                  ),
+          ),
+        ),
+      ],
+    );
+
+    if (embedded) {
+      return TshopGamepadScope(
+        enabled: isActive && !effectiveIsSearchOpen,
+        onAction: handleGamepadAction,
+        child: pageContent,
+      );
+    }
+
     return TshopGamepadScope(
-      enabled: !isSearchOpen.value,
+      enabled: isActive && !effectiveIsSearchOpen,
       onAction: handleGamepadAction,
       child: Scaffold(
         body: Stack(
@@ -304,158 +510,20 @@ class BrowsePage extends HookConsumerWidget {
                           onClearSearch: clearSearch,
                         ),
                       ),
-                      Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: _stripHorizontalPadding,
-                        ),
-                        child: infoStrip,
-                      ),
-                      Expanded(
-                        child: LayoutBuilder(
-                          builder: (context, constraints) {
-                            final tileSize = _fitTileSize(
-                              availableHeight: constraints.maxHeight,
-                              rows: rows,
-                              baseTileSize: baseTileSize,
-                              gap: gap,
-                            );
-
-                            if (isInitialLoading) {
-                              return Padding(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: _stripHorizontalPadding,
-                                ),
-                                child: BrowseEmptyFrame(
-                                  rows: rows,
-                                  tileSize: tileSize,
-                                  gap: gap,
-                                  tileRadius: tileRadius,
-                                  child: const _LoadingStateContent(),
-                                ),
-                              );
-                            }
-
-                            if (isOfflineEmpty) {
-                              return Padding(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: _stripHorizontalPadding,
-                                ),
-                                child: BrowseEmptyFrame(
-                                  rows: rows,
-                                  tileSize: tileSize,
-                                  gap: gap,
-                                  tileRadius: tileRadius,
-                                  child: _OfflineEmptyContent(
-                                    serverUrl: config.catalogBaseUrl.toString(),
-                                    onRetry: retryCatalog,
-                                  ),
-                                ),
-                              );
-                            }
-
-                            if (shelves.isEmpty) {
-                              return Padding(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: _stripHorizontalPadding,
-                                ),
-                                child: BrowseEmptyFrame(
-                                  rows: rows,
-                                  tileSize: tileSize,
-                                  gap: gap,
-                                  tileRadius: tileRadius,
-                                  child: _NoResultsContent(
-                                    hasActiveQuery: hasActiveQuery,
-                                    onClearSearch: clearSearch,
-                                  ),
-                                ),
-                              );
-                            }
-
-                            return SingleChildScrollView(
-                              key: stripKey,
-                              controller: scrollController,
-                              scrollDirection: Axis.horizontal,
-                              clipBehavior: Clip.none,
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: _stripHorizontalPadding,
-                              ),
-                              child: Row(
-                                crossAxisAlignment: CrossAxisAlignment.stretch,
-                                spacing: 10,
-                                children: [
-                                  for (final shelf in shelves)
-                                    TshopFrame(
-                                      label: shelf.label,
-                                      count: shelf.entries.length,
-                                      rows: rows,
-                                      tileSize: tileSize,
-                                      gap: gap,
-                                      tiles: <Widget>[
-                                        for (final entry in shelf.entries)
-                                          _buildEntryTile(
-                                            entry: entry,
-                                            tileKey: keyForPackage(
-                                              entry.packageName,
-                                            ),
-                                            state: resolveAppInstallState(
-                                              entry: entry,
-                                              installedPackages: installedMap,
-                                              activeTask: installQueue.taskFor(
-                                                entry.packageName,
-                                              ),
-                                              metCapabilities: metCapabilities,
-                                              deviceInfo: deviceInfo,
-                                            ),
-                                            focused:
-                                                effectiveFocusedId ==
-                                                entry.packageName,
-                                            tileSize: tileSize,
-                                            tileRadius: tileRadius,
-                                            locale: locale,
-                                            iconProvider:
-                                                ResilientTileIconProvider(
-                                                  entry.tile.iconUrl,
-                                                  cacheManager: cacheManager,
-                                                ),
-                                            onTap: () => openEntryDetail(entry),
-                                          ),
-                                      ],
-                                    ),
-                                ],
-                              ),
-                            );
-                          },
-                        ),
-                      ),
-                      Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: _stripHorizontalPadding,
-                        ),
-                        child: TshopLegend(
-                          left: leftHints,
-                          middle: downloadSummary == null
-                              ? null
-                              : _TappableDownloadsPill(
-                                  summary: downloadSummary,
-                                  onTap: () => navigateToDestination(
-                                    TshopDestination.library,
-                                  ),
-                                ),
-                        ),
-                      ),
+                      Expanded(child: pageContent),
                     ],
                   ),
                 ),
               ),
             ),
-            if (isSearchOpen.value)
+            if (effectiveIsSearchOpen)
               BrowseSearchOverlay(
-                initialQuery: searchQuery.value,
+                initialQuery: effectiveSearchQuery,
                 onCommit: (value) {
-                  searchQuery.value = value;
-                  isSearchOpen.value = false;
+                  setSearchQuery(value);
+                  setSearchOpen(false);
                 },
-                onCancel: () => isSearchOpen.value = false,
+                onCancel: () => setSearchOpen(false),
               ),
           ],
         ),
@@ -802,9 +870,12 @@ String _localeTagOf(BuildContext context) {
   return locale?.toLanguageTag() ?? defaultCatalogLocale;
 }
 
-String _useClockText() {
+String _useClockText({bool enabled = true}) {
   final formatted = useState<String>(_formatClock(DateTime.now()));
   useEffect(() {
+    if (!enabled) {
+      return null;
+    }
     final timer = Timer.periodic(const Duration(seconds: 30), (_) {
       final next = _formatClock(DateTime.now());
       if (next != formatted.value) {
@@ -812,7 +883,7 @@ String _useClockText() {
       }
     });
     return timer.cancel;
-  }, const <Object?>[]);
+  }, <Object?>[enabled]);
   return formatted.value;
 }
 

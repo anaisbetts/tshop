@@ -20,11 +20,15 @@ class BrowseTopBar extends StatelessWidget {
     required this.compact,
     required this.onDestination,
     super.key,
+    this.destination = TshopDestination.browse,
     this.query,
     this.time = '9:41',
     this.onOpenSearch,
     this.onClearSearch,
   });
+
+  /// Active destination tab highlighted in the top bar.
+  final TshopDestination destination;
 
   /// Badge count displayed on the Library tab.
   final int libraryCount;
@@ -56,7 +60,7 @@ class BrowseTopBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final topBar = TshopTopBar(
-      destination: TshopDestination.browse,
+      destination: destination,
       libraryCount: libraryCount,
       online: online,
       time: time,

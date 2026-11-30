@@ -6,16 +6,15 @@ import 'package:material_ui/material_ui.dart';
 import 'package:talker_flutter/talker_flutter.dart';
 import 'package:tshop/src/catalog/catalog_provider.dart';
 import 'package:tshop/src/config/tshop_config.dart';
-import 'package:tshop/src/features/browse/browse_page.dart';
 import 'package:tshop/src/features/detail/detail_page.dart';
 import 'package:tshop/src/features/detail/screenshot_viewer_page.dart';
-import 'package:tshop/src/features/library/library_page.dart';
 import 'package:tshop/src/gallery/theme_gallery_page.dart';
 import 'package:tshop/src/input/gamepad_action.dart';
 import 'package:tshop/src/input/gamepad_scope.dart';
 import 'package:tshop/src/install/install_queue_provider.dart';
 import 'package:tshop/src/logging/app_talker.dart';
 import 'package:tshop/src/routing/app_routes.dart';
+import 'package:tshop/src/routing/tshop_home_shell.dart';
 import 'package:tshop/src/theme/widgets/pad_glyph.dart';
 import 'package:tshop/src/theme/widgets/tshop_button.dart';
 import 'package:tshop/src/theme/widgets/tshop_chrome.dart';
@@ -27,10 +26,25 @@ const String _settingsPath = '/settings';
 const String _detailPath = '/app/:packageName';
 const String _screenshotsPath = '/app/:packageName/screenshots/:index';
 const double _settingsCardMaxWidth = 620;
+const ValueKey<String> _homeShellPageKey = ValueKey<String>('tshop-home-shell');
 
 /// App [GoRouter] with a Talker navigator observer.
 final appRouterProvider = Provider<GoRouter>((ref) {
   final talker = ref.watch(talkerProvider);
+
+  Page<void> buildShellPage(
+    GoRouterState state,
+    TshopDestination destination,
+  ) {
+    return MaterialPage<void>(
+      key: _homeShellPageKey,
+      name: state.name,
+      arguments: state.pathParameters,
+      restorationId: _homeShellPageKey.value,
+      child: TshopHomeShell(destination: destination),
+    );
+  }
+
   final router = GoRouter(
     initialLocation: AppRoutes.home,
     observers: [TalkerRouteObserver(talker)],
@@ -38,17 +52,20 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: AppRoutes.home,
         name: 'browse',
-        builder: (context, state) => const BrowsePage(),
+        pageBuilder: (context, state) =>
+            buildShellPage(state, TshopDestination.browse),
       ),
       GoRoute(
         path: _libraryPath,
         name: 'library',
-        builder: (context, state) => const LibraryPage(),
+        pageBuilder: (context, state) =>
+            buildShellPage(state, TshopDestination.library),
       ),
       GoRoute(
         path: _settingsPath,
         name: 'settings',
-        builder: (context, state) => const SettingsStubPage(),
+        pageBuilder: (context, state) =>
+            buildShellPage(state, TshopDestination.settings),
       ),
       GoRoute(
         path: AppRoutes.gallery,
@@ -80,7 +97,21 @@ final appRouterProvider = Provider<GoRouter>((ref) {
 /// shortcut to the Theme Gallery.
 class SettingsStubPage extends ConsumerWidget {
   /// Creates the Settings stub page.
-  const SettingsStubPage({super.key});
+  const SettingsStubPage({
+    super.key,
+    this.embedded = false,
+    this.isActive = true,
+    this.onDestination,
+  });
+
+  /// Whether this page is hosted inside the shared top-level tab shell.
+  final bool embedded;
+
+  /// Whether this tab is currently active inside the top-level pager.
+  final bool isActive;
+
+  /// Optional callback for top-level tab navigation.
+  final ValueChanged<TshopDestination>? onDestination;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -94,6 +125,14 @@ class SettingsStubPage extends ConsumerWidget {
       ),
     );
 
+    void goToDestination(TshopDestination destination) {
+      if (onDestination != null) {
+        onDestination!(destination);
+        return;
+      }
+      _navigateToDestination(context, destination);
+    }
+
     void openGallery() {
       unawaited(context.push(AppRoutes.gallery));
     }
@@ -101,9 +140,9 @@ class SettingsStubPage extends ConsumerWidget {
     void handleAction(GamepadAction action) {
       switch (action) {
         case GamepadAction.tabPrev:
-          context.go(_libraryPath);
+          goToDestination(TshopDestination.library);
         case GamepadAction.tabNext:
-          context.go(AppRoutes.home);
+          goToDestination(TshopDestination.browse);
         case GamepadAction.confirm:
           openGallery();
         case GamepadAction.up:
@@ -118,74 +157,96 @@ class SettingsStubPage extends ConsumerWidget {
       }
     }
 
+    final pageContent = Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: 8,
+        children: [
+          const TshopInfoStrip(
+            title: 'Settings',
+            summary: 'Catalog configuration and developer tools.',
+          ),
+          Expanded(
+            child: Align(
+              alignment: Alignment.topLeft,
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 6,
+                  vertical: 4,
+                ),
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(
+                    maxWidth: _settingsCardMaxWidth,
+                  ),
+                  child: TshopCard(
+                    heading: 'Catalog',
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      spacing: 12,
+                      children: [
+                        TshopFacts(<(String, String)>[
+                          (
+                            'Catalog URL',
+                            config.catalogBaseUrl.toString(),
+                          ),
+                        ]),
+                        TshopButton(
+                          label: 'Open Theme Gallery',
+                          focused: true,
+                          onPressed: openGallery,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+          TshopLegend(
+            left: <LegendItem>[
+              LegendItem(
+                button: PadButton.a,
+                label: 'Open',
+                onTap: openGallery,
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+
+    if (embedded) {
+      return TshopGamepadScope(
+        enabled: isActive,
+        onAction: handleAction,
+        child: pageContent,
+      );
+    }
+
     return TshopGamepadScope(
+      enabled: isActive,
       onAction: handleAction,
       child: Scaffold(
         body: TshopWallpaper(
           child: SafeArea(
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(14, 10, 14, 8),
+              padding: const EdgeInsets.only(top: 10, bottom: 8),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 spacing: 8,
                 children: [
-                  TshopTopBar(
-                    destination: TshopDestination.settings,
-                    libraryCount: libraryCount,
-                    online: isOnline,
-                    onDestination: (dest) =>
-                        _navigateToDestination(context, dest),
-                  ),
-                  const TshopInfoStrip(
-                    title: 'Settings',
-                    summary: 'Catalog configuration and developer tools.',
-                  ),
-                  Expanded(
-                    child: Align(
-                      alignment: Alignment.topLeft,
-                      child: SingleChildScrollView(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 6,
-                          vertical: 4,
-                        ),
-                        child: ConstrainedBox(
-                          constraints: const BoxConstraints(
-                            maxWidth: _settingsCardMaxWidth,
-                          ),
-                          child: TshopCard(
-                            heading: 'Catalog',
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              mainAxisSize: MainAxisSize.min,
-                              spacing: 12,
-                              children: [
-                                TshopFacts(<(String, String)>[
-                                  (
-                                    'Catalog URL',
-                                    config.catalogBaseUrl.toString(),
-                                  ),
-                                ]),
-                                TshopButton(
-                                  label: 'Open Theme Gallery',
-                                  focused: true,
-                                  onPressed: openGallery,
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 14),
+                    child: TshopTopBar(
+                      destination: TshopDestination.settings,
+                      libraryCount: libraryCount,
+                      online: isOnline,
+                      onDestination: goToDestination,
                     ),
                   ),
-                  TshopLegend(
-                    left: <LegendItem>[
-                      LegendItem(
-                        button: PadButton.a,
-                        label: 'Open',
-                        onTap: openGallery,
-                      ),
-                    ],
-                  ),
+                  Expanded(child: pageContent),
                 ],
               ),
             ),
