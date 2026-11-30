@@ -834,6 +834,36 @@ async function createClientRelease(
     [versionCodeResult.value],
   );
   if (duplicate !== null) {
+    if (
+      duplicate.sha256 === sha256 &&
+      Number(duplicate.size_bytes) === sizeBytesResult.value
+    ) {
+      let currentRow = duplicate;
+      if (setCurrent && duplicate.is_current !== 1) {
+        await executeSql(env.CATALOG_DB, UNSET_CURRENT_CLIENT_RELEASES_SQL);
+        const promoted = await queryOne<ClientReleaseDbRow>(
+          env.CATALOG_DB,
+          SET_CURRENT_CLIENT_RELEASE_SQL,
+          [versionCodeResult.value],
+        );
+        if (promoted !== null) {
+          currentRow = promoted;
+          await recordAuditLog(env.CATALOG_DB, {
+            actor: auth.actor,
+            action: "client_release.set_current",
+            targetType: "client_release",
+            targetId: String(versionCodeResult.value),
+            diff: {
+              versionCode: versionCodeResult.value,
+              versionName: promoted.version_name,
+            },
+          });
+        }
+      }
+      const clientRelease = mapClientReleaseRow(currentRow);
+      const payload: CreateClientReleaseResponse = { clientRelease };
+      return adminJson(payload, 200);
+    }
     return adminError(
       "conflict",
       `Client release versionCode ${versionCodeResult.value} already exists.`,

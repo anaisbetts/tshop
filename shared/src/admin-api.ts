@@ -112,7 +112,12 @@ export interface AdminApiErrorBody {
   details?: JsonObject;
 }
 
-export type AuthKind = "cf_access" | "cli_token" | "job_token" | "dev";
+export type AuthKind =
+  | "cf_access"
+  | "cli_token"
+  | "job_token"
+  | "ci_client_release"
+  | "dev";
 
 export interface AuthExchangeRequest {
   code: string;
