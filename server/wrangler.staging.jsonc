@@ -1,5 +1,5 @@
 {
-  "$schema": "./node_modules/wrangler/config-schema.json",
+  "$schema": "../node_modules/wrangler/config-schema.json",
   "name": "tshop-staging",
   "main": "src/index.ts",
   "compatibility_date": "2026-11-27",
@@ -11,6 +11,10 @@
       "custom_domain": true,
     },
   ],
+  "vars": {
+    "CF_ACCESS_TEAM_DOMAIN": "anaisbetts.cloudflareaccess.com",
+    "CF_ACCESS_AUD": "9d0ad305517fb313884e74f8346a9c4d7b8cc7bd5d581b65dc33528cbe7d3d27",
+  },
   "observability": {
     "enabled": true,
     "traces": {
