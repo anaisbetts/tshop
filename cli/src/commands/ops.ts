@@ -1,0 +1,492 @@
+import type { AlertSeverity, AlertStatus } from "@tshop/shared";
+import {
+  CliUsageError,
+  parseCommandArgs,
+  parseLocalizedArrayInput,
+  parseLocalizedInput,
+  parsePositiveIntegerValue,
+  requirePositional,
+  requireStringFlag,
+} from "../args";
+import type { CliContext } from "../args";
+import type { AdminClient } from "../client";
+import { formatBytes, formatTable, printResult } from "../output";
+
+export interface PreparedClientApk {
+  versionCode: number;
+  versionName: string;
+  sha256: string;
+  sizeBytes: number;
+  minSdk: number;
+}
+
+export type ClientApkPreparer = (
+  ctx: CliContext,
+  client: AdminClient,
+  apkPath: string,
+) => Promise<PreparedClientApk>;
+
+export async function handleCapabilityTags(
+  ctx: CliContext,
+  argv: ReadonlyArray<string>,
+): Promise<void> {
+  const [subcommand, ...rest] = argv;
+  if (!subcommand || subcommand === "--help" || subcommand === "-h") {
+    throw new CliUsageError(
+      "Usage: tshop capability-tags <list|add|remove> [options]",
+    );
+  }
+
+  switch (subcommand) {
+    case "list": {
+      parseCommandArgs(rest, {});
+      const client = await ctx.getClient();
+      const response = await client.listCapabilityTags();
+      printResult(ctx.output, response, (res) => {
+        if (res.capabilityTags.length === 0) {
+          return "No capability tags configured.";
+        }
+        return formatTable(
+          ["TAG", "LABEL", "MIN CLIENT"],
+          res.capabilityTags.map((item) => [
+            item.tag,
+            item.label.en,
+            String(item.minClientVersionCode),
+          ]),
+        );
+      });
+      return;
+    }
+    case "add": {
+      const parsed = parseCommandArgs(rest, {
+        label: { type: "string" },
+        "min-client": { type: "string" },
+      });
+      const tag = requirePositional(parsed, 0, "tag");
+      const label = parseLocalizedInput(
+        requireStringFlag(parsed, "label"),
+        "--label",
+      );
+      const minClientVersionCode = parsePositiveIntegerValue(
+        requireStringFlag(parsed, "min-client"),
+        "--min-client",
+      );
+      const client = await ctx.getClient();
+      const response = await client.createCapabilityTag({
+        tag,
+        label,
+        minClientVersionCode,
+      });
+      printResult(
+        ctx.output,
+        response,
+        (res) =>
+          `Added capability tag "${res.capabilityTag.tag}" (min client ${res.capabilityTag.minClientVersionCode}).`,
+      );
+      return;
+    }
+    case "remove": {
+      const parsed = parseCommandArgs(rest, {});
+      const tag = requirePositional(parsed, 0, "tag");
+      const client = await ctx.getClient();
+      const response = await client.deleteCapabilityTag(tag);
+      printResult(
+        ctx.output,
+        response,
+        (res) => `Removed capability tag "${res.tag}".`,
+      );
+      return;
+    }
+    default:
+      throw new CliUsageError(
+        `Unknown capability-tags subcommand "${subcommand}".`,
+      );
+  }
+}
+
+export async function handleClientReleases(
+  ctx: CliContext,
+  argv: ReadonlyArray<string>,
+  prepareClientApk?: ClientApkPreparer,
+): Promise<void> {
+  const [subcommand, ...rest] = argv;
+  if (!subcommand || subcommand === "--help" || subcommand === "-h") {
+    throw new CliUsageError(
+      "Usage: tshop client-releases <list|add|set-current> [options]",
+    );
+  }
+
+  switch (subcommand) {
+    case "list": {
+      parseCommandArgs(rest, {});
+      const client = await ctx.getClient();
+      const response = await client.listClientReleases();
+      printResult(ctx.output, response, (res) => {
+        if (res.clientReleases.length === 0) {
+          return "No client releases registered.";
+        }
+        return formatTable(
+          [
+            "CURRENT",
+            "VERSION CODE",
+            "VERSION NAME",
+            "MIN SUPPORTED",
+            "SIZE",
+            "RELEASED",
+          ],
+          res.clientReleases.map((item) => [
+            item.isCurrent ? "*" : "",
+            String(item.versionCode),
+            item.versionName,
+            String(item.minSupportedVersionCode),
+            formatBytes(item.sizeBytes),
+            item.releasedAt,
+          ]),
+        );
+      });
+      return;
+    }
+    case "add": {
+      const parsed = parseCommandArgs(rest, {
+        "upstream-url": { type: "string" },
+        "min-supported": { type: "string" },
+        notes: { type: "string[]" },
+        "released-at": { type: "string" },
+        "set-current": { type: "boolean" },
+      });
+      const apkPath = requirePositional(parsed, 0, "file.apk");
+      const upstreamUrl = requireStringFlag(parsed, "upstream-url");
+      const minSupportedVersionCode = parsePositiveIntegerValue(
+        requireStringFlag(parsed, "min-supported"),
+        "--min-supported",
+      );
+      const changelog =
+        parsed.multi.notes.length > 0
+          ? parseLocalizedArrayInput(parsed.multi.notes, "--notes")
+          : { en: ["Client update."] };
+      const releasedAt =
+        parsed.strings["released-at"]?.trim() || ctx.now().toISOString();
+
+      if (!prepareClientApk) {
+        throw new Error(
+          "APK tooling handler is not configured for client-releases add.",
+        );
+      }
+
+      const client = await ctx.getClient();
+      const prepared = await prepareClientApk(ctx, client, apkPath);
+      const response = await client.createClientRelease({
+        versionCode: prepared.versionCode,
+        versionName: prepared.versionName,
+        releasedAt,
+        changelog,
+        sha256: prepared.sha256,
+        sizeBytes: prepared.sizeBytes,
+        minSdk: prepared.minSdk,
+        upstreamUrl,
+        minSupportedVersionCode,
+        setCurrent: parsed.booleans["set-current"],
+      });
+
+      printResult(
+        ctx.output,
+        response,
+        (res) =>
+          `Added client release v${res.clientRelease.versionName} (${res.clientRelease.versionCode})${res.clientRelease.isCurrent ? " [current]" : ""}.`,
+      );
+      return;
+    }
+    case "set-current": {
+      const parsed = parseCommandArgs(rest, {});
+      const versionCode = parsePositiveIntegerValue(
+        requirePositional(parsed, 0, "versionCode"),
+        "versionCode",
+      );
+      const client = await ctx.getClient();
+      const response = await client.setCurrentClientRelease(versionCode);
+      printResult(
+        ctx.output,
+        response,
+        (res) =>
+          `Set current client release to ${res.clientRelease.versionCode} (${res.clientRelease.versionName}).`,
+      );
+      return;
+    }
+    default:
+      throw new CliUsageError(
+        `Unknown client-releases subcommand "${subcommand}".`,
+      );
+  }
+}
+
+export async function handleDegrade(
+  ctx: CliContext,
+  argv: ReadonlyArray<string>,
+): Promise<void> {
+  const [subcommand, ...rest] = argv;
+  if (!subcommand || subcommand === "--help" || subcommand === "-h") {
+    throw new CliUsageError("Usage: tshop degrade <status|on|off> [options]");
+  }
+
+  const client = await ctx.getClient();
+  switch (subcommand) {
+    case "status": {
+      parseCommandArgs(rest, {});
+      const response = await client.getDegradeSettings();
+      printResult(ctx.output, response, (res) => [
+        `Mode:             ${res.settings.mode}`,
+        `Active APK base:  ${res.activeApkBaseUrl}`,
+        `Normal APK base:  ${res.settings.normalApkBaseUrl}`,
+        `Degrade APK base: ${res.settings.degradeApkBaseUrl}`,
+        `Stats URL:        ${res.settings.statsUrl}`,
+        `Pages project:    ${res.settings.pagesProject ?? "(unset)"}`,
+      ]);
+      return;
+    }
+    case "on": {
+      const parsed = parseCommandArgs(rest, {
+        reason: { type: "string" },
+        url: { type: "string" },
+      });
+      const reason = requireStringFlag(parsed, "reason");
+      const response = await client.updateDegradeSettings({
+        mode: "degrade",
+        degradeApkBaseUrl: parsed.strings.url,
+        reason,
+      });
+      printResult(
+        ctx.output,
+        response,
+        (res) =>
+          `Degrade mode ENABLED. Active APK base URL: ${res.activeApkBaseUrl}`,
+      );
+      return;
+    }
+    case "off": {
+      const parsed = parseCommandArgs(rest, {
+        reason: { type: "string" },
+        url: { type: "string" },
+      });
+      const reason = requireStringFlag(parsed, "reason");
+      const response = await client.updateDegradeSettings({
+        mode: "normal",
+        normalApkBaseUrl: parsed.strings.url,
+        reason,
+      });
+      printResult(
+        ctx.output,
+        response,
+        (res) =>
+          `Degrade mode DISABLED. Active APK base URL: ${res.activeApkBaseUrl}`,
+      );
+      return;
+    }
+    default:
+      throw new CliUsageError(`Unknown degrade subcommand "${subcommand}".`);
+  }
+}
+
+export async function handleGc(
+  ctx: CliContext,
+  argv: ReadonlyArray<string>,
+): Promise<void> {
+  const parsed = parseCommandArgs(argv, {
+    "dry-run": { type: "boolean" },
+  });
+  const client = await ctx.getClient();
+  const response = await client.runGc({
+    dryRun: parsed.booleans["dry-run"],
+  });
+
+  printResult(ctx.output, response, (res) => {
+    const header = res.dryRun
+      ? `GC dry-run: ${res.candidates.length} candidate APK(s) eligible for deletion.`
+      : `GC complete: deleted ${res.deletedCount} of ${res.candidates.length} candidate APK(s).`;
+    if (res.candidates.length === 0) {
+      return header;
+    }
+    return [
+      header,
+      ...formatTable(
+        ["PACKAGE", "RELEASE", "R2 KEY", "GC AFTER"],
+        res.candidates.map((item) => [
+          item.packageName,
+          String(item.releaseId),
+          item.r2Key,
+          item.r2GcAfter,
+        ]),
+      ),
+    ];
+  });
+}
+
+export async function handleHistory(
+  ctx: CliContext,
+  argv: ReadonlyArray<string>,
+): Promise<void> {
+  const parsed = parseCommandArgs(argv, {
+    limit: { type: "string" },
+  });
+  const limit = parsed.strings.limit
+    ? parsePositiveIntegerValue(parsed.strings.limit, "--limit")
+    : undefined;
+  const client = await ctx.getClient();
+  const response = await client.listPublishHistory({ limit });
+
+  printResult(ctx.output, response, (res) => {
+    if (res.history.length === 0) {
+      return "No publish history recorded.";
+    }
+    return formatTable(
+      ["ID", "GENERATED AT", "ENTRIES", "TRIGGER", "KEY ID", "CATALOG SHA256"],
+      res.history.map((item) => [
+        String(item.id),
+        item.generatedAt,
+        String(item.entryCount),
+        item.trigger,
+        item.keyId,
+        item.catalogSha256.slice(0, 12),
+      ]),
+    );
+  });
+}
+
+export async function handleAudit(
+  ctx: CliContext,
+  argv: ReadonlyArray<string>,
+): Promise<void> {
+  const parsed = parseCommandArgs(argv, {
+    package: { type: "string" },
+    limit: { type: "string" },
+  });
+  const limit = parsed.strings.limit
+    ? parsePositiveIntegerValue(parsed.strings.limit, "--limit")
+    : undefined;
+  const client = await ctx.getClient();
+  const response = await client.listAuditLog({
+    packageName: parsed.strings.package,
+    limit,
+  });
+
+  printResult(ctx.output, response, (res) => {
+    if (res.entries.length === 0) {
+      return "No audit log entries found.";
+    }
+    return formatTable(
+      ["ID", "AT", "ACTOR", "ACTION", "TARGET", "REASON"],
+      res.entries.map((item) => [
+        String(item.id),
+        item.createdAt,
+        item.actor,
+        item.action,
+        `${item.targetType}:${item.targetId}`,
+        item.reason ?? "",
+      ]),
+    );
+  });
+}
+
+export async function handleAlerts(
+  ctx: CliContext,
+  argv: ReadonlyArray<string>,
+): Promise<void> {
+  const [subcommand, ...rest] = argv;
+  if (!subcommand || subcommand === "--help" || subcommand === "-h") {
+    throw new CliUsageError("Usage: tshop alerts <list|ack|resolve> [options]");
+  }
+
+  const client = await ctx.getClient();
+  switch (subcommand) {
+    case "list": {
+      const parsed = parseCommandArgs(rest, {
+        status: { type: "string" },
+        severity: { type: "string" },
+        limit: { type: "string" },
+      });
+      const status = parsed.strings.status
+        ? parseAlertStatus(parsed.strings.status)
+        : undefined;
+      const severity = parsed.strings.severity
+        ? parseAlertSeverity(parsed.strings.severity)
+        : undefined;
+      const limit = parsed.strings.limit
+        ? parsePositiveIntegerValue(parsed.strings.limit, "--limit")
+        : undefined;
+
+      const response = await client.listAlerts({ status, severity, limit });
+      printResult(ctx.output, response, (res) => {
+        if (res.alerts.length === 0) {
+          return "No alerts found.";
+        }
+        return formatTable(
+          ["ID", "STATUS", "SEVERITY", "KIND", "PACKAGE", "SUMMARY"],
+          res.alerts.map((alert) => [
+            String(alert.id),
+            alert.status,
+            alert.severity,
+            alert.kind,
+            alert.packageName ?? "-",
+            alert.summary,
+          ]),
+        );
+      });
+      return;
+    }
+    case "ack": {
+      const parsed = parseCommandArgs(rest, {});
+      const id = parsePositiveIntegerValue(
+        requirePositional(parsed, 0, "id"),
+        "id",
+      );
+      const response = await client.updateAlert(id, { status: "acknowledged" });
+      printResult(
+        ctx.output,
+        response,
+        (res) => `Alert #${res.alert.id} marked acknowledged.`,
+      );
+      return;
+    }
+    case "resolve": {
+      const parsed = parseCommandArgs(rest, {});
+      const id = parsePositiveIntegerValue(
+        requirePositional(parsed, 0, "id"),
+        "id",
+      );
+      const response = await client.updateAlert(id, { status: "resolved" });
+      printResult(
+        ctx.output,
+        response,
+        (res) => `Alert #${res.alert.id} marked resolved.`,
+      );
+      return;
+    }
+    default:
+      throw new CliUsageError(`Unknown alerts subcommand "${subcommand}".`);
+  }
+}
+
+function parseAlertStatus(value: string): AlertStatus {
+  switch (value) {
+    case "open":
+    case "acknowledged":
+    case "resolved":
+      return value;
+    default:
+      throw new CliUsageError(
+        `Invalid alert status "${value}". Expected open, acknowledged, or resolved.`,
+      );
+  }
+}
+
+function parseAlertSeverity(value: string): AlertSeverity {
+  switch (value) {
+    case "critical":
+    case "warning":
+    case "info":
+      return value;
+    default:
+      throw new CliUsageError(
+        `Invalid alert severity "${value}". Expected critical, warning, or info.`,
+      );
+  }
+}
