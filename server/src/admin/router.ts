@@ -95,6 +95,19 @@ export async function handleAdminRequest(
     return dispatchPublishRoute(pathname, request, env, authResult.auth);
   }
 
+  if (isClientReleaseScopedPath(pathname)) {
+    const authResult = await authenticateRequest(
+      request,
+      env,
+      "client_release",
+      ctx,
+    );
+    if (!authResult.ok) {
+      return authResult.response;
+    }
+    return dispatchClientReleaseRoute(pathname, request, env, authResult.auth);
+  }
+
   if (pathname.startsWith(ADMIN_API_PREFIX)) {
     const authResult = await authenticateRequest(request, env, "admin", ctx);
     if (!authResult.ok) {
@@ -115,6 +128,55 @@ function isPublishScopedPath(pathname: string): boolean {
     pathname.startsWith(PUBLISH_BACKUP_PREFIX) ||
     pathname.startsWith(ASSET_ART_PREFIX)
   );
+}
+
+function isClientReleaseScopedPath(pathname: string): boolean {
+  return (
+    pathname === ADMIN_PATHS.UPLOAD_APK_INIT ||
+    pathname.startsWith(UPLOAD_APK_PREFIX) ||
+    pathname === ADMIN_PATHS.CLIENT_RELEASES ||
+    pathname.startsWith(CLIENT_RELEASES_PREFIX)
+  );
+}
+
+async function dispatchClientReleaseRoute(
+  pathname: string,
+  request: Request,
+  env: AdminEnv,
+  auth: AuthContext,
+): Promise<Response> {
+  if (pathname === ADMIN_PATHS.UPLOAD_APK_INIT) {
+    return handleUploadApkInit(request, env);
+  }
+
+  if (pathname.startsWith(UPLOAD_APK_PREFIX)) {
+    return dispatchApkUploadSubroute(
+      pathname.slice(UPLOAD_APK_PREFIX.length),
+      request,
+      env,
+    );
+  }
+
+  if (pathname === ADMIN_PATHS.CLIENT_RELEASES) {
+    return handleClientReleasesCollection(request, env, auth);
+  }
+
+  if (pathname.startsWith(CLIENT_RELEASES_PREFIX)) {
+    const segments = pathname.slice(CLIENT_RELEASES_PREFIX.length).split("/");
+    if (segments.length === 2 && segments[1] === "set-current") {
+      const versionCode = parsePositiveIntParam(segments[0]);
+      if (versionCode === null) {
+        return adminError(
+          "bad_request",
+          `Invalid client release versionCode "${segments[0]}".`,
+          400,
+        );
+      }
+      return handleSetCurrentClientRelease(request, env, auth, versionCode);
+    }
+  }
+
+  return adminError("not_found", `Route "${pathname}" not found.`, 404);
 }
 
 async function dispatchPublishRoute(
@@ -180,18 +242,6 @@ async function dispatchAdminRoute(
     );
   }
 
-  if (pathname === ADMIN_PATHS.UPLOAD_APK_INIT) {
-    return handleUploadApkInit(request, env);
-  }
-
-  if (pathname.startsWith(UPLOAD_APK_PREFIX)) {
-    return dispatchApkUploadSubroute(
-      pathname.slice(UPLOAD_APK_PREFIX.length),
-      request,
-      env,
-    );
-  }
-
   if (pathname === ADMIN_PATHS.UPLOAD_ASSET) {
     return handleUploadAsset(request, env);
   }
@@ -208,25 +258,6 @@ async function dispatchAdminRoute(
         return adminError("bad_request", "Malformed capability tag.", 400);
       }
       return handleDeleteCapabilityTag(request, env, auth, tag);
-    }
-  }
-
-  if (pathname === ADMIN_PATHS.CLIENT_RELEASES) {
-    return handleClientReleasesCollection(request, env, auth);
-  }
-
-  if (pathname.startsWith(CLIENT_RELEASES_PREFIX)) {
-    const segments = pathname.slice(CLIENT_RELEASES_PREFIX.length).split("/");
-    if (segments.length === 2 && segments[1] === "set-current") {
-      const versionCode = parsePositiveIntParam(segments[0]);
-      if (versionCode === null) {
-        return adminError(
-          "bad_request",
-          `Invalid client release versionCode "${segments[0]}".`,
-          400,
-        );
-      }
-      return handleSetCurrentClientRelease(request, env, auth, versionCode);
     }
   }
 

@@ -11,6 +11,7 @@ import type { Env } from "./types";
 
 const SERVICE_NAME = "tshop-dev-server";
 const HEALTH_PATH = "/health";
+const CURRENT_CLIENT_APK_PATH = "/tshop.apk";
 const APK_PREFIX = "/apk/";
 const POINTER_PATH = "/pointer.json";
 const CATALOG_PREFIX = "/catalog/";
@@ -73,7 +74,7 @@ function classifyRoute(pathname: string): RouteKind {
   if (pathname === HEALTH_PATH) {
     return "health";
   }
-  if (pathname.startsWith(APK_PREFIX)) {
+  if (pathname === CURRENT_CLIENT_APK_PATH || pathname.startsWith(APK_PREFIX)) {
     return "apk";
   }
   if (

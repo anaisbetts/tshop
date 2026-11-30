@@ -18,6 +18,7 @@ export interface AdminEnv {
   ASSETS_BUCKET: R2Bucket;
   CF_ACCESS_TEAM_DOMAIN?: string;
   CF_ACCESS_AUD?: string;
+  CI_CLIENT_RELEASE_TOKEN?: string;
   DEV_AUTH_MODE?: string;
   TSHOP_ADMIN_ORIGIN?: string;
 }

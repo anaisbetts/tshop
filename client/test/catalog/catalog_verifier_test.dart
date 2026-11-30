@@ -6,6 +6,7 @@ import 'package:cryptography/cryptography.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tshop/src/catalog/catalog_models.dart';
 import 'package:tshop/src/catalog/catalog_verifier.dart';
+import 'package:tshop/src/config/tshop_config.dart';
 
 const String _devSeedBase64 = 'QxwgC6bZWRcSx08SH0gGahfSp+aNGBQoGMRrbbKBJWI=';
 
@@ -179,6 +180,58 @@ void main() {
 
       final releaseKeys = defaultTrustedCatalogKeys(isReleaseMode: true);
       expect(releaseKeys.containsKey(devSigningKeyId), isFalse);
+      expect(releaseKeys.containsKey(stagingSigningKeyId), isFalse);
+    });
+
+    test('isolates trusted keys strictly per release channel', () async {
+      final devKeys = defaultTrustedCatalogKeys(channel: TshopChannel.dev);
+      final stagingKeys = defaultTrustedCatalogKeys(
+        channel: TshopChannel.staging,
+      );
+      final releaseKeys = defaultTrustedCatalogKeys(
+        channel: TshopChannel.release,
+      );
+
+      expect(devKeys, <String, String>{
+        devSigningKeyId: devSigningPublicKeyBase64,
+      });
+      expect(stagingKeys, <String, String>{
+        stagingSigningKeyId: stagingSigningPublicKeyBase64,
+      });
+      expect(releaseKeys, isEmpty);
+
+      // Staging verifier must reject pointers signed by the dev key.
+      final devKeyPair = await Ed25519().newKeyPairFromSeed(
+        base64Decode(_devSeedBase64),
+      );
+      final devPointer = await _signPointer(
+        keyPair: devKeyPair,
+        keyId: devSigningKeyId,
+        catalogSha256: 'a' * 64,
+        catalogSize: 10,
+        generatedAtRaw: '2026-11-30T12:00:00Z',
+      );
+      final stagingVerifier = CatalogVerifier(trustedKeys: stagingKeys);
+      await expectLater(
+        stagingVerifier.verifyPointer(devPointer),
+        throwsA(
+          isA<CatalogVerificationException>().having(
+            (e) => e.failure,
+            'failure',
+            CatalogVerificationFailure.unknownKeyId,
+          ),
+        ),
+      );
+
+      // Extra build-time keys merge cleanly for rotation.
+      final rotatedKeys = defaultTrustedCatalogKeys(
+        channel: TshopChannel.staging,
+        extraKeys: const <String, String>{
+          'tshop-staging-next': 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=',
+        },
+      );
+      expect(rotatedKeys.containsKey(stagingSigningKeyId), isTrue);
+      expect(rotatedKeys.containsKey('tshop-staging-next'), isTrue);
     });
 
     test('rejects anti-downgrade older generatedAt but allows equal', () async {

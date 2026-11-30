@@ -1,66 +1,152 @@
 import 'package:flutter/foundation.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
+/// Build-time `--dart-define=TSHOP_CHANNEL=dev|staging|release` selector.
+const String _channelDefine = String.fromEnvironment('TSHOP_CHANNEL');
+
 /// Build-time `--dart-define=TSHOP_CATALOG_BASE_URL=...` override.
 const String _catalogBaseUrlDefine = String.fromEnvironment(
   'TSHOP_CATALOG_BASE_URL',
 );
 
-/// Default catalog origin used for non-release local demo builds (web/desktop).
+/// Optional build-time `--dart-define=TSHOP_TRUSTED_KEY_ID=...` override.
+const String _trustedKeyIdDefine = String.fromEnvironment(
+  'TSHOP_TRUSTED_KEY_ID',
+);
+
+/// Optional build-time `--dart-define=TSHOP_TRUSTED_PUBLIC_KEY=...` override.
+const String _trustedPublicKeyDefine = String.fromEnvironment(
+  'TSHOP_TRUSTED_PUBLIC_KEY',
+);
+
+/// Default catalog origin used for local dev web/desktop builds.
 const String defaultDebugWebCatalogBaseUrl = 'http://127.0.0.1:8787';
 
-/// Default catalog origin used for non-release Android device builds.
+/// Default catalog origin used for local dev Android device builds.
 const String defaultDebugDeviceCatalogBaseUrl =
     'http://tisiphone.snowy-sole.ts.net:8787';
 
-/// Default catalog origin used for release builds.
-const String defaultReleaseCatalogBaseUrl = 'https://catalog.tshop.example';
+/// Default catalog origin used for Staging builds (`main` branch).
+const String defaultStagingCatalogBaseUrl = 'https://staging.tshop.dev';
+
+/// Default catalog origin used for Release builds (`tshop.dev`).
+const String defaultReleaseCatalogBaseUrl = 'https://tshop.dev';
 
 /// Default HTTP User-Agent string sent by tShop clients.
 const String tshopUserAgent = kIsWeb
     ? 'tShop/1.0.0 (Web)'
     : 'tShop/1.0.0 (Android)';
 
-/// Runtime configuration for the tShop catalog and network layer.
+/// Release channel determining catalog origin, signing keys, and self-updates.
+enum TshopChannel {
+  /// Local developer channel targeting Tailscale/localhost with no updates.
+  dev('dev', 'Dev'),
+
+  /// Staging channel built from `main` and published to `staging.tshop.dev`.
+  staging('staging', 'Staging'),
+
+  /// Production release channel published to `tshop.dev`.
+  release('release', 'Release');
+
+  const TshopChannel(this.wireValue, this.displayName);
+
+  /// Machine-readable `--dart-define=TSHOP_CHANNEL` value.
+  final String wireValue;
+
+  /// Human-readable label shown in Settings.
+  final String displayName;
+
+  /// Whether this channel checks for client self-updates and enforces
+  /// `pointer.minClientVersionCode`.
+  bool get selfUpdateEnabled => switch (this) {
+    TshopChannel.dev => false,
+    TshopChannel.staging || TshopChannel.release => true,
+  };
+
+  /// Parses a [TshopChannel] from [raw], returning `null` if empty/unknown.
+  static TshopChannel? tryParse(String? raw) {
+    final normalized = raw?.trim().toLowerCase() ?? '';
+    return switch (normalized) {
+      'dev' => TshopChannel.dev,
+      'staging' => TshopChannel.staging,
+      'release' => TshopChannel.release,
+      _ => null,
+    };
+  }
+}
+
+/// Runtime configuration for the tShop catalog, verification, and update layer.
 @immutable
 class TshopConfig {
-  /// Creates a [TshopConfig] with explicit [catalogBaseUrl] and [userAgent].
-  const TshopConfig({
+  /// Creates a [TshopConfig] with explicit [catalogBaseUrl], [channel],
+  /// [userAgent], and optional [extraTrustedCatalogKeys].
+  TshopConfig({
     required this.catalogBaseUrl,
+    this.channel = TshopChannel.dev,
     this.userAgent = tshopUserAgent,
-  });
+    Map<String, String> extraTrustedCatalogKeys = const <String, String>{},
+  }) : extraTrustedCatalogKeys = Map<String, String>.unmodifiable(
+         extraTrustedCatalogKeys,
+       );
 
   /// Builds a [TshopConfig] from compile-time environment defines and defaults.
   factory TshopConfig.fromEnvironment({
+    String? channelOverride,
     String? catalogBaseUrlOverride,
+    String? trustedKeyIdOverride,
+    String? trustedPublicKeyOverride,
     bool? isReleaseMode,
     bool? isWeb,
     TargetPlatform? targetPlatform,
     String? userAgent,
   }) {
-    final override = (catalogBaseUrlOverride ?? _catalogBaseUrlDefine).trim();
     final release = isReleaseMode ?? kReleaseMode;
     final web = isWeb ?? kIsWeb;
     final platform = targetPlatform ?? defaultTargetPlatform;
-    final rawUrl = override.isNotEmpty
-        ? override
+
+    final rawChannel = (channelOverride ?? _channelDefine).trim();
+    final channel = _resolveChannel(rawChannel, isReleaseMode: release);
+
+    final urlOverride = (catalogBaseUrlOverride ?? _catalogBaseUrlDefine)
+        .trim();
+    final rawUrl = urlOverride.isNotEmpty
+        ? urlOverride
         : _defaultCatalogBaseUrl(
-            isReleaseMode: release,
+            channel: channel,
             isWeb: web,
             targetPlatform: platform,
           );
+
+    final keyId = (trustedKeyIdOverride ?? _trustedKeyIdDefine).trim();
+    final publicKey = (trustedPublicKeyOverride ?? _trustedPublicKeyDefine)
+        .trim();
+    final extraKeys = (keyId.isNotEmpty && publicKey.isNotEmpty)
+        ? <String, String>{keyId: publicKey}
+        : const <String, String>{};
+
     return TshopConfig(
       catalogBaseUrl: Uri.parse(rawUrl),
+      channel: channel,
       userAgent:
           userAgent ?? _defaultUserAgent(isWeb: web, targetPlatform: platform),
+      extraTrustedCatalogKeys: extraKeys,
     );
   }
 
   /// Base URI for catalog endpoints (`pointer.json`, `/catalog/*`, `/art/*`).
   final Uri catalogBaseUrl;
 
+  /// Active release channel for this build.
+  final TshopChannel channel;
+
   /// HTTP User-Agent string identifying this tShop build.
   final String userAgent;
+
+  /// Additional compile-time trusted Ed25519 signing keys (`keyId -> base64`).
+  final Map<String, String> extraTrustedCatalogKeys;
+
+  /// Whether client self-updates and `minClientVersionCode` checks are active.
+  bool get selfUpdateEnabled => channel.selfUpdateEnabled;
 
   /// Fully resolved URI for `pointer.json`.
   Uri get pointerUri => resolveUrl('/pointer.json');
@@ -77,15 +163,27 @@ class TshopConfig {
     return identical(this, other) ||
         other is TshopConfig &&
             other.catalogBaseUrl == catalogBaseUrl &&
-            other.userAgent == userAgent;
+            other.channel == channel &&
+            other.userAgent == userAgent &&
+            mapEquals(other.extraTrustedCatalogKeys, extraTrustedCatalogKeys);
   }
 
   @override
-  int get hashCode => Object.hash(catalogBaseUrl, userAgent);
+  int get hashCode => Object.hash(
+    catalogBaseUrl,
+    channel,
+    userAgent,
+    Object.hashAllUnordered(
+      extraTrustedCatalogKeys.entries.map(
+        (entry) => Object.hash(entry.key, entry.value),
+      ),
+    ),
+  );
 
   @override
   String toString() =>
-      'TshopConfig(catalogBaseUrl: $catalogBaseUrl, userAgent: $userAgent)';
+      'TshopConfig(channel: ${channel.wireValue}, '
+      'catalogBaseUrl: $catalogBaseUrl, userAgent: $userAgent)';
 }
 
 /// Provides the active [TshopConfig].
@@ -93,18 +191,32 @@ final tshopConfigProvider = Provider<TshopConfig>(
   (ref) => TshopConfig.fromEnvironment(),
 );
 
+TshopChannel _resolveChannel(String rawChannel, {required bool isReleaseMode}) {
+  if (rawChannel.isEmpty) {
+    return isReleaseMode ? TshopChannel.release : TshopChannel.dev;
+  }
+  final parsed = TshopChannel.tryParse(rawChannel);
+  if (parsed == null) {
+    throw FormatException(
+      'Unknown TSHOP_CHANNEL "$rawChannel". Expected dev, staging, or release.',
+    );
+  }
+  return parsed;
+}
+
 String _defaultCatalogBaseUrl({
-  required bool isReleaseMode,
+  required TshopChannel channel,
   required bool isWeb,
   required TargetPlatform targetPlatform,
 }) {
-  if (isReleaseMode) {
-    return defaultReleaseCatalogBaseUrl;
-  }
-  final isLocalDemo = isWeb || targetPlatform != TargetPlatform.android;
-  return isLocalDemo
-      ? defaultDebugWebCatalogBaseUrl
-      : defaultDebugDeviceCatalogBaseUrl;
+  return switch (channel) {
+    TshopChannel.dev =>
+      (isWeb || targetPlatform != TargetPlatform.android)
+          ? defaultDebugWebCatalogBaseUrl
+          : defaultDebugDeviceCatalogBaseUrl,
+    TshopChannel.staging => defaultStagingCatalogBaseUrl,
+    TshopChannel.release => defaultReleaseCatalogBaseUrl,
+  };
 }
 
 String _defaultUserAgent({

@@ -438,6 +438,118 @@ describe("publish job_token scoping and 403 isolation", () => {
     );
     expect(badReceipt.status).toBe(403);
   });
+
+  it("allows CI_CLIENT_RELEASE_TOKEN only on whoami, apk upload, client-releases, and publish endpoints", async () => {
+    const ciToken = "tshop_ci_super_secret_token_for_staging";
+    const { env, ctx } = createTestHarness({
+      CI_CLIENT_RELEASE_TOKEN: ciToken,
+    });
+    const apkBytes = new TextEncoder().encode("PK\u0003\u0004staging-client");
+    const apkSha = sha256Hex(apkBytes);
+
+    // Wrong token is 401 unauthorized.
+    const badRes = await adminWorker.fetch(
+      new Request(`${ADMIN_BASE_URL}/api/auth/whoami`, {
+        headers: { Authorization: "Bearer wrong-token" },
+      }),
+      env,
+      ctx.asExecutionContext(),
+    );
+    expect(badRes.status).toBe(401);
+
+    // whoami reports ci_client_release.
+    const whoamiRes = await adminWorker.fetch(
+      new Request(`${ADMIN_BASE_URL}/api/auth/whoami`, {
+        headers: { Authorization: `Bearer ${ciToken}` },
+      }),
+      env,
+      ctx.asExecutionContext(),
+    );
+    expect(whoamiRes.status).toBe(200);
+    expect(await whoamiRes.json()).toEqual({
+      actor: "ci:client-release",
+      authKind: "ci_client_release",
+      expiresAt: null,
+    });
+
+    // APK upload allowed.
+    const uploadRes = await adminWorker.fetch(
+      new Request(`${ADMIN_BASE_URL}/api/admin/uploads/apk/${apkSha}`, {
+        method: "PUT",
+        headers: {
+          Authorization: `Bearer ${ciToken}`,
+          "Content-Type": "application/vnd.android.package-archive",
+        },
+        body: apkBytes,
+      }),
+      env,
+      ctx.asExecutionContext(),
+    );
+    expect(uploadRes.status).toBe(200);
+
+    // Client release creation allowed.
+    const clientRes = await adminWorker.fetch(
+      new Request(`${ADMIN_BASE_URL}/api/admin/client-releases`, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${ciToken}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          versionCode: 42,
+          versionName: "0.1.0-staging",
+          releasedAt: "2026-12-01T00:00:00Z",
+          changelog: ["Staging build"],
+          sha256: apkSha,
+          sizeBytes: apkBytes.byteLength,
+          minSdk: 26,
+          upstreamUrl: `https://staging.tshop.dev/apk/${apkSha}.apk`,
+          minSupportedVersionCode: 1,
+          setCurrent: true,
+        }),
+      }),
+      env,
+      ctx.asExecutionContext(),
+    );
+    expect(clientRes.status).toBe(201);
+
+    // Publish bundle allowed.
+    const bundleRes = await adminWorker.fetch(
+      new Request(`${ADMIN_BASE_URL}/api/admin/publish/bundle`, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${ciToken}`,
+          "Content-Type": "application/json",
+        },
+        body: "{}",
+      }),
+      env,
+      ctx.asExecutionContext(),
+    );
+    expect(bundleRes.status).toBe(200);
+
+    // General admin routes are forbidden (403).
+    for (const [method, path] of [
+      ["GET", "/api/admin/apps"],
+      ["POST", "/api/admin/gc"],
+      ["GET", "/api/admin/settings/degrade"],
+      ["GET", "/api/admin/audit-log"],
+      ["GET", "/api/admin/alerts"],
+      ["GET", "/api/admin/capability-tags"],
+    ] as const) {
+      const forbidden = await adminWorker.fetch(
+        new Request(`${ADMIN_BASE_URL}${path}`, {
+          method,
+          headers: { Authorization: `Bearer ${ciToken}` },
+        }),
+        env,
+        ctx.asExecutionContext(),
+      );
+      expect(forbidden.status).toBe(403);
+      const body = await forbidden.json<{ error: string }>();
+      expect(body.error).toBe("forbidden");
+    }
+  });
 });
 
 async function generateTestJwtKey(

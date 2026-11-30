@@ -19,6 +19,7 @@ import type {
   UpdateDegradeSettingsResponse,
 } from "@tshop/shared";
 import { isValidSha256 } from "@tshop/shared";
+import { writeCurrentClientApkPointer } from "../../routes/apk";
 import type { AdminEnv } from "../../types";
 import { recordAuditLog } from "../audit";
 import type { AuthContext } from "../auth";
@@ -313,6 +314,11 @@ export async function handleSetCurrentClientRelease(
   }
 
   const clientRelease = mapClientReleaseRow(updated);
+  await writeCurrentClientApkPointer(env.APKS_BUCKET, {
+    sha256: clientRelease.sha256,
+    versionCode: clientRelease.versionCode,
+    versionName: clientRelease.versionName,
+  });
   await recordAuditLog(env.CATALOG_DB, {
     actor: auth.actor,
     action: "client_release.set_current",
@@ -834,6 +840,43 @@ async function createClientRelease(
     [versionCodeResult.value],
   );
   if (duplicate !== null) {
+    if (
+      duplicate.sha256 === sha256 &&
+      Number(duplicate.size_bytes) === sizeBytesResult.value
+    ) {
+      let currentRow = duplicate;
+      if (setCurrent && duplicate.is_current !== 1) {
+        await executeSql(env.CATALOG_DB, UNSET_CURRENT_CLIENT_RELEASES_SQL);
+        const promoted = await queryOne<ClientReleaseDbRow>(
+          env.CATALOG_DB,
+          SET_CURRENT_CLIENT_RELEASE_SQL,
+          [versionCodeResult.value],
+        );
+        if (promoted !== null) {
+          currentRow = promoted;
+          await recordAuditLog(env.CATALOG_DB, {
+            actor: auth.actor,
+            action: "client_release.set_current",
+            targetType: "client_release",
+            targetId: String(versionCodeResult.value),
+            diff: {
+              versionCode: versionCodeResult.value,
+              versionName: promoted.version_name,
+            },
+          });
+        }
+      }
+      const clientRelease = mapClientReleaseRow(currentRow);
+      if (clientRelease.isCurrent) {
+        await writeCurrentClientApkPointer(env.APKS_BUCKET, {
+          sha256: clientRelease.sha256,
+          versionCode: clientRelease.versionCode,
+          versionName: clientRelease.versionName,
+        });
+      }
+      const payload: CreateClientReleaseResponse = { clientRelease };
+      return adminJson(payload, 200);
+    }
     return adminError(
       "conflict",
       `Client release versionCode ${versionCodeResult.value} already exists.`,
@@ -871,6 +914,13 @@ async function createClientRelease(
   }
 
   const clientRelease = mapClientReleaseRow(inserted);
+  if (clientRelease.isCurrent) {
+    await writeCurrentClientApkPointer(env.APKS_BUCKET, {
+      sha256: clientRelease.sha256,
+      versionCode: clientRelease.versionCode,
+      versionName: clientRelease.versionName,
+    });
+  }
   await recordAuditLog(env.CATALOG_DB, {
     actor: auth.actor,
     action: "client_release.create",

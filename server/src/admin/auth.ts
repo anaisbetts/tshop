@@ -28,6 +28,7 @@ const RANDOM_SECRET_BYTES = 32;
 const CLI_TOKEN_PREFIX = "tshop_cli_";
 const AUTH_CODE_PREFIX = "tshop_code_";
 const DEV_ACTOR = "dev@localhost";
+const CI_CLIENT_RELEASE_ACTOR = "ci:client-release";
 const MAX_STATE_LENGTH = 512;
 const MAX_LABEL_LENGTH = 128;
 
@@ -96,7 +97,7 @@ WHERE token_hash = ?
   AND token_expires_at > ?
 LIMIT 1`;
 
-export type AuthScope = "admin" | "publish" | "auth";
+export type AuthScope = "admin" | "client_release" | "publish" | "auth";
 
 export interface AuthContext {
   actor: string;
@@ -468,6 +469,37 @@ async function authenticateBearerToken(
     };
   }
 
+  const configuredCiToken = env.CI_CLIENT_RELEASE_TOKEN?.trim() ?? "";
+  if (
+    configuredCiToken.length > 0 &&
+    constantTimeHexEqual(tokenHash, sha256Hex(configuredCiToken))
+  ) {
+    switch (scope) {
+      case "client_release":
+      case "publish":
+      case "auth":
+        return {
+          ok: true,
+          auth: {
+            actor: CI_CLIENT_RELEASE_ACTOR,
+            authKind: "ci_client_release",
+            expiresAt: null,
+          },
+        };
+      case "admin":
+        return {
+          ok: false,
+          response: adminError(
+            "forbidden",
+            "CI client release tokens are not permitted on general admin endpoints.",
+            403,
+          ),
+        };
+      default:
+        return assertNever(scope);
+    }
+  }
+
   const jobToken = await queryOne<JobTokenRow>(
     env.CATALOG_DB,
     SELECT_PUBLISH_JOB_TOKEN_SQL,
@@ -487,6 +519,7 @@ async function authenticateBearerToken(
           },
         };
       case "admin":
+      case "client_release":
         return {
           ok: false,
           response: adminError(
@@ -961,6 +994,17 @@ function decodeBase64Url(encoded: string): Uint8Array | null {
   } catch {
     return null;
   }
+}
+
+function constantTimeHexEqual(a: string, b: string): boolean {
+  if (a.length !== b.length) {
+    return false;
+  }
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) {
+    diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  }
+  return diff === 0;
 }
 
 function assertNever(value: never): never {

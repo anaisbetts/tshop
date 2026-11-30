@@ -52,9 +52,15 @@ final class _FakeAppServices implements AppServices {
   _FakeAppServices({
     this.installedPackages = const <InstalledPackage>[],
     this.canRequestInstalls = true,
+    this.fakeDeviceInfo = const DeviceInfo(
+      supportedAbis: <String>['arm64-v8a'],
+      sdkInt: 34,
+      hasPServiceBridge: false,
+    ),
   });
 
   List<InstalledPackage> installedPackages;
+  DeviceInfo fakeDeviceInfo;
 
   @override
   bool get canInstall => true;
@@ -76,11 +82,7 @@ final class _FakeAppServices implements AppServices {
   }
 
   @override
-  Future<DeviceInfo> deviceInfo() async => const DeviceInfo(
-    supportedAbis: <String>['arm64-v8a'],
-    sdkInt: 34,
-    hasPServiceBridge: false,
-  );
+  Future<DeviceInfo> deviceInfo() async => fakeDeviceInfo;
 
   @override
   Future<List<InstalledPackage>> scanInstalled() async => installedPackages;
@@ -1080,6 +1082,72 @@ void main() {
         expect(tester.takeException(), isNull);
       },
     );
+
+    testWidgets(
+      'staging self-update tile enqueues directly without navigating to detail',
+      (tester) async {
+        _setThorViewport(tester);
+
+        final services = _FakeAppServices(
+          fakeDeviceInfo: const DeviceInfo(
+            supportedAbis: <String>['arm64-v8a'],
+            sdkInt: 34,
+            hasPServiceBridge: false,
+            appPackageName: 'dev.anais.tshop.staging',
+            appVersionCode: 10,
+            appVersionName: '0.1.0+10-staging',
+          ),
+        );
+        addTearDown(services.close);
+
+        final downloader = _FakeApkDownloader();
+        final clientRelease = CatalogClientRelease(
+          versionCode: 12,
+          versionName: '0.1.0+12-staging',
+          releasedAt: DateTime.utc(2026, 11, 30),
+          notes: LocalizedStringList(const <String, List<String>>{
+            'en': <String>['Staging update 12'],
+          }),
+          sha256: 'e' * 64,
+          sizeBytes: 20 * 1024 * 1024,
+          minSdk: 26,
+          upstreamUrl: 'https://staging.tshop.dev/apk/${'e' * 64}.apk',
+        );
+
+        final router = _buildTestRouter(
+          initialLocation: '/library',
+          initialFocusedId: 'dev.anais.tshop.staging',
+        );
+        addTearDown(router.dispose);
+
+        await tester.pumpWidget(
+          _wrapTestApp(
+            router: router,
+            services: services,
+            downloader: downloader,
+            entries: const <CatalogEntry>[],
+            clientRelease: clientRelease,
+            config: TshopConfig(
+              catalogBaseUrl: Uri.parse(defaultStagingCatalogBaseUrl),
+              channel: TshopChannel.staging,
+            ),
+          ),
+        );
+        await tester.pump();
+        await tester.pump();
+
+        expect(find.text('tShop Staging'), findsOneWidget);
+        expect(find.text('Updates available'), findsOneWidget);
+
+        await tester.tap(find.byType(TshopTile).first);
+        await tester.pump();
+        await tester.pump();
+
+        expect(downloader.requestedSha256s, <String>['e' * 64]);
+        expect(find.textContaining('DETAIL:'), findsNothing);
+        expect(tester.takeException(), isNull);
+      },
+    );
   });
 }
 
@@ -1132,11 +1200,14 @@ Widget _wrapTestApp({
   required List<CatalogEntry> entries,
   InstallQueueState? initialQueue,
   bool isOffline = false,
+  CatalogClientRelease? clientRelease,
+  TshopConfig? config,
 }) {
   final doc = CatalogDocument(
     schemaVersion: 1,
     generatedAt: DateTime.utc(2026, 11, 27),
     apkBaseUrl: '/apk',
+    client: clientRelease,
     capabilityTags: const <CatalogCapabilityTag>[],
     categories: <CatalogCategoryFrame>[
       CatalogCategoryFrame(
@@ -1186,7 +1257,8 @@ Widget _wrapTestApp({
     overrides: [
       talkerProvider.overrideWithValue(Talker()),
       tshopConfigProvider.overrideWithValue(
-        TshopConfig(catalogBaseUrl: Uri.parse('http://127.0.0.1:8787')),
+        config ??
+            TshopConfig(catalogBaseUrl: Uri.parse('http://127.0.0.1:8787')),
       ),
       appServicesProvider.overrideWithValue(services),
       apkDownloaderProvider.overrideWithValue(downloader),

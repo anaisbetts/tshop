@@ -36,7 +36,7 @@ void main() {
   });
 
   test(
-    'deviceInfo parses supportedAbis, sdkInt, and hasPServiceBridge',
+    'deviceInfo parses ABIs, sdkInt, PServiceBridge, and running app metadata',
     () async {
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
           .setMockMethodCallHandler(_methodChannel, (call) async {
@@ -46,6 +46,9 @@ void main() {
                 'supportedAbis': <String>['arm64-v8a', 'armeabi-v7a'],
                 'sdkInt': 35,
                 'hasPServiceBridge': true,
+                'appPackageName': 'dev.anais.tshop.staging',
+                'appVersionCode': 128,
+                'appVersionName': '0.1.0-staging',
               };
             }
             return null;
@@ -58,6 +61,9 @@ void main() {
           supportedAbis: ['arm64-v8a', 'armeabi-v7a'],
           sdkInt: 35,
           hasPServiceBridge: true,
+          appPackageName: 'dev.anais.tshop.staging',
+          appVersionCode: 128,
+          appVersionName: '0.1.0-staging',
         ),
       );
       expect(recordedCalls.map((c) => c.method), ['deviceInfo']);

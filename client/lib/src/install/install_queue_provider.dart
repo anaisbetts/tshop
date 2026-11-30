@@ -10,6 +10,7 @@ import 'package:tshop/src/config/tshop_config.dart';
 import 'package:tshop/src/data/remote/dio_client.dart';
 import 'package:tshop/src/install/apk_downloader.dart';
 import 'package:tshop/src/install/app_install_state.dart';
+import 'package:tshop/src/install/self_update.dart';
 import 'package:tshop/src/install/variant_selector.dart';
 import 'package:tshop/src/logging/app_talker.dart';
 import 'package:tshop/src/platform/app_services.dart';
@@ -26,6 +27,7 @@ const String _noCompatibleVariantMessage =
     'No compatible APK variant is available for this device.';
 const Set<String> _selfPackageNames = <String>{
   'dev.anais.tshop',
+  'dev.anais.tshop.staging',
   'dev.anais.tshop.dev',
 };
 
@@ -195,9 +197,14 @@ class InstallQueueNotifier extends Notifier<InstallQueueState> {
         return;
       }
       final installedPkg = installed[packageName];
+      final isSelf = _isSelfPackage(packageName, deviceInfo);
       final intent =
-          installedPkg != null &&
-              matchesAllowedSigningCert(installedPkg, entry.allowedSigningCerts)
+          isSelf ||
+              (installedPkg != null &&
+                  matchesAllowedSigningCert(
+                    installedPkg,
+                    entry.allowedSigningCerts,
+                  ))
           ? installIntentUpdate
           : installIntentInstall;
 
@@ -382,6 +389,7 @@ class InstallQueueNotifier extends Notifier<InstallQueueState> {
     _updateAllInFlight = true;
     try {
       final installed = await _readInstalledPackages();
+      final deviceInfo = await _readDeviceInfo();
       if (_disposed) {
         return;
       }
@@ -394,14 +402,24 @@ class InstallQueueNotifier extends Notifier<InstallQueueState> {
         if (existing != null && existing.stage != InstallTaskStage.failed) {
           continue;
         }
+        final isSelf = _isSelfPackage(entry.packageName, deviceInfo);
+        final effectiveInstalled =
+            installed[entry.packageName] ??
+            (isSelf && deviceInfo.appVersionCode > 0
+                ? InstalledPackage(
+                    packageName: entry.packageName,
+                    versionCode: deviceInfo.appVersionCode,
+                    signingSha256: '',
+                  )
+                : null);
         final status = computeAppCatalogStatus(
           entry: entry,
-          installedPackage: installed[entry.packageName],
+          installedPackage: effectiveInstalled,
         );
         if (status != AppCatalogStatus.updateAvailable) {
           continue;
         }
-        if (_selfPackageNames.contains(entry.packageName)) {
+        if (isSelf) {
           selfUpdates.add(entry);
         } else {
           standardUpdates.add(entry);
@@ -912,13 +930,37 @@ final installQueueProvider =
       InstallQueueNotifier.new,
     );
 
+/// Synthesized Library-only [CatalogEntry] for an available tShop client
+/// self-update on the active channel, or `null` when up to date or disabled.
+final selfUpdateEntryProvider = Provider<CatalogEntry?>((ref) {
+  final config = ref.watch(tshopConfigProvider);
+  final deviceInfo = ref.watch(
+    deviceInfoProvider.select(
+      (asyncState) => asyncState.value ?? _fallbackDeviceInfo,
+    ),
+  );
+  final catalogState = ref.watch(
+    catalogProvider.select((asyncState) => asyncState.value),
+  );
+  final requiredUpdate = catalogState?.requiredClientUpdate;
+  final clientRelease = requiredUpdate ?? catalogState?.catalog.client;
+  return buildSelfUpdateCatalogEntry(
+    config: config,
+    deviceInfo: deviceInfo,
+    clientRelease: clientRelease,
+    isRequired: requiredUpdate != null,
+  );
+});
+
 /// Total count shown in the Library tab badge: active/pending/failed queue
-/// items plus catalog entries with an available update not already queued.
+/// items plus catalog entries (and any available client self-update) not
+/// already queued.
 final libraryBadgeCountProvider = Provider<int>((ref) {
   final queue = ref.watch(installQueueProvider);
   final catalog = ref.watch(
     catalogProvider.select((asyncState) => asyncState.value?.catalog),
   );
+  final selfUpdateEntry = ref.watch(selfUpdateEntryProvider);
   final installed = ref.watch(
     installedPackagesProvider.select(
       (asyncState) => asyncState.value ?? const <String, InstalledPackage>{},
@@ -926,12 +968,20 @@ final libraryBadgeCountProvider = Provider<int>((ref) {
   );
 
   var count = queue.count;
+  if (selfUpdateEntry != null &&
+      !queue.tasks.containsKey(selfUpdateEntry.packageName)) {
+    count++;
+  }
   if (catalog == null) {
     return count;
   }
 
   for (final entry in catalog.entries) {
     if (queue.tasks.containsKey(entry.packageName)) {
+      continue;
+    }
+    if (selfUpdateEntry != null &&
+        entry.packageName == selfUpdateEntry.packageName) {
       continue;
     }
     final status = computeAppCatalogStatus(
@@ -994,6 +1044,12 @@ final class _DownloadRequest {
   final CatalogVariant variant;
   final Uri uri;
   final bool privacyMode;
+}
+
+bool _isSelfPackage(String packageName, DeviceInfo deviceInfo) {
+  return _selfPackageNames.contains(packageName) ||
+      (deviceInfo.appPackageName.isNotEmpty &&
+          packageName == deviceInfo.appPackageName);
 }
 
 Map<String, InstalledPackage> _indexPackages(List<InstalledPackage> packages) {

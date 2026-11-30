@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vite-plus/test";
+import dlWorker from "../src/dl-worker";
 import worker from "../src/index";
+import {
+  CURRENT_CLIENT_APK_POINTER_KEY,
+  writeCurrentClientApkPointer,
+} from "../src/routes/apk";
 import { createTestHarness } from "./mocks";
 
 const BASE_URL = "https://dev.tshop.local";
@@ -407,5 +412,229 @@ describe("APK download route (/apk/<sha256>.apk)", () => {
     );
     expect(res.status).toBe(405);
     expect(res.headers.get("Allow")).toContain("GET");
+  });
+});
+
+describe("public current client APK route (/tshop.apk and /apk/tshop.apk)", () => {
+  it("returns 404 when no current client release has been registered", async () => {
+    const { env, ctx } = createTestHarness();
+
+    const res = await worker.fetch(
+      new Request(`${BASE_URL}/tshop.apk`),
+      env,
+      ctx.asExecutionContext(),
+    );
+    expect(res.status).toBe(404);
+    expect(await res.json()).toEqual({ error: "not_found" });
+
+    const aliasRes = await worker.fetch(
+      new Request(`${BASE_URL}/apk/tshop.apk`, { method: "HEAD" }),
+      env,
+      ctx.asExecutionContext(),
+    );
+    expect(aliasRes.status).toBe(404);
+  });
+
+  it("serves the current client APK on /tshop.apk and /apk/tshop.apk with short cache and friendly filename", async () => {
+    const { env, ctx, apksBucket, analyticsDb } = createTestHarness();
+    apksBucket.seed(`${SAMPLE_APK_SHA}.apk`, SAMPLE_APK_BYTES);
+    await writeCurrentClientApkPointer(env.APKS_BUCKET, {
+      sha256: SAMPLE_APK_SHA,
+      versionCode: 42,
+      versionName: "0.1.0+42-staging",
+    });
+
+    const getRes = await worker.fetch(
+      new Request(`${BASE_URL}/tshop.apk?r=install`),
+      env,
+      ctx.asExecutionContext(),
+    );
+    const body = new Uint8Array(await getRes.arrayBuffer());
+    await ctx.flush();
+
+    expect(getRes.status).toBe(200);
+    expect(getRes.headers.get("Content-Type")).toBe(
+      "application/vnd.android.package-archive",
+    );
+    expect(getRes.headers.get("Content-Disposition")).toBe(
+      'attachment; filename="tshop-0.1.0+42-staging.apk"',
+    );
+    expect(getRes.headers.get("Cache-Control")).toBe("public, max-age=60");
+    expect(getRes.headers.get("X-Tshop-Client-Sha256")).toBe(SAMPLE_APK_SHA);
+    expect(getRes.headers.get("X-Tshop-Client-Version-Code")).toBe("42");
+    expect(getRes.headers.get("Access-Control-Allow-Origin")).toBe("*");
+    expect(body).toEqual(SAMPLE_APK_BYTES);
+
+    const completions = analyticsDb.queryCompletions();
+    expect(completions).toHaveLength(1);
+    expect(completions[0]?.sha256).toBe(SAMPLE_APK_SHA);
+    expect(completions[0]?.intent).toBe("install");
+
+    const headRes = await worker.fetch(
+      new Request(`${BASE_URL}/apk/tshop.apk`, { method: "HEAD" }),
+      env,
+      ctx.asExecutionContext(),
+    );
+    expect(headRes.status).toBe(200);
+    expect(headRes.headers.get("Content-Length")).toBe(
+      String(SAMPLE_APK_BYTES.byteLength),
+    );
+    expect(headRes.headers.get("X-Tshop-Client-Sha256")).toBe(SAMPLE_APK_SHA);
+  });
+
+  it("works on dl-worker with zero CATALOG_DB binding", async () => {
+    const { env, ctx, apksBucket } = createTestHarness();
+    apksBucket.seed(`${SAMPLE_APK_SHA}.apk`, SAMPLE_APK_BYTES);
+    await writeCurrentClientApkPointer(env.APKS_BUCKET, {
+      sha256: SAMPLE_APK_SHA,
+      versionCode: 99,
+      versionName: "1.2.3",
+    });
+
+    const dlOnlyEnv = {
+      ANALYTICS_DB: env.ANALYTICS_DB,
+      APKS_BUCKET: env.APKS_BUCKET,
+    };
+    const res = await dlWorker.fetch(
+      new Request(`${BASE_URL}/tshop.apk`),
+      dlOnlyEnv,
+      ctx.asExecutionContext(),
+    );
+    const body = new Uint8Array(await res.arrayBuffer());
+    await ctx.flush();
+
+    expect(res.status).toBe(200);
+    expect(res.headers.get("Content-Disposition")).toBe(
+      'attachment; filename="tshop-1.2.3.apk"',
+    );
+    expect(body).toEqual(SAMPLE_APK_BYTES);
+  });
+
+  it("updates /tshop.apk automatically when admin registers or promotes a client release", async () => {
+    const { env, ctx, apksBucket } = createTestHarness({
+      CI_CLIENT_RELEASE_TOKEN: "ci-secret-token",
+    });
+    const authHeaders = {
+      "Content-Type": "application/json",
+      Authorization: "Bearer ci-secret-token",
+    };
+    const secondSha = "b".repeat(64);
+    const secondBytes = new TextEncoder().encode("PK\u0003\u0004newer-client");
+    apksBucket.seed(`${SAMPLE_APK_SHA}.apk`, SAMPLE_APK_BYTES);
+    apksBucket.seed(`${secondSha}.apk`, secondBytes);
+
+    const createFirst = await worker.fetch(
+      new Request(`${BASE_URL}/api/admin/client-releases`, {
+        method: "POST",
+        headers: authHeaders,
+        body: JSON.stringify({
+          versionCode: 10,
+          versionName: "0.1.0+10-staging",
+          releasedAt: "2026-11-30T10:00:00Z",
+          changelog: { en: ["Initial staging build"] },
+          sha256: SAMPLE_APK_SHA,
+          sizeBytes: SAMPLE_APK_BYTES.byteLength,
+          minSdk: 26,
+          upstreamUrl: `https://staging.tshop.dev/apk/${SAMPLE_APK_SHA}.apk`,
+          minSupportedVersionCode: 1,
+          setCurrent: true,
+        }),
+      }),
+      env,
+      ctx.asExecutionContext(),
+    );
+    expect(createFirst.status).toBe(201);
+    expect(
+      await apksBucket.head(CURRENT_CLIENT_APK_POINTER_KEY),
+    ).not.toBeNull();
+
+    const firstDownload = await worker.fetch(
+      new Request(`${BASE_URL}/tshop.apk`),
+      env,
+      ctx.asExecutionContext(),
+    );
+    expect(firstDownload.status).toBe(200);
+    expect(firstDownload.headers.get("X-Tshop-Client-Version-Code")).toBe("10");
+
+    // Register a second non-current release, then promote via set-current.
+    const createSecond = await worker.fetch(
+      new Request(`${BASE_URL}/api/admin/client-releases`, {
+        method: "POST",
+        headers: authHeaders,
+        body: JSON.stringify({
+          versionCode: 11,
+          versionName: "0.1.0+11-staging",
+          releasedAt: "2026-11-30T11:00:00Z",
+          changelog: { en: ["Second staging build"] },
+          sha256: secondSha,
+          sizeBytes: secondBytes.byteLength,
+          minSdk: 26,
+          upstreamUrl: `https://staging.tshop.dev/apk/${secondSha}.apk`,
+          minSupportedVersionCode: 1,
+          setCurrent: false,
+        }),
+      }),
+      env,
+      ctx.asExecutionContext(),
+    );
+    expect(createSecond.status).toBe(201);
+
+    const promoteRes = await worker.fetch(
+      new Request(`${BASE_URL}/api/admin/client-releases/11/set-current`, {
+        method: "POST",
+        headers: { Authorization: "Bearer ci-secret-token" },
+      }),
+      env,
+      ctx.asExecutionContext(),
+    );
+    expect(promoteRes.status).toBe(200);
+
+    const secondDownload = await worker.fetch(
+      new Request(`${BASE_URL}/tshop.apk`),
+      env,
+      ctx.asExecutionContext(),
+    );
+    expect(secondDownload.status).toBe(200);
+    expect(secondDownload.headers.get("X-Tshop-Client-Version-Code")).toBe(
+      "11",
+    );
+    expect(secondDownload.headers.get("X-Tshop-Client-Sha256")).toBe(secondSha);
+    expect(new Uint8Array(await secondDownload.arrayBuffer())).toEqual(
+      secondBytes,
+    );
+  });
+
+  it("falls back to CATALOG_DB on combined worker if R2 pointer is absent", async () => {
+    const { env, ctx, apksBucket } = createTestHarness();
+    apksBucket.seed(`${SAMPLE_APK_SHA}.apk`, SAMPLE_APK_BYTES);
+    await env.CATALOG_DB.prepare(
+      `INSERT INTO client_releases (
+        version_code, version_name, released_at, changelog_i18n,
+        sha256, size_bytes, min_sdk, upstream_url, r2_key,
+        is_current, min_supported_version_code
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)`,
+    )
+      .bind(
+        7,
+        "0.1.0+7-staging",
+        "2026-11-30T09:00:00Z",
+        '{"en":["Legacy row"]}',
+        SAMPLE_APK_SHA,
+        SAMPLE_APK_BYTES.byteLength,
+        26,
+        `https://staging.tshop.dev/apk/${SAMPLE_APK_SHA}.apk`,
+        `${SAMPLE_APK_SHA}.apk`,
+        1,
+      )
+      .run();
+
+    const res = await worker.fetch(
+      new Request(`${BASE_URL}/tshop.apk`),
+      env,
+      ctx.asExecutionContext(),
+    );
+    expect(res.status).toBe(200);
+    expect(res.headers.get("X-Tshop-Client-Version-Code")).toBe("7");
+    expect(new Uint8Array(await res.arrayBuffer())).toEqual(SAMPLE_APK_BYTES);
   });
 });

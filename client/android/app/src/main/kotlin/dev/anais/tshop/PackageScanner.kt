@@ -41,14 +41,27 @@ object PackageScanner {
         }
     }
 
-    /** Reports device ABIs, Android SDK level, and `PServiceBridge` availability. */
+    /** Reports device ABIs, Android SDK level, `PServiceBridge` availability, and running app identity. */
     fun deviceInfo(context: Context, hasPService: Boolean): Map<String, Any> {
-        // context reserved for future hardware capability queries.
-        context.applicationContext
+        val packageName = context.packageName
+        val selfInfo = runCatching {
+            val pm = context.packageManager
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                pm.getPackageInfo(packageName, PackageManager.PackageInfoFlags.of(0L))
+            } else {
+                @Suppress("DEPRECATION")
+                pm.getPackageInfo(packageName, 0)
+            }
+        }.getOrNull()
+        val appVersionCode = selfInfo?.let { extractVersionCode(it) } ?: 0L
+        val appVersionName = selfInfo?.versionName.orEmpty()
         return mapOf(
             "supportedAbis" to Build.SUPPORTED_ABIS.toList(),
             "sdkInt" to Build.VERSION.SDK_INT,
             "hasPServiceBridge" to hasPService,
+            "appPackageName" to packageName,
+            "appVersionCode" to appVersionCode,
+            "appVersionName" to appVersionName,
         )
     }
 

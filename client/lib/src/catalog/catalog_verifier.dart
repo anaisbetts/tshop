@@ -4,16 +4,24 @@ import 'package:crypto/crypto.dart';
 import 'package:cryptography/cryptography.dart';
 import 'package:flutter/foundation.dart';
 import 'package:tshop/src/catalog/catalog_models.dart';
+import 'package:tshop/src/config/tshop_config.dart';
 
 /// Supported pointer schema version.
 const int supportedPointerSchemaVersion = 1;
 
-/// Development Ed25519 key identifier trusted in non-release builds.
+/// Development Ed25519 key identifier trusted in Dev builds.
 const String devSigningKeyId = 'tshop-dev-1';
 
 /// Base64 raw 32-byte Ed25519 public key for [devSigningKeyId].
 const String devSigningPublicKeyBase64 =
     'PG5qENnTcJnK4l2/yE8TMIH2W6ElxZ/b8OdNDdd3EF8=';
+
+/// Staging Ed25519 key identifier burned into Staging builds.
+const String stagingSigningKeyId = 'tshop-2026-11-30';
+
+/// Base64 raw 32-byte Ed25519 public key for [stagingSigningKeyId].
+const String stagingSigningPublicKeyBase64 =
+    'iG11H92PIst5XqlMPa6zhWwmS6esMtZ8yKKGE59FBOo=';
 
 const int _ed25519PublicKeyLength = 32;
 const int _ed25519SignatureLength = 64;
@@ -182,13 +190,36 @@ class CatalogVerifier {
   }
 }
 
-/// Returns the default trusted Ed25519 signing keys for this build mode.
+/// Returns the default trusted Ed25519 signing keys for the active [channel].
 ///
-/// Includes [devSigningKeyId] when not running in release mode.
-Map<String, String> defaultTrustedCatalogKeys({bool? isReleaseMode}) {
-  final release = isReleaseMode ?? kReleaseMode;
+/// Channels are strictly isolated:
+/// - [TshopChannel.dev] trusts [devSigningKeyId] only.
+/// - [TshopChannel.staging] trusts [stagingSigningKeyId] only.
+/// - [TshopChannel.release] trusts production keys only (none bundled yet).
+///
+/// Any [extraKeys] injected at build time are merged on top of the channel map.
+Map<String, String> defaultTrustedCatalogKeys({
+  TshopChannel? channel,
+  bool? isReleaseMode,
+  Map<String, String> extraKeys = const <String, String>{},
+}) {
+  final effectiveChannel =
+      channel ??
+      ((isReleaseMode ?? kReleaseMode)
+          ? TshopChannel.release
+          : TshopChannel.dev);
+  final builtIn = switch (effectiveChannel) {
+    TshopChannel.dev => const <String, String>{
+      devSigningKeyId: devSigningPublicKeyBase64,
+    },
+    TshopChannel.staging => const <String, String>{
+      stagingSigningKeyId: stagingSigningPublicKeyBase64,
+    },
+    TshopChannel.release => const <String, String>{},
+  };
   return Map<String, String>.unmodifiable(<String, String>{
-    if (!release) devSigningKeyId: devSigningPublicKeyBase64,
+    ...builtIn,
+    ...extraKeys,
   });
 }
 

@@ -61,6 +61,61 @@ void main() {
       );
     });
 
+    test('uses staging default and enables self-updates on staging', () {
+      final config = TshopConfig.fromEnvironment(
+        channelOverride: 'staging',
+        catalogBaseUrlOverride: '',
+        isReleaseMode: true,
+        isWeb: false,
+        targetPlatform: TargetPlatform.android,
+      );
+
+      expect(config.channel, TshopChannel.staging);
+      expect(config.selfUpdateEnabled, isTrue);
+      expect(
+        config.catalogBaseUrl,
+        Uri.parse(defaultStagingCatalogBaseUrl),
+      );
+    });
+
+    test('disables self-updates on dev channel and enables on release', () {
+      final dev = TshopConfig.fromEnvironment(
+        channelOverride: 'dev',
+        catalogBaseUrlOverride: '',
+        isReleaseMode: false,
+      );
+      final release = TshopConfig.fromEnvironment(
+        channelOverride: 'release',
+        catalogBaseUrlOverride: '',
+        isReleaseMode: true,
+      );
+
+      expect(dev.channel, TshopChannel.dev);
+      expect(dev.selfUpdateEnabled, isFalse);
+      expect(release.channel, TshopChannel.release);
+      expect(release.selfUpdateEnabled, isTrue);
+    });
+
+    test('parses optional compile-time trusted key override', () {
+      final config = TshopConfig.fromEnvironment(
+        channelOverride: 'staging',
+        trustedKeyIdOverride: 'tshop-staging-next',
+        trustedPublicKeyOverride:
+            'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=',
+      );
+
+      expect(config.extraTrustedCatalogKeys, <String, String>{
+        'tshop-staging-next': 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=',
+      });
+    });
+
+    test('throws FormatException on unknown TSHOP_CHANNEL', () {
+      expect(
+        () => TshopConfig.fromEnvironment(channelOverride: 'canary'),
+        throwsA(isA<FormatException>()),
+      );
+    });
+
     test('honors explicit catalogBaseUrlOverride over defaults', () {
       final config = TshopConfig.fromEnvironment(
         catalogBaseUrlOverride: 'https://staging.tshop.dev',

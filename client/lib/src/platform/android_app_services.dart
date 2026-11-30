@@ -277,10 +277,20 @@ DeviceInfo _parseDeviceInfo(Map<String, Object?> raw) {
       : const <String>[];
   final sdkInt = (raw['sdkInt'] as num?)?.toInt() ?? 0;
   final hasPServiceBridge = raw['hasPServiceBridge'] == true;
+  final appPackageName = raw['appPackageName'] is String
+      ? raw['appPackageName']! as String
+      : '';
+  final appVersionCode = (raw['appVersionCode'] as num?)?.toInt() ?? 0;
+  final appVersionName = raw['appVersionName'] is String
+      ? raw['appVersionName']! as String
+      : '';
   return DeviceInfo(
     supportedAbis: supportedAbis,
     sdkInt: sdkInt,
     hasPServiceBridge: hasPServiceBridge,
+    appPackageName: appPackageName,
+    appVersionCode: appVersionCode,
+    appVersionName: appVersionName,
   );
 }
 

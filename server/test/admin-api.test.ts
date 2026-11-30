@@ -623,6 +623,46 @@ describe("Admin Worker API: store-wide ops and 5 publish endpoints", () => {
     expect(setCurrent.status).toBe(200);
     expect(setCurrent.body.clientRelease.isCurrent).toBe(true);
 
+    // Idempotent re-submit with same versionCode and sha256 returns 200.
+    const cr2Idempotent = await apiJson<CreateClientReleaseResponse>(
+      harness,
+      "POST",
+      "/api/admin/client-releases",
+      {
+        versionCode: 2,
+        versionName: "0.2.0",
+        releasedAt: "2026-11-20T00:00:00Z",
+        changelog: ["Faster downloads"],
+        sha256: CLIENT_APK_SHA,
+        sizeBytes: CLIENT_APK_BYTES.byteLength,
+        minSdk: 26,
+        upstreamUrl: "https://tshop.example/client-2.apk",
+        minSupportedVersionCode: 1,
+        setCurrent: true,
+      },
+    );
+    expect(cr2Idempotent.status).toBe(200);
+    expect(cr2Idempotent.body.clientRelease.isCurrent).toBe(true);
+
+    // Same versionCode with a different sha256 still returns 409 conflict.
+    const cr2Conflict = await apiJson<{ error: string }>(
+      harness,
+      "POST",
+      "/api/admin/client-releases",
+      {
+        versionCode: 2,
+        versionName: "0.2.0",
+        releasedAt: "2026-11-20T00:00:00Z",
+        changelog: ["Tampered build"],
+        sha256: "e".repeat(64),
+        sizeBytes: CLIENT_APK_BYTES.byteLength,
+        minSdk: 26,
+        upstreamUrl: "https://tshop.example/client-2-bad.apk",
+        minSupportedVersionCode: 1,
+      },
+    );
+    expect(cr2Conflict.status).toBe(409);
+
     // Degrade settings GET & PUT.
     const degInitial = await apiJson<GetDegradeSettingsResponse>(
       harness,
