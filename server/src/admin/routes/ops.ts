@@ -19,6 +19,7 @@ import type {
   UpdateDegradeSettingsResponse,
 } from "@tshop/shared";
 import { isValidSha256 } from "@tshop/shared";
+import { writeCurrentClientApkPointer } from "../../routes/apk";
 import type { AdminEnv } from "../../types";
 import { recordAuditLog } from "../audit";
 import type { AuthContext } from "../auth";
@@ -313,6 +314,11 @@ export async function handleSetCurrentClientRelease(
   }
 
   const clientRelease = mapClientReleaseRow(updated);
+  await writeCurrentClientApkPointer(env.APKS_BUCKET, {
+    sha256: clientRelease.sha256,
+    versionCode: clientRelease.versionCode,
+    versionName: clientRelease.versionName,
+  });
   await recordAuditLog(env.CATALOG_DB, {
     actor: auth.actor,
     action: "client_release.set_current",
@@ -861,6 +867,13 @@ async function createClientRelease(
         }
       }
       const clientRelease = mapClientReleaseRow(currentRow);
+      if (clientRelease.isCurrent) {
+        await writeCurrentClientApkPointer(env.APKS_BUCKET, {
+          sha256: clientRelease.sha256,
+          versionCode: clientRelease.versionCode,
+          versionName: clientRelease.versionName,
+        });
+      }
       const payload: CreateClientReleaseResponse = { clientRelease };
       return adminJson(payload, 200);
     }
@@ -901,6 +914,13 @@ async function createClientRelease(
   }
 
   const clientRelease = mapClientReleaseRow(inserted);
+  if (clientRelease.isCurrent) {
+    await writeCurrentClientApkPointer(env.APKS_BUCKET, {
+      sha256: clientRelease.sha256,
+      versionCode: clientRelease.versionCode,
+      versionName: clientRelease.versionName,
+    });
+  }
   await recordAuditLog(env.CATALOG_DB, {
     actor: auth.actor,
     action: "client_release.create",

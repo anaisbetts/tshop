@@ -210,6 +210,29 @@ To support unattended, least-privilege CI releases:
   re-runs on the same commit succeed cleanly. A mismatched `sha256` for the same
   `versionCode` still fails with `409 conflict`.
 
+### Public current-client APK endpoint (`GET /tshop.apk`)
+
+For direct sideloading from a browser or device (without parsing
+`pointer.json`), the Worker exposes:
+
+- `GET /tshop.apk` (and alias `GET /apk/tshop.apk`, plus `HEAD`/`OPTIONS`/`Range`)
+
+When a client release is marked current (`POST /api/admin/client-releases` with
+`setCurrent: true`, or `POST /api/admin/client-releases/:versionCode/set-current`),
+the admin handler writes a small JSON pointer at `client/current.json` in
+`APKS_BUCKET` (`{ sha256, versionCode, versionName }`). Both the combined
+staging/dev Worker (`server/src/index.ts`) and the isolated download Worker
+(`server/src/dl-worker.ts`, preserving Trust Boundary #1 with zero `CATALOG_DB`
+binding) stream the current client APK directly with:
+
+- `Content-Type: application/vnd.android.package-archive`
+- `Content-Disposition: attachment; filename="tshop-<versionName>.apk"`
+- `Cache-Control: public, max-age=60`
+- `X-Tshop-Client-Sha256` and `X-Tshop-Client-Version-Code` headers
+
+Example: `https://staging.tshop.dev/tshop.apk` always downloads the latest
+published Staging APK.
+
 ### Staging pipeline (active — `.github/workflows/client.yml`)
 
 ```mermaid

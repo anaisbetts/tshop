@@ -8,6 +8,7 @@ import type { DlEnv } from "./types";
 
 const SERVICE_NAME = "tshop-dl";
 const HEALTH_PATH = "/health";
+const CURRENT_CLIENT_APK_PATH = "/tshop.apk";
 const APK_PREFIX = "/apk/";
 
 type DlRouteKind = "health" | "apk" | "not_found";
@@ -57,7 +58,7 @@ function classifyRoute(pathname: string): DlRouteKind {
   if (pathname === HEALTH_PATH) {
     return "health";
   }
-  if (pathname.startsWith(APK_PREFIX)) {
+  if (pathname === CURRENT_CLIENT_APK_PATH || pathname.startsWith(APK_PREFIX)) {
     return "apk";
   }
   return "not_found";
