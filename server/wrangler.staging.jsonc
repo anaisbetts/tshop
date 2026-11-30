@@ -1,0 +1,44 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "tshop-staging",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-11-27",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": false,
+  "routes": [
+    {
+      "pattern": "staging.tshop.dev",
+      "custom_domain": true,
+    },
+  ],
+  "observability": {
+    "enabled": true,
+    "traces": {
+      "enabled": true,
+    },
+  },
+  "d1_databases": [
+    {
+      "binding": "CATALOG_DB",
+      "database_name": "tshop-catalog-staging",
+      "database_id": "1c9c6ad7-5f9a-46f0-92ef-0ba8421e687b",
+      "migrations_dir": "migrations/catalog",
+    },
+    {
+      "binding": "ANALYTICS_DB",
+      "database_name": "tshop-analytics-staging",
+      "database_id": "29c07dcd-b106-4072-9f07-6c2df5667c8e",
+      "migrations_dir": "migrations/analytics",
+    },
+  ],
+  "r2_buckets": [
+    {
+      "binding": "APKS_BUCKET",
+      "bucket_name": "tshop-apks-staging",
+    },
+    {
+      "binding": "ASSETS_BUCKET",
+      "bucket_name": "tshop-assets-staging",
+    },
+  ],
+}
