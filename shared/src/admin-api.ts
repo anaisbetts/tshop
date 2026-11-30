@@ -1,0 +1,923 @@
+import type {
+  AlertSeverity,
+  AlertStatus,
+  AppStatus,
+  AssetKind,
+  CategoryId,
+  DownloadIntent,
+  JsonObject,
+  Localized,
+  RehostMode,
+  ReleaseState,
+  SourceType,
+} from "./types";
+
+export const APK_SINGLE_SHOT_MAX_BYTES = 50 * 1024 * 1024;
+export const APK_MULTIPART_CHUNK_BYTES = 25 * 1024 * 1024;
+
+export const DEFAULT_NORMAL_APK_BASE_URL = "/apk";
+export const DEFAULT_DEGRADE_APK_BASE_URL = "https://cdn.tshop.local";
+export const DEFAULT_STORE_STATS_URL = "https://stats.tshop.local/";
+
+export const ADMIN_PATHS = {
+  AUTH_CLI: "/auth/cli",
+  AUTH_EXCHANGE: "/api/auth/exchange",
+  AUTH_WHOAMI: "/api/auth/whoami",
+  AUTH_LOGOUT: "/api/auth/logout",
+
+  APPS: "/api/admin/apps",
+  app: (packageName: string): string =>
+    `/api/admin/apps/${encodeURIComponent(packageName)}`,
+  appStatus: (packageName: string): string =>
+    `/api/admin/apps/${encodeURIComponent(packageName)}/status`,
+
+  appCerts: (packageName: string): string =>
+    `/api/admin/apps/${encodeURIComponent(packageName)}/certs`,
+  revokeAppCert: (packageName: string, certId: number): string =>
+    `/api/admin/apps/${encodeURIComponent(packageName)}/certs/${certId}/revoke`,
+
+  appReleases: (packageName: string): string =>
+    `/api/admin/apps/${encodeURIComponent(packageName)}/releases`,
+  appRelease: (packageName: string, releaseId: number): string =>
+    `/api/admin/apps/${encodeURIComponent(packageName)}/releases/${releaseId}`,
+  promoteAppRelease: (packageName: string, releaseId: number): string =>
+    `/api/admin/apps/${encodeURIComponent(packageName)}/releases/${releaseId}/promote`,
+  rollbackApp: (packageName: string): string =>
+    `/api/admin/apps/${encodeURIComponent(packageName)}/rollback`,
+
+  uploadApkSingle: (sha256: string): string =>
+    `/api/admin/uploads/apk/${encodeURIComponent(sha256)}`,
+  UPLOAD_APK_INIT: "/api/admin/uploads/apk/init",
+  uploadApkPart: (sha256: string, partNumber: number): string =>
+    `/api/admin/uploads/apk/${encodeURIComponent(sha256)}/parts/${partNumber}`,
+  uploadApkComplete: (sha256: string): string =>
+    `/api/admin/uploads/apk/${encodeURIComponent(sha256)}/complete`,
+
+  appAssets: (packageName: string): string =>
+    `/api/admin/apps/${encodeURIComponent(packageName)}/assets`,
+  appAsset: (packageName: string, assetId: number): string =>
+    `/api/admin/apps/${encodeURIComponent(packageName)}/assets/${assetId}`,
+  UPLOAD_ASSET: "/api/admin/uploads/asset",
+  assetArt: (filename: string): string =>
+    `/api/admin/assets/art/${encodeURIComponent(filename)}`,
+
+  CAPABILITY_TAGS: "/api/admin/capability-tags",
+  capabilityTag: (tag: string): string =>
+    `/api/admin/capability-tags/${encodeURIComponent(tag)}`,
+
+  CLIENT_RELEASES: "/api/admin/client-releases",
+  setCurrentClientRelease: (versionCode: number): string =>
+    `/api/admin/client-releases/${versionCode}/set-current`,
+
+  SETTINGS_DEGRADE: "/api/admin/settings/degrade",
+  GC: "/api/admin/gc",
+  PUBLISH_HISTORY: "/api/admin/publish-history",
+  AUDIT_LOG: "/api/admin/audit-log",
+  ALERTS: "/api/admin/alerts",
+  alert: (id: number): string => `/api/admin/alerts/${id}`,
+
+  PUBLISH_BUNDLE: "/api/admin/publish/bundle",
+  PUBLISH_VERIFY_APKS: "/api/admin/publish/verify-apks",
+  PUBLISH_R2_ARTIFACTS: "/api/admin/publish/r2-artifacts",
+  publishBackup: (date: string): string =>
+    `/api/admin/publish/backup/${encodeURIComponent(date)}`,
+  PUBLISH_RECEIPT: "/api/admin/publish/receipt",
+} as const;
+
+const SHA256_HEX_PATTERN = /^[a-f0-9]{64}$/;
+const PACKAGE_NAME_PATTERN =
+  /^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)+$/;
+const SLUG_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+const ISO_DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+const ART_FILENAME_PATTERN = /^[a-f0-9]{64}\.(webp|png|jpg|jpeg)$/;
+const RAW_ASSET_KEY_PATTERN = /^raw\/[A-Za-z0-9._/-]{1,200}$/;
+const LOOPBACK_CALLBACK_PATH = "/callback";
+
+export type AdminErrorCode =
+  | "unauthorized"
+  | "forbidden"
+  | "not_found"
+  | "bad_request"
+  | "conflict"
+  | "method_not_allowed"
+  | "reason_required"
+  | "validation_failed"
+  | "invariant_failed"
+  | "internal_error"
+  | "not_implemented";
+
+export interface AdminApiErrorBody {
+  error: AdminErrorCode;
+  message: string;
+  details?: JsonObject;
+}
+
+export type AuthKind = "cf_access" | "cli_token" | "job_token" | "dev";
+
+export interface AuthExchangeRequest {
+  code: string;
+  state: string;
+}
+
+export interface AuthExchangeResponse {
+  token: string;
+  tokenId: string;
+  actor: string;
+  expiresAt: string;
+}
+
+export interface AuthWhoamiResponse {
+  actor: string;
+  authKind: AuthKind;
+  expiresAt: string | null;
+  jobId?: string;
+}
+
+export interface AuthLogoutResponse {
+  ok: true;
+  revokedTokenId: string | null;
+}
+
+export interface AdminApp {
+  packageName: string;
+  slug: string;
+  status: AppStatus;
+  rehostMode: RehostMode;
+  landingReason: Localized | null;
+  landingUrl: string | null;
+  name: Localized;
+  summary: Localized;
+  description: Localized<Array<string>>;
+  compatNotes: Localized<Array<string>> | null;
+  publisher: string;
+  homepageUrl: string;
+  primaryCategory: CategoryId;
+  searchTags: Array<string>;
+  capabilities: Array<string>;
+  backdropColors: [string] | [string, string];
+  backdropAngle: number;
+  iconScale: number;
+  seedRank: number;
+  editorialPin: number | null;
+  sourceType: SourceType;
+  sourceConfig: JsonObject;
+  licenseSpdx: string;
+  licenseNotes: string | null;
+  approvedReleaseId: number | null;
+  previousReleaseId: number | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AdminAppCert {
+  id: number;
+  packageName: string;
+  sha256Fingerprint: string;
+  label: string;
+  active: boolean;
+  addedReason: string;
+  addedBy: string;
+  createdAt: string;
+  revokedAt: string | null;
+  revokedReason: string | null;
+}
+
+export interface AdminReleaseVariant {
+  id: number;
+  releaseId: number;
+  sha256: string;
+  sizeBytes: number;
+  abis: Array<string>;
+  minSdk: number;
+  targetSdk: number;
+  label: Localized | null;
+  note: Localized | null;
+  upstreamUrl: string;
+  r2Key: string;
+  r2Present: boolean;
+  r2GcAfter: string | null;
+}
+
+export interface AdminRelease {
+  id: number;
+  packageName: string;
+  versionCode: number | null;
+  versionName: string;
+  releasedAt: string;
+  changelog: Localized<Array<string>> | null;
+  state: ReleaseState;
+  variantsAreUserChoice: boolean;
+  validationReport: JsonObject;
+  quarantineReasons: Array<string> | null;
+  promotedBy: string | null;
+  supersededAt: string | null;
+  createdAt: string;
+}
+
+export interface AdminReleaseWithVariants extends AdminRelease {
+  variants: Array<AdminReleaseVariant>;
+}
+
+export interface AdminAppAsset {
+  id: number;
+  packageName: string;
+  kind: AssetKind;
+  sortOrder: number;
+  rawR2Key: string;
+  webpSha256: string;
+  thumbWebpSha256: string | null;
+  width: number;
+  height: number;
+  sourceUrl: string;
+  rightsBasis: string;
+  createdAt: string;
+}
+
+export interface AdminCapabilityTag {
+  tag: string;
+  label: Localized;
+  minClientVersionCode: number;
+  createdAt: string;
+}
+
+export interface AdminClientRelease {
+  id: number;
+  versionCode: number;
+  versionName: string;
+  releasedAt: string;
+  changelog: Localized<Array<string>>;
+  sha256: string;
+  sizeBytes: number;
+  minSdk: number;
+  upstreamUrl: string;
+  r2Key: string;
+  isCurrent: boolean;
+  minSupportedVersionCode: number;
+}
+
+export type DegradeMode = "normal" | "degrade";
+
+export interface StoreRuntimeSettings {
+  mode: DegradeMode;
+  normalApkBaseUrl: string;
+  degradeApkBaseUrl: string;
+  statsUrl: string;
+  pagesProject: string | null;
+  updatedBy: string | null;
+  updatedAt: string | null;
+}
+
+export interface PublishHistoryRecord {
+  id: number;
+  generatedAt: string;
+  schemaVersion: number;
+  minClientVersionCode: number;
+  keyId: string;
+  catalogSha256: string;
+  pagesDeploymentId: string | null;
+  apkBaseUrl: string;
+  entryCount: number;
+  trigger: string;
+  createdAt: string;
+}
+
+export interface AuditLogRecord {
+  id: number;
+  actor: string;
+  action: string;
+  targetType: string;
+  targetId: string;
+  reason: string | null;
+  diff: JsonObject;
+  createdAt: string;
+}
+
+export interface OpsAlertRecord {
+  id: number;
+  severity: AlertSeverity;
+  kind: string;
+  packageName: string | null;
+  summary: string;
+  details: JsonObject;
+  status: AlertStatus;
+  emailedAt: string | null;
+  createdAt: string;
+  resolvedAt: string | null;
+}
+
+export interface ListAppsQuery {
+  status?: AppStatus;
+  category?: CategoryId;
+}
+
+export interface ListAppsResponse {
+  apps: Array<AdminApp>;
+}
+
+export interface GetAppResponse {
+  app: AdminApp;
+  certs: Array<AdminAppCert>;
+  releases: Array<AdminReleaseWithVariants>;
+  assets: Array<AdminAppAsset>;
+}
+
+export interface CreateAppRequest {
+  packageName: string;
+  slug: string;
+  rehostMode: RehostMode;
+  landingReason?: Localized | null;
+  landingUrl?: string | null;
+  name: Localized;
+  summary: Localized;
+  description: Localized<Array<string>>;
+  compatNotes?: Localized<Array<string>> | null;
+  publisher: string;
+  homepageUrl: string;
+  primaryCategory: CategoryId;
+  searchTags?: Array<string>;
+  capabilities?: Array<string>;
+  backdropColors: [string] | [string, string];
+  backdropAngle?: number;
+  iconScale?: number;
+  seedRank: number;
+  editorialPin?: number | null;
+  sourceType?: SourceType;
+  sourceConfig?: JsonObject;
+  licenseSpdx: string;
+  licenseNotes?: string | null;
+}
+
+export interface UpdateAppRequest extends Partial<
+  Omit<CreateAppRequest, "packageName">
+> {
+  reason?: string;
+}
+
+export interface UpdateAppStatusRequest {
+  status: AppStatus;
+  reason?: string;
+  immediateGc?: boolean;
+}
+
+export interface DeleteAppRequest {
+  reason: string;
+}
+
+export interface MutateAppResponse {
+  app: AdminApp;
+}
+
+export interface DeleteAppResponse {
+  deleted: true;
+  packageName: string;
+}
+
+export interface ListCertsResponse {
+  certs: Array<AdminAppCert>;
+}
+
+export interface AddCertRequest {
+  sha256Fingerprint: string;
+  label: string;
+  reason: string;
+}
+
+export interface AddCertResponse {
+  cert: AdminAppCert;
+}
+
+export interface RevokeCertRequest {
+  reason: string;
+}
+
+export interface RevokeCertResponse {
+  cert: AdminAppCert;
+}
+
+export interface ListReleasesResponse {
+  releases: Array<AdminReleaseWithVariants>;
+}
+
+export interface CreateReleaseVariantInput {
+  sha256: string;
+  sizeBytes: number;
+  abis: Array<string>;
+  minSdk: number;
+  targetSdk: number;
+  label?: Localized | null;
+  note?: Localized | null;
+  upstreamUrl: string;
+}
+
+export interface CreateReleaseRequest {
+  versionCode: number | null;
+  versionName: string;
+  releasedAt: string;
+  changelog?: Localized<Array<string>> | null;
+  variantsAreUserChoice?: boolean;
+  validationReport?: JsonObject;
+  quarantineReasons?: Array<string> | null;
+  state?: ReleaseState;
+  promote?: boolean;
+  overrideQuarantine?: boolean;
+  reason?: string;
+  allowAddCert?: AddCertRequest;
+  variants: Array<CreateReleaseVariantInput>;
+}
+
+export interface CreateReleaseResponse {
+  release: AdminReleaseWithVariants;
+  promoted: boolean;
+  addedCert?: AdminAppCert;
+}
+
+export interface PromoteReleaseRequest {
+  overrideQuarantine?: boolean;
+  reason?: string;
+}
+
+export interface PromoteReleaseResponse {
+  release: AdminReleaseWithVariants;
+  previousReleaseId: number | null;
+}
+
+export interface RollbackAppRequest {
+  reason: string;
+}
+
+export interface RollbackAppResponse {
+  app: AdminApp;
+  activeReleaseId: number;
+  rolledBackReleaseId: number;
+}
+
+export interface DeleteReleaseResponse {
+  deleted: true;
+  releaseId: number;
+}
+
+export interface ApkUploadSingleResponse {
+  sha256: string;
+  r2Key: string;
+  sizeBytes: number;
+  alreadyExisted: boolean;
+}
+
+export interface ApkUploadInitRequest {
+  sha256: string;
+  sizeBytes: number;
+}
+
+export interface ApkUploadInitResponse {
+  uploadId: string;
+  key: string;
+  sha256: string;
+  alreadyExisted: boolean;
+}
+
+export interface ApkUploadPartResponse {
+  partNumber: number;
+  etag: string;
+  sizeBytes: number;
+}
+
+export interface ApkUploadCompletedPart {
+  partNumber: number;
+  etag: string;
+}
+
+export interface ApkUploadCompleteRequest {
+  uploadId: string;
+  sizeBytes: number;
+  parts: Array<ApkUploadCompletedPart>;
+}
+
+export interface ApkUploadCompleteResponse {
+  sha256: string;
+  r2Key: string;
+  sizeBytes: number;
+}
+
+export interface ListAssetsResponse {
+  assets: Array<AdminAppAsset>;
+}
+
+export interface UploadAssetResponse {
+  key: string;
+  sha256: string;
+  sizeBytes: number;
+  contentType: string;
+}
+
+export interface CreateAssetRequest {
+  kind: AssetKind;
+  sortOrder?: number;
+  rawR2Key: string;
+  webpSha256: string;
+  thumbWebpSha256?: string | null;
+  width: number;
+  height: number;
+  sourceUrl: string;
+  rightsBasis: string;
+}
+
+export interface CreateAssetResponse {
+  asset: AdminAppAsset;
+}
+
+export interface DeleteAssetResponse {
+  deleted: true;
+  assetId: number;
+}
+
+export interface ListCapabilityTagsResponse {
+  capabilityTags: Array<AdminCapabilityTag>;
+}
+
+export interface CreateCapabilityTagRequest {
+  tag: string;
+  label: Localized;
+  minClientVersionCode: number;
+}
+
+export interface CreateCapabilityTagResponse {
+  capabilityTag: AdminCapabilityTag;
+}
+
+export interface DeleteCapabilityTagResponse {
+  deleted: true;
+  tag: string;
+}
+
+export interface ListClientReleasesResponse {
+  clientReleases: Array<AdminClientRelease>;
+}
+
+export interface CreateClientReleaseRequest {
+  versionCode: number;
+  versionName: string;
+  releasedAt: string;
+  changelog: Localized<Array<string>>;
+  sha256: string;
+  sizeBytes: number;
+  minSdk: number;
+  upstreamUrl: string;
+  minSupportedVersionCode: number;
+  setCurrent?: boolean;
+}
+
+export interface CreateClientReleaseResponse {
+  clientRelease: AdminClientRelease;
+}
+
+export interface SetCurrentClientReleaseResponse {
+  clientRelease: AdminClientRelease;
+}
+
+export interface GetDegradeSettingsResponse {
+  settings: StoreRuntimeSettings;
+  activeApkBaseUrl: string;
+}
+
+export interface UpdateDegradeSettingsRequest {
+  mode?: DegradeMode;
+  normalApkBaseUrl?: string;
+  degradeApkBaseUrl?: string;
+  statsUrl?: string;
+  pagesProject?: string | null;
+  reason: string;
+}
+
+export interface UpdateDegradeSettingsResponse {
+  settings: StoreRuntimeSettings;
+  activeApkBaseUrl: string;
+}
+
+export interface RunGcRequest {
+  dryRun?: boolean;
+}
+
+export interface GcCandidate {
+  variantId: number;
+  releaseId: number;
+  packageName: string;
+  sha256: string;
+  r2Key: string;
+  r2GcAfter: string;
+}
+
+export interface RunGcResponse {
+  dryRun: boolean;
+  deletedCount: number;
+  candidates: Array<GcCandidate>;
+}
+
+export interface ListPublishHistoryQuery {
+  limit?: number;
+}
+
+export interface ListPublishHistoryResponse {
+  history: Array<PublishHistoryRecord>;
+}
+
+export interface ListAuditLogQuery {
+  packageName?: string;
+  limit?: number;
+}
+
+export interface ListAuditLogResponse {
+  entries: Array<AuditLogRecord>;
+}
+
+export interface ListAlertsQuery {
+  status?: AlertStatus;
+  severity?: AlertSeverity;
+  limit?: number;
+}
+
+export interface ListAlertsResponse {
+  alerts: Array<OpsAlertRecord>;
+}
+
+export interface UpdateAlertRequest {
+  status: AlertStatus;
+}
+
+export interface UpdateAlertResponse {
+  alert: OpsAlertRecord;
+}
+
+export interface PublishAppRow {
+  package_name: string;
+  slug: string;
+  rehost_mode: RehostMode;
+  landing_reason_i18n: string | null;
+  landing_url: string | null;
+  name_i18n: string;
+  summary_i18n: string;
+  description_i18n: string;
+  compat_notes_i18n: string | null;
+  publisher: string;
+  homepage_url: string;
+  primary_category: CategoryId;
+  search_tags: string;
+  capabilities: string;
+  backdrop_colors: string;
+  backdrop_angle: number;
+  icon_scale: number;
+  seed_rank: number;
+  editorial_pin: number | null;
+  approved_release_id: number | null;
+  created_at: string;
+}
+
+export interface PublishCertRow {
+  package_name: string;
+  sha256_fingerprint: string;
+}
+
+export interface PublishCapabilityTagRow {
+  tag: string;
+  label_i18n: string;
+  min_client_version_code: number;
+}
+
+export interface PublishReleaseRow {
+  id: number;
+  package_name: string;
+  version_code: number | null;
+  version_name: string;
+  released_at: string;
+  changelog_i18n: string | null;
+  state: string;
+  variants_are_user_choice: number;
+}
+
+export interface PublishVariantRow {
+  release_id: number;
+  sha256: string;
+  size_bytes: number;
+  abis: string;
+  min_sdk: number;
+  target_sdk: number;
+  label_i18n: string | null;
+  note_i18n: string | null;
+  upstream_url: string;
+}
+
+export interface PublishAssetRow {
+  package_name: string;
+  kind: AssetKind;
+  sort_order: number;
+  webp_sha256: string;
+  thumb_webp_sha256: string | null;
+  width: number;
+  height: number;
+}
+
+export interface PublishClientReleaseRow {
+  version_code: number;
+  version_name: string;
+  released_at: string;
+  changelog_i18n: string;
+  sha256: string;
+  size_bytes: number;
+  min_sdk: number;
+  upstream_url: string;
+  min_supported_version_code: number;
+}
+
+export interface PublishCompletionRow {
+  sha256: string;
+  utc_day: string;
+  intent: DownloadIntent;
+  n: number;
+}
+
+export interface PublishBackupSnapshot {
+  exportedAt: string;
+  catalogTables: Record<string, Array<JsonObject>>;
+  analyticsTables: Record<string, Array<JsonObject>>;
+}
+
+export interface PublishBundleRequest {
+  includeBackup?: boolean;
+}
+
+export interface PublishBundle {
+  fetchedAt: string;
+  settings: StoreRuntimeSettings;
+  activeApkBaseUrl: string;
+  previousPublish: PublishHistoryRecord | null;
+  apps: Array<PublishAppRow>;
+  certs: Array<PublishCertRow>;
+  capabilityTags: Array<PublishCapabilityTagRow>;
+  releases: Array<PublishReleaseRow>;
+  variants: Array<PublishVariantRow>;
+  assets: Array<PublishAssetRow>;
+  currentClientRelease: PublishClientReleaseRow | null;
+  completions: Array<PublishCompletionRow>;
+  artFiles: Array<string>;
+  backup?: PublishBackupSnapshot;
+}
+
+export interface VerifyApkSpec {
+  sha256: string;
+  expectedSizeBytes: number;
+}
+
+export interface VerifyApksRequest {
+  apks: Array<VerifyApkSpec>;
+}
+
+export interface VerifyApkResult {
+  sha256: string;
+  exists: boolean;
+  sizeBytes: number | null;
+  expectedSizeBytes: number;
+  sizeMatches: boolean;
+}
+
+export interface VerifyApksResponse {
+  results: Array<VerifyApkResult>;
+  allValid: boolean;
+}
+
+export interface UploadR2ArtifactsRequest {
+  catalogSha256: string;
+  catalogJson: string;
+  pointerJson: string;
+  statsJson: string;
+  statsHtml: string;
+}
+
+export interface UploadR2ArtifactsResponse {
+  ok: true;
+  uploadedKeys: Array<string>;
+}
+
+export interface UploadBackupRequest {
+  date: string;
+  catalogJson: string;
+  analyticsJson: string;
+  catalogSql?: string;
+  analyticsSql?: string;
+}
+
+export interface UploadBackupResponse {
+  ok: true;
+  uploadedKeys: Array<string>;
+}
+
+export interface PublishAnomalyAlertInput {
+  packageName: string;
+  utcDay: string;
+  rawDemand: number;
+  clampedDemand: number;
+  ceiling: number;
+  trailingMedian: number;
+  rawInstalls: number;
+  rawUpdates: number;
+}
+
+export interface PublishReceiptRequest {
+  generatedAt: string;
+  schemaVersion: 1;
+  minClientVersionCode: number;
+  keyId: string;
+  catalogSha256: string;
+  pagesDeploymentId: string | null;
+  apkBaseUrl: string;
+  entryCount: number;
+  trigger: string;
+  anomalies?: Array<PublishAnomalyAlertInput>;
+  jobId?: string;
+}
+
+export interface PublishReceiptResponse {
+  publishHistory: PublishHistoryRecord;
+  alertsCreated: number;
+  jobUpdated: boolean;
+}
+
+export function isValidSha256(value: string): boolean {
+  return SHA256_HEX_PATTERN.test(value);
+}
+
+export function isValidPackageName(value: string): boolean {
+  return PACKAGE_NAME_PATTERN.test(value);
+}
+
+export function isValidSlug(value: string): boolean {
+  return SLUG_PATTERN.test(value);
+}
+
+export function isValidIsoDate(value: string): boolean {
+  if (!ISO_DATE_PATTERN.test(value)) {
+    return false;
+  }
+  const parsed = Date.parse(`${value}T00:00:00Z`);
+  return !Number.isNaN(parsed);
+}
+
+export function isValidArtFilename(filename: string): boolean {
+  return ART_FILENAME_PATTERN.test(filename);
+}
+
+export function isValidAssetUploadKey(key: string): boolean {
+  if (key.includes("..")) {
+    return false;
+  }
+  if (key.startsWith("public/art/")) {
+    return ART_FILENAME_PATTERN.test(key.slice("public/art/".length));
+  }
+  return RAW_ASSET_KEY_PATTERN.test(key);
+}
+
+export function isValidLoopbackRedirectUri(rawUri: string): boolean {
+  let parsed: URL;
+  try {
+    parsed = new URL(rawUri);
+  } catch {
+    return false;
+  }
+  if (parsed.protocol !== "http:") {
+    return false;
+  }
+  if (parsed.hostname !== "127.0.0.1") {
+    return false;
+  }
+  if (parsed.pathname !== LOOPBACK_CALLBACK_PATH) {
+    return false;
+  }
+  const port = Number.parseInt(parsed.port, 10);
+  return Number.isInteger(port) && port >= 1 && port <= 65_535;
+}
+
+export function normalizeLocalizedString(input: string | Localized): Localized {
+  if (typeof input === "string") {
+    return { en: input };
+  }
+  return input;
+}
+
+export function normalizeLocalizedStringArray(
+  input: Array<string> | Localized<Array<string>>,
+): Localized<Array<string>> {
+  if (Array.isArray(input)) {
+    return { en: input };
+  }
+  return input;
+}
+
+export function isAdminErrorBody(value: unknown): value is AdminApiErrorBody {
+  if (typeof value !== "object" || value === null) {
+    return false;
+  }
+  return (
+    "error" in value &&
+    typeof value.error === "string" &&
+    "message" in value &&
+    typeof value.message === "string"
+  );
+}
