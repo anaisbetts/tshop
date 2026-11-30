@@ -6,8 +6,12 @@
   "scripts": {
     "dev": "vp dev --host 0.0.0.0 --port 8787",
     "dev:wrangler": "wrangler dev --config wrangler.fallback.jsonc --ip 0.0.0.0 --port 8787",
+    "dev:dl": "wrangler dev --config wrangler.dl.jsonc --ip 0.0.0.0 --port 8788",
+    "dev:admin": "wrangler dev --config wrangler.admin.jsonc --ip 0.0.0.0 --port 8789",
     "build": "vp build",
     "deploy": "vp exec void deploy --platform cloudflare",
+    "deploy:dl": "wrangler deploy --config wrangler.dl.jsonc",
+    "deploy:admin": "wrangler deploy --config wrangler.admin.jsonc",
     "prepare:void": "vp exec void prepare",
     "check": "vp check",
     "fmt": "vp fmt",
@@ -20,6 +24,7 @@
     "seed": "bun run scripts/seed.ts"
   },
   "dependencies": {
+    "@tshop/shared": "workspace:*",
     "void": "^1.12.2"
   },
   "devDependencies": {

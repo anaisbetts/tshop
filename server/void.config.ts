@@ -14,6 +14,9 @@ export default defineConfig({
     observability: {
       enabled: true,
     },
+    vars: {
+      DEV_AUTH_MODE: "1",
+    },
     d1_databases: [
       {
         binding: "CATALOG_DB",

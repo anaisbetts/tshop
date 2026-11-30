@@ -1,4 +1,6 @@
+import { handleAdminRequest } from "./admin/router";
 import {
+  adminCorsPreflightResponse,
   corsPreflightResponse,
   jsonResponse,
   methodNotAllowedResponse,
@@ -13,8 +15,12 @@ const APK_PREFIX = "/apk/";
 const POINTER_PATH = "/pointer.json";
 const CATALOG_PREFIX = "/catalog/";
 const ART_PREFIX = "/art/";
+const STATS_PATH = "/stats";
+const STATS_PREFIX = "/stats/";
+const AUTH_CLI_PATH = "/auth/cli";
+const API_PREFIX = "/api/";
 
-type RouteKind = "health" | "apk" | "static" | "not_found";
+type RouteKind = "health" | "apk" | "static" | "admin" | "not_found";
 
 export default {
   async fetch(
@@ -22,12 +28,14 @@ export default {
     env: Env,
     ctx: ExecutionContext,
   ): Promise<Response> {
-    if (request.method === "OPTIONS") {
-      return corsPreflightResponse();
-    }
-
     const url = new URL(request.url);
     const route = classifyRoute(url.pathname);
+
+    if (request.method === "OPTIONS") {
+      return route === "admin"
+        ? adminCorsPreflightResponse()
+        : corsPreflightResponse();
+    }
 
     switch (route) {
       case "health":
@@ -36,6 +44,8 @@ export default {
         return handleApkRequest(request, env, ctx);
       case "static":
         return handleStaticRequest(request, env);
+      case "admin":
+        return handleAdminRequest(request, env, ctx);
       case "not_found":
         return jsonResponse({ error: "not_found" }, 404);
       default:
@@ -69,9 +79,14 @@ function classifyRoute(pathname: string): RouteKind {
   if (
     pathname === POINTER_PATH ||
     pathname.startsWith(CATALOG_PREFIX) ||
-    pathname.startsWith(ART_PREFIX)
+    pathname.startsWith(ART_PREFIX) ||
+    pathname === STATS_PATH ||
+    pathname.startsWith(STATS_PREFIX)
   ) {
     return "static";
+  }
+  if (pathname === AUTH_CLI_PATH || pathname.startsWith(API_PREFIX)) {
+    return "admin";
   }
   return "not_found";
 }

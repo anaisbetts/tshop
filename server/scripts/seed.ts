@@ -10,9 +10,13 @@ import { join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { SQLInputValue } from "node:sqlite";
 import { deflateSync } from "node:zlib";
-import { buildSignedArtifacts, compileCatalog } from "../src/compiler";
-import type { CatalogQueryDb, SqlParam } from "../src/compiler";
-import { DEV_KEY_ID, sha256Hex } from "../src/signing";
+import {
+  buildSignedArtifacts,
+  compileCatalog,
+  DEV_KEY_ID,
+  sha256Hex,
+} from "@tshop/shared";
+import type { CatalogQueryDb, SqlParam } from "@tshop/shared";
 
 const SERVER_ROOT = resolve(import.meta.dirname, "..");
 const ASSETS_DIR = join(import.meta.dirname, "assets");

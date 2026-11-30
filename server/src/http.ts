@@ -1,6 +1,9 @@
 const CORS_ORIGIN = "*";
 const CORS_ALLOW_METHODS = "GET, HEAD, OPTIONS";
 const CORS_ALLOW_HEADERS = "Range, If-None-Match";
+const ADMIN_CORS_ALLOW_METHODS = "GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS";
+const ADMIN_CORS_ALLOW_HEADERS =
+  "Authorization, Content-Type, Range, If-None-Match, Cf-Access-Jwt-Assertion";
 const CORS_MAX_AGE = "86400";
 const JSON_CONTENT_TYPE = "application/json; charset=utf-8";
 
@@ -9,6 +12,16 @@ export function corsPreflightResponse(): Response {
     "Access-Control-Allow-Origin": CORS_ORIGIN,
     "Access-Control-Allow-Methods": CORS_ALLOW_METHODS,
     "Access-Control-Allow-Headers": CORS_ALLOW_HEADERS,
+    "Access-Control-Max-Age": CORS_MAX_AGE,
+  });
+  return new Response(null, { status: 204, headers });
+}
+
+export function adminCorsPreflightResponse(): Response {
+  const headers = new Headers({
+    "Access-Control-Allow-Origin": CORS_ORIGIN,
+    "Access-Control-Allow-Methods": ADMIN_CORS_ALLOW_METHODS,
+    "Access-Control-Allow-Headers": ADMIN_CORS_ALLOW_HEADERS,
     "Access-Control-Max-Age": CORS_MAX_AGE,
   });
   return new Response(null, { status: 204, headers });
