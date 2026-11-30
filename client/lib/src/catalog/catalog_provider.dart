@@ -9,6 +9,7 @@ import 'package:tshop/src/catalog/catalog_verifier.dart';
 import 'package:tshop/src/config/tshop_config.dart';
 import 'package:tshop/src/data/remote/dio_client.dart';
 import 'package:tshop/src/logging/app_talker.dart';
+import 'package:tshop/src/platform/app_services.dart';
 
 /// Immutable UI-facing state for the verified storefront catalog.
 @immutable
@@ -21,6 +22,7 @@ class CatalogState {
     required this.isRefreshing,
     required this.lastCheckedAt,
     this.errorMessage,
+    this.requiredClientUpdate,
   });
 
   /// Builds a [CatalogState] from a [CatalogFetchResult].
@@ -34,6 +36,7 @@ class CatalogState {
           ? null
           : _formatCatalogError(result.error!),
       lastCheckedAt: result.checkedAt,
+      requiredClientUpdate: result.requiredClientUpdate,
     );
   }
 
@@ -55,6 +58,10 @@ class CatalogState {
   /// Timestamp of the last completed refresh check.
   final DateTime lastCheckedAt;
 
+  /// Newer client release required by `pointer.minClientVersionCode`, if the
+  /// running client is too old to adopt the latest catalog.
+  final CatalogClientRelease? requiredClientUpdate;
+
   /// Returns a copy with updated fields.
   CatalogState copyWith({
     CatalogDocument? catalog,
@@ -64,6 +71,8 @@ class CatalogState {
     String? errorMessage,
     bool clearErrorMessage = false,
     DateTime? lastCheckedAt,
+    CatalogClientRelease? requiredClientUpdate,
+    bool clearRequiredClientUpdate = false,
   }) {
     return CatalogState(
       catalog: catalog ?? this.catalog,
@@ -74,6 +83,9 @@ class CatalogState {
           ? null
           : (errorMessage ?? this.errorMessage),
       lastCheckedAt: lastCheckedAt ?? this.lastCheckedAt,
+      requiredClientUpdate: clearRequiredClientUpdate
+          ? null
+          : (requiredClientUpdate ?? this.requiredClientUpdate),
     );
   }
 
@@ -86,7 +98,8 @@ class CatalogState {
             other.isOffline == isOffline &&
             other.isRefreshing == isRefreshing &&
             other.errorMessage == errorMessage &&
-            other.lastCheckedAt == lastCheckedAt;
+            other.lastCheckedAt == lastCheckedAt &&
+            other.requiredClientUpdate == requiredClientUpdate;
   }
 
   @override
@@ -97,6 +110,7 @@ class CatalogState {
     isRefreshing,
     errorMessage,
     lastCheckedAt,
+    requiredClientUpdate,
   );
 }
 
@@ -143,10 +157,17 @@ class CatalogNotifier extends AsyncNotifier<CatalogState> {
   }
 }
 
-/// Provides the default [CatalogVerifier] for the running build mode.
-final catalogVerifierProvider = Provider<CatalogVerifier>(
-  (ref) => CatalogVerifier(),
-);
+/// Provides the [CatalogVerifier] configured with the active channel's trusted
+/// signing keys.
+final catalogVerifierProvider = Provider<CatalogVerifier>((ref) {
+  final config = ref.watch(tshopConfigProvider);
+  return CatalogVerifier(
+    trustedKeys: defaultTrustedCatalogKeys(
+      channel: config.channel,
+      extraKeys: config.extraTrustedCatalogKeys,
+    ),
+  );
+});
 
 /// Provides the platform-appropriate [CatalogCacheStore].
 final catalogCacheStoreProvider = Provider<CatalogCacheStore>(
@@ -155,12 +176,24 @@ final catalogCacheStoreProvider = Provider<CatalogCacheStore>(
 
 /// Provides the [CatalogRepository] wired to shared [Dio] and [TshopConfig].
 final catalogRepositoryProvider = Provider<CatalogRepository>((ref) {
+  final config = ref.watch(tshopConfigProvider);
+  final services = ref.watch(appServicesProvider);
   return CatalogRepository(
     dio: ref.watch(dioProvider),
-    config: ref.watch(tshopConfigProvider),
+    config: config,
     verifier: ref.watch(catalogVerifierProvider),
     cacheStore: ref.watch(catalogCacheStoreProvider),
     talker: ref.watch(talkerProvider),
+    readAppVersionCode: config.selfUpdateEnabled
+        ? () async {
+            try {
+              final info = await services.deviceInfo();
+              return info.appVersionCode;
+            } on Object {
+              return 0;
+            }
+          }
+        : null,
   );
 });
 

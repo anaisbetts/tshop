@@ -298,6 +298,102 @@ void main() {
         'Good Entry',
       );
     });
+
+    test(
+      'enforces minClientVersionCode on staging without overwriting cache',
+      () async {
+        final stagingConfig = TshopConfig(
+          catalogBaseUrl: Uri.parse('https://staging.tshop.dev'),
+          channel: TshopChannel.staging,
+        );
+        final v1 = await _buildSignedFixture(
+          keyPair: devKeyPair,
+          generatedAtRaw: '2026-11-30T10:00:00Z',
+          entryName: 'Cached v1 Entry',
+          minClientVersionCode: 10,
+        );
+        final v2Client = <String, dynamic>{
+          'versionCode': 15,
+          'versionName': '1.0.15-staging',
+          'releasedAt': '2026-11-30T11:00:00Z',
+          'notes': <String, dynamic>{
+            'en': <String>['Required client update'],
+          },
+          'sha256': 'f' * 64,
+          'sizeBytes': 1234567,
+          'minSdk': 26,
+          'upstreamUrl': 'https://staging.tshop.dev/apk/${'f' * 64}.apk',
+        };
+        final v2 = await _buildSignedFixture(
+          keyPair: devKeyPair,
+          generatedAtRaw: '2026-11-30T11:00:00Z',
+          entryName: 'Too-New v2 Entry',
+          minClientVersionCode: 15,
+          clientJson: v2Client,
+        );
+
+        var active = v1;
+        final adapter = _FakeHttpClientAdapter((options) async {
+          if (options.uri.path == '/pointer.json') {
+            return ResponseBody.fromBytes(utf8.encode(active.pointerJson), 200);
+          }
+          return ResponseBody.fromBytes(active.catalogBytes, 200);
+        });
+        final dio = Dio()..httpClientAdapter = adapter;
+        final repository = CatalogRepository(
+          dio: dio,
+          config: stagingConfig,
+          verifier: verifier,
+          readAppVersionCode: () async => 12,
+        );
+
+        final first = await repository.fetchCatalog();
+        expect(first.requiredClientUpdate, isNull);
+        expect(
+          first.catalog.entries.single.name.resolve(),
+          'Cached v1 Entry',
+        );
+
+        active = v2;
+        final gated = await repository.fetchCatalog();
+        expect(gated.isOfflineFallback, isFalse);
+        expect(
+          gated.catalog.entries.single.name.resolve(),
+          'Cached v1 Entry',
+        );
+        expect(gated.requiredClientUpdate?.versionCode, 15);
+        expect(
+          repository.cachedCatalog?.entries.single.name.resolve(),
+          'Cached v1 Entry',
+        );
+      },
+    );
+
+    test('ignores minClientVersionCode on dev channel', () async {
+      final fixture = await _buildSignedFixture(
+        keyPair: devKeyPair,
+        generatedAtRaw: '2026-11-30T10:00:00Z',
+        entryName: 'Dev Entry',
+        minClientVersionCode: 999999,
+      );
+      final adapter = _FakeHttpClientAdapter((options) async {
+        if (options.uri.path == '/pointer.json') {
+          return ResponseBody.fromBytes(utf8.encode(fixture.pointerJson), 200);
+        }
+        return ResponseBody.fromBytes(fixture.catalogBytes, 200);
+      });
+      final dio = Dio()..httpClientAdapter = adapter;
+      final repository = CatalogRepository(
+        dio: dio,
+        config: config,
+        verifier: verifier,
+        readAppVersionCode: () async => 1,
+      );
+
+      final result = await repository.fetchCatalog();
+      expect(result.requiredClientUpdate, isNull);
+      expect(result.catalog.entries.single.name.resolve(), 'Dev Entry');
+    });
   });
 
   group('catalogProvider & catalogEntryProvider', () {
@@ -386,12 +482,14 @@ Future<_SignedFixture> _buildSignedFixture({
   required SimpleKeyPair keyPair,
   required String generatedAtRaw,
   required String entryName,
+  int minClientVersionCode = 100,
+  Map<String, dynamic>? clientJson,
 }) async {
   final catalogMap = <String, dynamic>{
     'schemaVersion': 1,
     'generatedAt': generatedAtRaw,
     'apkBaseUrl': '/apk',
-    'client': null,
+    'client': clientJson,
     'capabilityTags': <Map<String, dynamic>>[],
     'categories': <Map<String, dynamic>>[
       <String, dynamic>{
@@ -437,7 +535,7 @@ Future<_SignedFixture> _buildSignedFixture({
   final catalogSha256 = sha256.convert(catalogBytes).toString();
   final unsigned = CatalogPointer(
     schemaVersion: 1,
-    minClientVersionCode: 100,
+    minClientVersionCode: minClientVersionCode,
     generatedAt: DateTime.parse(generatedAtRaw),
     generatedAtRaw: generatedAtRaw,
     keyId: devSigningKeyId,

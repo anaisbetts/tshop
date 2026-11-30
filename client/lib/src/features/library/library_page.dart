@@ -123,6 +123,7 @@ class LibraryPage extends HookConsumerWidget {
     final queue = ref.watch(installQueueProvider);
     final deviceInfoAsync = ref.watch(deviceInfoProvider);
     final metCapabilitiesAsync = ref.watch(metCapabilitiesProvider);
+    final selfUpdateEntry = ref.watch(selfUpdateEntryProvider);
     final badgeCount = ref.watch(libraryBadgeCountProvider);
     final config = ref.watch(tshopConfigProvider);
 
@@ -142,6 +143,7 @@ class LibraryPage extends HookConsumerWidget {
       queue: queue,
       metCapabilities: metCapabilitiesAsync.value ?? const <String>{},
       deviceInfo: deviceInfoAsync.value ?? _fallbackDeviceInfo,
+      selfUpdateEntry: selfUpdateEntry,
       locale: locale,
     );
 
@@ -295,6 +297,26 @@ class LibraryPage extends HookConsumerWidget {
 
     Future<void> activateItem(LibraryEntryItem item) async {
       final packageName = item.entry.packageName;
+      if (item.isSelfUpdate) {
+        final queueNotifier = ref.read(installQueueProvider.notifier);
+        if (item.status == AppCatalogStatus.awaitingConfirm) {
+          await queueNotifier.confirmPendingInstall(packageName);
+          return;
+        }
+        if (item.status == AppCatalogStatus.failed) {
+          if (item.activeTask?.needsInstallPermission ?? false) {
+            await queueNotifier.openInstallPermissionSettings();
+          } else {
+            await queueNotifier.retryTask(item.entry);
+          }
+          return;
+        }
+        if (item.status == AppCatalogStatus.updateAvailable) {
+          await queueNotifier.enqueueInstall(item.entry);
+        }
+        return;
+      }
+
       if (item.status == AppCatalogStatus.awaitingConfirm) {
         final launched = await ref
             .read(installQueueProvider.notifier)
@@ -953,11 +975,30 @@ List<LegendItem> _legendForFocus({
     ];
   }
 
+  final primaryLabel = focusedItem != null && focusedItem.isSelfUpdate
+      ? switch (focusedItem.status) {
+          AppCatalogStatus.updateAvailable => 'Update',
+          AppCatalogStatus.awaitingConfirm => 'Confirm',
+          AppCatalogStatus.failed =>
+            (focusedItem.activeTask?.needsInstallPermission ?? false)
+                ? 'Settings'
+                : 'Retry',
+          AppCatalogStatus.available ||
+          AppCatalogStatus.landing ||
+          AppCatalogStatus.installed ||
+          AppCatalogStatus.otherSource ||
+          AppCatalogStatus.queued ||
+          AppCatalogStatus.downloading ||
+          AppCatalogStatus.verifying ||
+          AppCatalogStatus.installing => 'Update',
+        }
+      : 'Open';
+
   final base = <LegendItem>[
     const LegendItem(button: PadButton.dpad, label: 'Move'),
     LegendItem(
       button: PadButton.a,
-      label: 'Open',
+      label: primaryLabel,
       onTap: focusedItem == null ? null : onConfirm,
     ),
   ];

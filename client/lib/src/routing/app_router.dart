@@ -116,6 +116,7 @@ class SettingsStubPage extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final config = ref.watch(tshopConfigProvider);
+    final deviceInfo = ref.watch(deviceInfoProvider).value;
     final libraryCount = ref.watch(libraryBadgeCountProvider);
     final isOnline = ref.watch(
       catalogProvider.select(
@@ -187,10 +188,23 @@ class SettingsStubPage extends ConsumerWidget {
                       spacing: 12,
                       children: [
                         TshopFacts(<(String, String)>[
+                          ('Channel', config.channel.displayName),
                           (
                             'Catalog URL',
                             config.catalogBaseUrl.toString(),
                           ),
+                          if (deviceInfo != null &&
+                              deviceInfo.appPackageName.isNotEmpty)
+                            ('Package', deviceInfo.appPackageName),
+                          if (deviceInfo != null &&
+                              deviceInfo.appVersionCode > 0)
+                            (
+                              'Version',
+                              deviceInfo.appVersionName.isNotEmpty
+                                  ? '${deviceInfo.appVersionName} '
+                                        '(${deviceInfo.appVersionCode})'
+                                  : '${deviceInfo.appVersionCode}',
+                            ),
                         ]),
                         TshopButton(
                           label: 'Open Theme Gallery',

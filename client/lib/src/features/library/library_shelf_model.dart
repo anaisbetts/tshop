@@ -40,6 +40,7 @@ final class LibraryEntryItem {
     required this.state,
     required this.categoryLabel,
     required this.unmetCapabilityLabels,
+    this.isSelfUpdate = false,
   });
 
   /// Full resolved storefront, device, and install-queue state.
@@ -50,6 +51,9 @@ final class LibraryEntryItem {
 
   /// Localized labels for unmet required capabilities.
   final List<String> unmetCapabilityLabels;
+
+  /// Whether this tile represents a Library-only tShop client self-update.
+  final bool isSelfUpdate;
 
   /// Underlying catalog entry.
   CatalogEntry get entry => state.entry;
@@ -66,6 +70,7 @@ final class LibraryEntryItem {
         other is LibraryEntryItem &&
             other.state == state &&
             other.categoryLabel == categoryLabel &&
+            other.isSelfUpdate == isSelfUpdate &&
             listEquals(other.unmetCapabilityLabels, unmetCapabilityLabels);
   }
 
@@ -73,6 +78,7 @@ final class LibraryEntryItem {
   int get hashCode => Object.hash(
     state,
     categoryLabel,
+    isSelfUpdate,
     Object.hashAll(unmetCapabilityLabels),
   );
 }
@@ -182,16 +188,17 @@ final class LibraryViewModel {
 }
 
 /// Builds the state-grouped [LibraryViewModel] from the active catalog,
-/// installed device packages, and install queue.
+/// installed device packages, install queue, and optional [selfUpdateEntry].
 LibraryViewModel buildLibraryViewModel({
   required CatalogDocument? catalog,
   required Map<String, InstalledPackage> installedPackages,
   required InstallQueueState queue,
   required Set<String> metCapabilities,
   required DeviceInfo deviceInfo,
+  CatalogEntry? selfUpdateEntry,
   String locale = defaultCatalogLocale,
 }) {
-  if (catalog == null) {
+  if (catalog == null && selfUpdateEntry == null) {
     return LibraryViewModel(
       shelves: const <LibraryShelfGroup>[],
       updateEntries: const <CatalogEntry>[],
@@ -199,12 +206,27 @@ LibraryViewModel buildLibraryViewModel({
     );
   }
 
+  final effectiveInstalled =
+      selfUpdateEntry != null &&
+          !installedPackages.containsKey(selfUpdateEntry.packageName) &&
+          deviceInfo.appVersionCode > 0
+      ? <String, InstalledPackage>{
+          ...installedPackages,
+          selfUpdateEntry.packageName: InstalledPackage(
+            packageName: selfUpdateEntry.packageName,
+            versionCode: deviceInfo.appVersionCode,
+            signingSha256: '',
+          ),
+        }
+      : installedPackages;
+
   final categoryLabels = <String, String>{
-    for (final category in catalog.categories)
+    for (final category
+        in catalog?.categories ?? const <CatalogCategoryFrame>[])
       category.id: category.name.resolve(locale),
   };
   final capabilityLabels = <String, String>{
-    for (final tag in catalog.capabilityTags)
+    for (final tag in catalog?.capabilityTags ?? const <CatalogCapabilityTag>[])
       tag.tag: tag.label.resolve(locale),
   };
 
@@ -213,18 +235,24 @@ LibraryViewModel buildLibraryViewModel({
   final itemsByPackageName = <String, LibraryEntryItem>{};
 
   for (final task in queue.orderedTasks) {
-    final entry = catalog.entryByPackageName(task.packageName);
+    final isSelfTask =
+        selfUpdateEntry != null &&
+        task.packageName == selfUpdateEntry.packageName;
+    final entry = isSelfTask
+        ? selfUpdateEntry
+        : catalog?.entryByPackageName(task.packageName);
     if (entry == null) {
       continue;
     }
     final item = _resolveLibraryItem(
       entry: entry,
-      installedPackages: installedPackages,
+      installedPackages: effectiveInstalled,
       activeTask: task,
       metCapabilities: metCapabilities,
       deviceInfo: deviceInfo,
       categoryLabels: categoryLabels,
       capabilityLabels: capabilityLabels,
+      isSelfUpdate: isSelfTask,
     );
     queueItems.add(item);
     queuedPackageNames.add(entry.packageName);
@@ -235,13 +263,35 @@ LibraryViewModel buildLibraryViewModel({
   final upToDateItems = <LibraryEntryItem>[];
   final otherSourceItems = <LibraryEntryItem>[];
 
-  for (final entry in catalog.entries) {
+  if (selfUpdateEntry != null &&
+      !queuedPackageNames.contains(selfUpdateEntry.packageName)) {
+    final selfItem = _resolveLibraryItem(
+      entry: selfUpdateEntry,
+      installedPackages: effectiveInstalled,
+      activeTask: null,
+      metCapabilities: metCapabilities,
+      deviceInfo: deviceInfo,
+      categoryLabels: categoryLabels,
+      capabilityLabels: capabilityLabels,
+      isSelfUpdate: true,
+    );
+    if (selfItem.status == AppCatalogStatus.updateAvailable) {
+      updateItems.add(selfItem);
+      itemsByPackageName[selfUpdateEntry.packageName] = selfItem;
+    }
+  }
+
+  for (final entry in catalog?.entries ?? const <CatalogEntry>[]) {
     if (queuedPackageNames.contains(entry.packageName)) {
+      continue;
+    }
+    if (selfUpdateEntry != null &&
+        entry.packageName == selfUpdateEntry.packageName) {
       continue;
     }
     final item = _resolveLibraryItem(
       entry: entry,
-      installedPackages: installedPackages,
+      installedPackages: effectiveInstalled,
       activeTask: null,
       metCapabilities: metCapabilities,
       deviceInfo: deviceInfo,
@@ -346,6 +396,7 @@ LibraryEntryItem _resolveLibraryItem({
   required DeviceInfo deviceInfo,
   required Map<String, String> categoryLabels,
   required Map<String, String> capabilityLabels,
+  bool isSelfUpdate = false,
 }) {
   final resolved = resolveAppInstallState(
     entry: entry,
@@ -361,5 +412,6 @@ LibraryEntryItem _resolveLibraryItem({
       for (final tag in resolved.unmetCapabilities)
         capabilityLabels[tag] ?? tag,
     ],
+    isSelfUpdate: isSelfUpdate,
   );
 }

@@ -11,6 +11,10 @@ import 'package:tshop/src/config/tshop_config.dart';
 /// Clock callback returning the current time.
 typedef CatalogClock = DateTime Function();
 
+/// Reads the currently running client's Android `versionCode`, or `0` when
+/// unavailable (for example on web/desktop).
+typedef AppVersionCodeReader = Future<int> Function();
+
 /// Result of a [CatalogRepository.fetchCatalog] call.
 @immutable
 class CatalogFetchResult {
@@ -22,6 +26,7 @@ class CatalogFetchResult {
     required this.notModified,
     required this.checkedAt,
     this.error,
+    this.requiredClientUpdate,
   });
 
   /// Verified catalog pointer for [catalog].
@@ -42,6 +47,11 @@ class CatalogFetchResult {
   /// Network error encountered when falling back to cached catalog data.
   final Object? error;
 
+  /// Newer tShop client release extracted when `pointer.minClientVersionCode`
+  /// exceeds the running client's `versionCode`, preventing adoption of the
+  /// newer catalog until the client updates.
+  final CatalogClientRelease? requiredClientUpdate;
+
   /// Whether this result represents an offline fallback after a network error.
   bool get isOfflineFallback => fromCache && !notModified && error != null;
 }
@@ -56,6 +66,7 @@ class CatalogRepository {
     CatalogCacheStore? cacheStore,
     this._talker,
     CatalogClock? clock,
+    this._readAppVersionCode,
   }) : _cacheStore = cacheStore ?? InMemoryCatalogCacheStore(),
        _clock = clock ?? DateTime.now;
 
@@ -65,6 +76,7 @@ class CatalogRepository {
   final CatalogCacheStore _cacheStore;
   final Talker? _talker;
   final CatalogClock _clock;
+  final AppVersionCodeReader? _readAppVersionCode;
 
   CatalogPointer? _lastPointer;
   CatalogDocument? _lastCatalog;
@@ -189,6 +201,10 @@ class CatalogRepository {
       previousGeneratedAt: _lastPointer?.generatedAt,
     );
 
+    if (await _isBelowMinClientVersion(pointer)) {
+      return _handleBelowMinClientVersion(pointer, checkedAt: checkedAt);
+    }
+
     final newEtag = pointerResponse.headers.value('etag');
     final sameCatalogHash =
         _lastPointer != null &&
@@ -265,6 +281,80 @@ class CatalogRepository {
     );
   }
 
+  Future<bool> _isBelowMinClientVersion(CatalogPointer pointer) async {
+    if (!_config.selfUpdateEnabled || pointer.minClientVersionCode <= 0) {
+      return false;
+    }
+    final reader = _readAppVersionCode;
+    if (reader == null) {
+      return false;
+    }
+    final appVersionCode = await reader();
+    return appVersionCode > 0 && appVersionCode < pointer.minClientVersionCode;
+  }
+
+  Future<CatalogFetchResult> _handleBelowMinClientVersion(
+    CatalogPointer pointer, {
+    required DateTime checkedAt,
+  }) async {
+    final catalogUri = _config.resolveUrl(pointer.catalogUrl);
+    final catalogResponse = await _dio.get<List<int>>(
+      catalogUri.toString(),
+      options: Options(
+        responseType: ResponseType.bytes,
+        headers: _buildHeaders(),
+      ),
+    );
+    final catalogBytes = Uint8List.fromList(
+      catalogResponse.data ?? const <int>[],
+    );
+
+    _verifier.verifyCatalogBytes(catalogBytes, pointer.catalogSha256);
+
+    final catalogMap = _decodeJsonObject(
+      utf8.decode(catalogBytes),
+      label: pointer.catalogUrl,
+    );
+    final clientRelease = _parseClientRelease(catalogMap);
+
+    _talker?.warning(
+      'Catalog requires client versionCode >= ${pointer.minClientVersionCode}; '
+      'keeping existing catalog until tShop updates.',
+    );
+
+    if (_lastPointer != null && _lastCatalog != null) {
+      return CatalogFetchResult(
+        pointer: _lastPointer!,
+        catalog: _lastCatalog!,
+        fromCache: true,
+        notModified: false,
+        checkedAt: checkedAt,
+        requiredClientUpdate: clientRelease,
+      );
+    }
+
+    final fallbackApkBaseUrl = catalogMap['apkBaseUrl'] is String
+        ? _config.resolveUrl(catalogMap['apkBaseUrl'] as String).toString()
+        : _config.resolveUrl('/apk').toString();
+    final fallbackCatalog = CatalogDocument(
+      schemaVersion: pointer.schemaVersion,
+      generatedAt: pointer.generatedAt,
+      apkBaseUrl: fallbackApkBaseUrl,
+      client: clientRelease,
+      capabilityTags: const <CatalogCapabilityTag>[],
+      categories: const <CatalogCategoryFrame>[],
+      entries: const <CatalogEntry>[],
+    );
+    return CatalogFetchResult(
+      pointer: pointer,
+      catalog: fallbackCatalog,
+      fromCache: false,
+      notModified: false,
+      checkedAt: checkedAt,
+      requiredClientUpdate: clientRelease,
+    );
+  }
+
   Future<void> _hydrateCacheIfNeeded() async {
     if (_cacheHydrated) {
       return;
@@ -338,4 +428,16 @@ Map<String, dynamic> _decodeJsonObject(String raw, {required String label}) {
     throw FormatException('Expected JSON object for $label.');
   }
   return decoded;
+}
+
+CatalogClientRelease? _parseClientRelease(Map<String, dynamic> catalogMap) {
+  final clientJson = catalogMap['client'];
+  if (clientJson is! Map<String, dynamic>) {
+    return null;
+  }
+  try {
+    return CatalogClientRelease.fromJson(clientJson);
+  } on Object {
+    return null;
+  }
 }
