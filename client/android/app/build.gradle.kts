@@ -15,14 +15,12 @@ android {
     }
 
     defaultConfig {
-        // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
         applicationId = "dev.anais.tshop"
-        // You can update the following values to match your application needs.
-        // For more information, see: https://flutter.dev/to/review-gradle-config.
         minSdk = flutter.minSdkVersion
         targetSdk = flutter.targetSdkVersion
         versionCode = gitCommitCount()
         versionName = serverPackageVersion()
+        manifestPlaceholders["appLabel"] = "tShop"
     }
 
     signingConfigs {
@@ -40,11 +38,29 @@ android {
         }
     }
 
+    val tshopChannel = resolveTshopChannel()
+
     buildTypes {
         debug {
             applicationIdSuffix = ".dev"
+            manifestPlaceholders["appLabel"] = "tShop Dev"
         }
         release {
+            when (tshopChannel) {
+                "staging" -> {
+                    applicationIdSuffix = ".staging"
+                    versionNameSuffix = "-staging"
+                    manifestPlaceholders["appLabel"] = "tShop Staging"
+                }
+                "dev" -> {
+                    applicationIdSuffix = ".dev"
+                    versionNameSuffix = "-dev"
+                    manifestPlaceholders["appLabel"] = "tShop Dev"
+                }
+                else -> {
+                    manifestPlaceholders["appLabel"] = "tShop"
+                }
+            }
             val releaseSigning = signingConfigs.getByName("release")
             signingConfig = if (releaseSigning.storeFile != null) {
                 releaseSigning
@@ -76,4 +92,24 @@ fun serverPackageVersion(): String {
     ) as Map<*, *>
     return (json["version"] as? String)?.takeIf { it.isNotBlank() }
         ?: error("No \"version\" field in server/package.json")
+}
+
+fun resolveTshopChannel(): String? {
+    val rawDefines = project.findProperty("dart-defines") as? String ?: return null
+    val defines = rawDefines
+        .split(",")
+        .mapNotNull { entry ->
+            val trimmed = entry.trim()
+            if (trimmed.isEmpty()) return@mapNotNull null
+            val decoded = String(java.util.Base64.getDecoder().decode(trimmed), Charsets.UTF_8)
+            val eqIndex = decoded.indexOf('=')
+            if (eqIndex <= 0) null else decoded.substring(0, eqIndex) to decoded.substring(eqIndex + 1)
+        }
+        .toMap()
+    val channel = defines["TSHOP_CHANNEL"]?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }
+        ?: return null
+    if (channel !in setOf("dev", "staging", "release")) {
+        throw GradleException("Unknown TSHOP_CHANNEL \"$channel\". Expected dev, staging, or release.")
+    }
+    return channel
 }

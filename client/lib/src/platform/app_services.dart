@@ -36,6 +36,9 @@ final class DeviceInfo {
     required this.supportedAbis,
     required this.sdkInt,
     required this.hasPServiceBridge,
+    this.appPackageName = '',
+    this.appVersionCode = 0,
+    this.appVersionName = '',
   });
 
   /// Supported Android ABIs in preference order (for example `arm64-v8a`).
@@ -47,13 +50,26 @@ final class DeviceInfo {
   /// Whether AYN Thor's `PServerBinder` root bridge is reachable.
   final bool hasPServiceBridge;
 
+  /// Android `applicationId` of the running tShop process (empty on
+  /// non-Android hosts).
+  final String appPackageName;
+
+  /// Android `versionCode` of the running tShop build (`0` when unknown).
+  final int appVersionCode;
+
+  /// Android `versionName` of the running tShop build (empty when unknown).
+  final String appVersionName;
+
   @override
   bool operator ==(Object other) {
     return identical(this, other) ||
         (other is DeviceInfo &&
             listEquals(supportedAbis, other.supportedAbis) &&
             sdkInt == other.sdkInt &&
-            hasPServiceBridge == other.hasPServiceBridge);
+            hasPServiceBridge == other.hasPServiceBridge &&
+            appPackageName == other.appPackageName &&
+            appVersionCode == other.appVersionCode &&
+            appVersionName == other.appVersionName);
   }
 
   @override
@@ -61,12 +77,17 @@ final class DeviceInfo {
     Object.hashAll(supportedAbis),
     sdkInt,
     hasPServiceBridge,
+    appPackageName,
+    appVersionCode,
+    appVersionName,
   );
 
   @override
   String toString() =>
       'DeviceInfo(supportedAbis: $supportedAbis, sdkInt: $sdkInt, '
-      'hasPServiceBridge: $hasPServiceBridge)';
+      'hasPServiceBridge: $hasPServiceBridge, '
+      'appPackageName: $appPackageName, appVersionCode: $appVersionCode, '
+      'appVersionName: $appVersionName)';
 }
 
 /// A package present on the device, as Library and tile marks need it.
