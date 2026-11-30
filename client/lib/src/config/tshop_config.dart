@@ -6,10 +6,10 @@ const String _catalogBaseUrlDefine = String.fromEnvironment(
   'TSHOP_CATALOG_BASE_URL',
 );
 
-/// Default catalog origin used for non-release web builds.
+/// Default catalog origin used for non-release local demo builds (web/desktop).
 const String defaultDebugWebCatalogBaseUrl = 'http://127.0.0.1:8787';
 
-/// Default catalog origin used for non-release device builds.
+/// Default catalog origin used for non-release Android device builds.
 const String defaultDebugDeviceCatalogBaseUrl =
     'http://tisiphone.snowy-sole.ts.net:8787';
 
@@ -35,18 +35,24 @@ class TshopConfig {
     String? catalogBaseUrlOverride,
     bool? isReleaseMode,
     bool? isWeb,
+    TargetPlatform? targetPlatform,
     String? userAgent,
   }) {
     final override = (catalogBaseUrlOverride ?? _catalogBaseUrlDefine).trim();
     final release = isReleaseMode ?? kReleaseMode;
     final web = isWeb ?? kIsWeb;
+    final platform = targetPlatform ?? defaultTargetPlatform;
     final rawUrl = override.isNotEmpty
         ? override
-        : _defaultCatalogBaseUrl(isReleaseMode: release, isWeb: web);
+        : _defaultCatalogBaseUrl(
+            isReleaseMode: release,
+            isWeb: web,
+            targetPlatform: platform,
+          );
     return TshopConfig(
       catalogBaseUrl: Uri.parse(rawUrl),
       userAgent:
-          userAgent ?? (web ? 'tShop/1.0.0 (Web)' : 'tShop/1.0.0 (Android)'),
+          userAgent ?? _defaultUserAgent(isWeb: web, targetPlatform: platform),
     );
   }
 
@@ -90,11 +96,30 @@ final tshopConfigProvider = Provider<TshopConfig>(
 String _defaultCatalogBaseUrl({
   required bool isReleaseMode,
   required bool isWeb,
+  required TargetPlatform targetPlatform,
 }) {
   if (isReleaseMode) {
     return defaultReleaseCatalogBaseUrl;
   }
-  return isWeb
+  final isLocalDemo = isWeb || targetPlatform != TargetPlatform.android;
+  return isLocalDemo
       ? defaultDebugWebCatalogBaseUrl
       : defaultDebugDeviceCatalogBaseUrl;
+}
+
+String _defaultUserAgent({
+  required bool isWeb,
+  required TargetPlatform targetPlatform,
+}) {
+  if (isWeb) {
+    return 'tShop/1.0.0 (Web)';
+  }
+  return switch (targetPlatform) {
+    TargetPlatform.android => 'tShop/1.0.0 (Android)',
+    TargetPlatform.linux => 'tShop/1.0.0 (Linux)',
+    TargetPlatform.macOS => 'tShop/1.0.0 (macOS)',
+    TargetPlatform.windows => 'tShop/1.0.0 (Windows)',
+    TargetPlatform.iOS => 'tShop/1.0.0 (iOS)',
+    TargetPlatform.fuchsia => 'tShop/1.0.0 (Fuchsia)',
+  };
 }

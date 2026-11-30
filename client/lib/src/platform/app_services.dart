@@ -6,8 +6,7 @@ import 'package:tshop/src/platform/app_services_binding_stub.dart'
     if (dart.library.io) 'package:tshop/src/platform/app_services_binding_io.dart'
     as platform_binding;
 
-const _webDemoRefuse =
-    'tShop web is a demo and cannot change packages on a device.';
+const _demoRefuse = 'tShop demo cannot change packages on this host.';
 
 const _stubDeviceInfo = DeviceInfo(
   supportedAbis: [],
@@ -345,25 +344,25 @@ final class StubAppServices implements AppServices {
 
   @override
   Future<DeviceInfo> deviceInfo() async {
-    talker.info('web demo: returning stub device info');
+    talker.info('demo: returning stub device info');
     return _stubDeviceInfo;
   }
 
   @override
   Future<List<InstalledPackage>> scanInstalled() async {
-    talker.info('web demo: package scan is empty');
+    talker.info('demo: package scan is empty');
     return const [];
   }
 
   @override
   Future<Set<String>> metCapabilities() async {
-    talker.info('web demo: no device capabilities');
+    talker.info('demo: no device capabilities');
     return const <String>{};
   }
 
   @override
   Future<bool> canRequestPackageInstalls() async {
-    talker.info('web demo: install-unknown-apps permission is unavailable');
+    talker.info('demo: install-unknown-apps permission is unavailable');
     return false;
   }
 
@@ -377,13 +376,13 @@ final class StubAppServices implements AppServices {
 
   @override
   Future<bool> launchPendingConfirmation({required String packageName}) async {
-    talker.info('web demo: no pending confirmation for $packageName');
+    talker.info('demo: no pending confirmation for $packageName');
     return false;
   }
 
   @override
   Future<void> cancelPendingConfirmation({required String packageName}) async {
-    talker.info('web demo: skipped cancelling confirmation for $packageName');
+    talker.info('demo: skipped cancelling confirmation for $packageName');
   }
 
   @override
@@ -413,21 +412,21 @@ final class StubAppServices implements AppServices {
 
   @override
   Future<void> notifyUpdates({required int count}) async {
-    talker.info('web demo: skipped update notification ($count)');
+    talker.info('demo: skipped update notification ($count)');
   }
 
   @override
   Future<void> openInstallPermissionSettings() async {
-    talker.info('web demo: skipped install-unknown-apps settings');
+    talker.info('demo: skipped install-unknown-apps settings');
   }
 
   @override
   Future<void> requestNotificationPermission() async {
-    talker.info('web demo: skipped notification permission');
+    talker.info('demo: skipped notification permission');
   }
 
   Never _refuse(String action, String detail) {
-    talker.warning('web demo: refused $action ($detail)');
-    throw const AppServiceUnsupported(_webDemoRefuse);
+    talker.warning('demo: refused $action ($detail)');
+    throw const AppServiceUnsupported(_demoRefuse);
   }
 }

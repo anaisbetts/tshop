@@ -10,6 +10,7 @@ From `client/`, use the FVM wrappers (pin is `.fvmrc`, currently 3.50.1):
 
 ```bash
 ./flutterw run -d chrome   # web demo
+./flutterw run -d linux    # Linux desktop demo (dev convenience)
 ./flutterw run             # Android
 ./tool/verify              # format, analyze, test, build web
 ```

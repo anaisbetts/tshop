@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tshop/src/config/tshop_config.dart';
 
@@ -17,11 +18,12 @@ void main() {
       expect(config.userAgent, 'tShop/1.0.0 (Web)');
     });
 
-    test('uses debug device default when not release and native', () {
+    test('uses debug device default when not release and Android', () {
       final config = TshopConfig.fromEnvironment(
         catalogBaseUrlOverride: '',
         isReleaseMode: false,
         isWeb: false,
+        targetPlatform: TargetPlatform.android,
       );
 
       expect(
@@ -29,6 +31,21 @@ void main() {
         Uri.parse(defaultDebugDeviceCatalogBaseUrl),
       );
       expect(config.userAgent, 'tShop/1.0.0 (Android)');
+    });
+
+    test('uses local debug default when not release and Linux desktop', () {
+      final config = TshopConfig.fromEnvironment(
+        catalogBaseUrlOverride: '',
+        isReleaseMode: false,
+        isWeb: false,
+        targetPlatform: TargetPlatform.linux,
+      );
+
+      expect(
+        config.catalogBaseUrl,
+        Uri.parse(defaultDebugWebCatalogBaseUrl),
+      );
+      expect(config.userAgent, 'tShop/1.0.0 (Linux)');
     });
 
     test('uses release default in release mode', () {
