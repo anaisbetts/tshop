@@ -1,0 +1,551 @@
+import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import {
+  DEV_KEY_ID,
+  DEV_PRIVATE_SEED_BASE64,
+  DEV_PUBLIC_KEY_BASE64,
+  derivePublicKeyBase64,
+  signPointer,
+} from "@tshop/shared";
+import type { JsonObject } from "@tshop/shared";
+import type { LoopbackCallbackResult } from "../src/args";
+import { credentialsFilePath } from "../src/config";
+import { createMockAdminHarness, runCliCapture } from "./mock-admin-server";
+
+const ADMIN_URL = "http://127.0.0.1:8787";
+const TEST_TOKEN = "tshop_cli_test_token";
+const CERT_SHA = "a".repeat(64);
+
+let tempDir: string;
+
+beforeEach(async () => {
+  tempDir = await mkdtemp(join(tmpdir(), "tshop-cli-auth-crud-"));
+});
+
+afterEach(async () => {
+  await rm(tempDir, { recursive: true, force: true });
+});
+
+describe("CLI auth, credentials permissions, and global overrides", () => {
+  it("completes browser loopback login, stores 0600 credentials in 0700 dir, runs whoami, and revokes on logout", async () => {
+    const { fetchFn, state } = createMockAdminHarness({ cliToken: TEST_TOKEN });
+    const configDir = join(tempDir, "cfg");
+    let capturedCallback: LoopbackCallbackResult = {};
+
+    const loginRes = await runCliCapture(
+      ["--json", "--url", ADMIN_URL, "login"],
+      {
+        fetch: fetchFn,
+        configDir,
+        env: {},
+        serveLoopback: () => ({
+          port: 49_152,
+          waitForCallback: async () => capturedCallback,
+          stop: () => undefined,
+        }),
+        openBrowser: async (loginUrl) => {
+          // Simulate browser following /auth/cli redirect to loopback callback.
+          const redirectRes = await fetchFn(loginUrl);
+          expect(redirectRes.status).toBe(302);
+          const loc = new URL(redirectRes.headers.get("Location")!);
+          capturedCallback = {
+            code: loc.searchParams.get("code") ?? undefined,
+            state: loc.searchParams.get("state") ?? undefined,
+          };
+        },
+      },
+    );
+
+    expect(loginRes.exitCode).toBe(0);
+    const loginJson = JSON.parse(loginRes.stdout) as {
+      actor: string;
+      credentialsPath: string;
+    };
+    expect(loginJson.actor).toBe("dev@localhost");
+
+    // Verify 0700 dir and 0600 credentials file permissions.
+    const dirMode = (await stat(configDir)).mode & 0o777;
+    const fileMode = (await stat(credentialsFilePath(configDir))).mode & 0o777;
+    expect(dirMode).toBe(0o700);
+    expect(fileMode).toBe(0o600);
+
+    // whoami reads stored credentials.
+    const whoami = await runCliCapture(["--json", "whoami"], {
+      fetch: fetchFn,
+      configDir,
+      env: {},
+    });
+    expect(whoami.exitCode).toBe(0);
+    const whoamiJson = JSON.parse(whoami.stdout) as {
+      actor: string;
+      authSource: string;
+      authKind: string;
+    };
+    expect(whoamiJson.actor).toBe("dev@localhost");
+    expect(whoamiJson.authSource).toBe("credentials");
+    expect(whoamiJson.authKind).toBe("cli_token");
+
+    // logout revokes token on server and deletes local credentials.json.
+    const logout = await runCliCapture(["--json", "logout"], {
+      fetch: fetchFn,
+      configDir,
+      env: {},
+    });
+    expect(logout.exitCode).toBe(0);
+    const logoutJson = JSON.parse(logout.stdout) as {
+      remoteRevoked: boolean;
+      removedLocal: boolean;
+    };
+    expect(logoutJson.remoteRevoked).toBe(true);
+    expect(logoutJson.removedLocal).toBe(true);
+    expect(state.revokedTokens.size).toBe(1);
+  });
+
+  it("supports login --token and global env/flag overrides (--token, --job-token)", async () => {
+    const { fetchFn } = createMockAdminHarness({
+      cliToken: TEST_TOKEN,
+      job: {
+        id: "job-7",
+        token: "tshop_job_xyz",
+        actor: "signer@tshop.example",
+        status: "running",
+      },
+    });
+    const configDir = join(tempDir, "cfg-token");
+
+    const loginToken = await runCliCapture(
+      ["--json", "--url", ADMIN_URL, "--token", TEST_TOKEN, "login"],
+      { fetch: fetchFn, configDir, env: {} },
+    );
+    expect(loginToken.exitCode).toBe(0);
+
+    const jobWhoami = await runCliCapture(["--json", "whoami"], {
+      fetch: fetchFn,
+      configDir,
+      env: { TSHOP_JOB_TOKEN: "tshop_job_xyz" },
+    });
+    expect(jobWhoami.exitCode).toBe(0);
+    const parsed = JSON.parse(jobWhoami.stdout) as {
+      authKind: string;
+      authSource: string;
+      jobId: string;
+    };
+    expect(parsed.authKind).toBe("job_token");
+    expect(parsed.authSource).toBe("job-token");
+    expect(parsed.jobId).toBe("job-7");
+  });
+});
+
+describe("CLI apps, certs, ops, and keys commands", () => {
+  it("runs apps add/list/get/apply/edit/set/publish/delist/delete and certs CRUD", async () => {
+    const { fetchFn } = createMockAdminHarness({ cliToken: TEST_TOKEN });
+    const deps = {
+      fetch: fetchFn,
+      configDir: join(tempDir, "cfg"),
+      env: { TSHOP_URL: ADMIN_URL, TSHOP_TOKEN: TEST_TOKEN },
+    };
+
+    // apps add via flags (auto-wraps plain strings to { en: ... }).
+    const addRes = await runCliCapture(
+      [
+        "--json",
+        "apps",
+        "add",
+        "--package",
+        "org.example.app",
+        "--slug",
+        "example-app",
+        "--name",
+        "Example App",
+        "--summary",
+        "Short summary",
+        "--description",
+        "Line one",
+        "--publisher",
+        "Example Org",
+        "--homepage",
+        "https://example.org",
+        "--category",
+        "Utilities",
+        "--license",
+        "MIT",
+        "--seed-rank",
+        "5",
+      ],
+      deps,
+    );
+    expect(addRes.exitCode).toBe(0);
+    const added = JSON.parse(addRes.stdout) as {
+      app: { name: { en: string }; seedRank: number };
+    };
+    expect(added.app.name).toEqual({ en: "Example App" });
+    expect(added.app.seedRank).toBe(5);
+
+    // apps apply -f <file> updates existing app idempotently and creates new app.
+    const applyFile = join(tempDir, "app.json");
+    await writeFile(
+      applyFile,
+      JSON.stringify({
+        packageName: "org.example.app",
+        slug: "example-app",
+        name: "Example App Updated",
+        summary: "Updated summary",
+        description: ["Updated paragraph."],
+        publisher: "Example Org",
+        homepageUrl: "https://example.org",
+        primaryCategory: "Utilities",
+        backdropColors: ["#112233"],
+        seedRank: 3,
+        licenseSpdx: "MIT",
+      }),
+      "utf8",
+    );
+
+    const applyUpdate = await runCliCapture(
+      ["--json", "apps", "apply", "-f", applyFile],
+      deps,
+    );
+    expect(applyUpdate.exitCode).toBe(0);
+    expect((JSON.parse(applyUpdate.stdout) as { action: string }).action).toBe(
+      "updated",
+    );
+
+    // apps edit with mocked $EDITOR command modifying temp JSON file.
+    const editRes = await runCliCapture(
+      ["--json", "apps", "edit", "org.example.app"],
+      {
+        ...deps,
+        env: { ...deps.env, EDITOR: "mock-editor" },
+        runCommand: async (cmd) => {
+          const tempFile = cmd.at(-1) ?? "";
+          const doc = JSON.parse(
+            await readFile(tempFile, "utf8"),
+          ) as JsonObject;
+          doc.seedRank = 9;
+          await writeFile(
+            tempFile,
+            `${JSON.stringify(doc, null, 2)}\n`,
+            "utf8",
+          );
+          return { exitCode: 0, stdout: "", stderr: "" };
+        },
+      },
+    );
+    expect(editRes.exitCode).toBe(0);
+    expect(
+      (JSON.parse(editRes.stdout) as { app: { seedRank: number } }).app
+        .seedRank,
+    ).toBe(9);
+
+    // apps set --pin 1, then --clear-pin, publish, delist --immediate-gc.
+    const setPin = await runCliCapture(
+      ["--json", "apps", "set", "org.example.app", "--pin", "1"],
+      deps,
+    );
+    expect(setPin.exitCode).toBe(0);
+    expect(
+      (JSON.parse(setPin.stdout) as { app: { editorialPin: number | null } })
+        .app.editorialPin,
+    ).toBe(1);
+
+    const clearPin = await runCliCapture(
+      ["--json", "apps", "set", "org.example.app", "--clear-pin"],
+      deps,
+    );
+    expect(clearPin.exitCode).toBe(0);
+    expect(
+      (JSON.parse(clearPin.stdout) as { app: { editorialPin: number | null } })
+        .app.editorialPin,
+    ).toBeNull();
+
+    expect((await runCliCapture(["apps", "list"], deps)).stdout).toContain(
+      "org.example.app",
+    );
+    expect(
+      (await runCliCapture(["apps", "get", "org.example.app"], deps)).stdout,
+    ).toContain("Example App Updated");
+    expect(
+      (await runCliCapture(["apps", "publish", "org.example.app"], deps))
+        .exitCode,
+    ).toBe(0);
+
+    // apps certs add (colon-separated uppercase normalized) -> list -> revoke.
+    const colonCert = CERT_SHA.toUpperCase().match(/.{2}/g)!.join(":");
+    const certAdd = await runCliCapture(
+      [
+        "--json",
+        "apps",
+        "certs",
+        "add",
+        "org.example.app",
+        colonCert,
+        "--label",
+        "Upstream Key",
+        "--reason",
+        "Initial onboarding",
+      ],
+      deps,
+    );
+    expect(certAdd.exitCode).toBe(0);
+    const certId = (
+      JSON.parse(certAdd.stdout) as {
+        cert: { id: number; sha256Fingerprint: string };
+      }
+    ).cert.id;
+    expect(
+      (JSON.parse(certAdd.stdout) as { cert: { sha256Fingerprint: string } })
+        .cert.sha256Fingerprint,
+    ).toBe(CERT_SHA);
+
+    expect(
+      (await runCliCapture(["apps", "certs", "list", "org.example.app"], deps))
+        .stdout,
+    ).toContain("Upstream Key");
+    expect(
+      (
+        await runCliCapture(
+          [
+            "apps",
+            "certs",
+            "revoke",
+            "org.example.app",
+            String(certId),
+            "--reason",
+            "Key rotated",
+          ],
+          deps,
+        )
+      ).exitCode,
+    ).toBe(0);
+
+    expect(
+      (
+        await runCliCapture(
+          [
+            "apps",
+            "delist",
+            "org.example.app",
+            "--reason",
+            "Unmaintained",
+            "--immediate-gc",
+          ],
+          deps,
+        )
+      ).exitCode,
+    ).toBe(0);
+
+    expect(
+      (
+        await runCliCapture(
+          ["apps", "delete", "org.example.app", "--reason", "Removed"],
+          deps,
+        )
+      ).exitCode,
+    ).toBe(0);
+  });
+
+  it("runs store (tags, degrade, gc, audit, alerts) and publish (history, keys) commands", async () => {
+    const { fetchFn, state } = createMockAdminHarness({ cliToken: TEST_TOKEN });
+    state.alerts.push({
+      id: 42,
+      severity: "warning",
+      kind: "popularity_anomaly_clamped",
+      packageName: "org.example.app",
+      summary: "Spike clamped",
+      details: {},
+      status: "open",
+      emailedAt: null,
+      createdAt: "2026-11-30T00:00:00Z",
+      resolvedAt: null,
+    });
+
+    const deps = {
+      fetch: fetchFn,
+      configDir: join(tempDir, "cfg"),
+      env: { TSHOP_URL: ADMIN_URL, TSHOP_TOKEN: TEST_TOKEN },
+    };
+
+    expect(
+      (
+        await runCliCapture(
+          [
+            "store",
+            "tags",
+            "add",
+            "vulkan:1.1",
+            "--label",
+            "Vulkan 1.1",
+            "--min-client",
+            "1",
+          ],
+          deps,
+        )
+      ).exitCode,
+    ).toBe(0);
+    expect(
+      (await runCliCapture(["store", "tags", "list"], deps)).stdout,
+    ).toContain("vulkan:1.1");
+    expect(
+      (await runCliCapture(["store", "tags", "remove", "vulkan:1.1"], deps))
+        .exitCode,
+    ).toBe(0);
+
+    expect(
+      (
+        await runCliCapture(
+          ["store", "degrade", "on", "--reason", "Origin failover"],
+          deps,
+        )
+      ).stdout,
+    ).toContain("ENABLED");
+    expect(
+      (await runCliCapture(["store", "degrade", "status"], deps)).stdout,
+    ).toContain("degrade");
+    expect(
+      (
+        await runCliCapture(
+          ["store", "degrade", "off", "--reason", "Recovered"],
+          deps,
+        )
+      ).stdout,
+    ).toContain("DISABLED");
+
+    expect(
+      (await runCliCapture(["store", "gc", "--dry-run"], deps)).stdout,
+    ).toContain("GC dry-run");
+    expect((await runCliCapture(["publish", "history"], deps)).exitCode).toBe(
+      0,
+    );
+    expect((await runCliCapture(["store", "audit"], deps)).exitCode).toBe(0);
+
+    expect(
+      (await runCliCapture(["store", "alerts", "list"], deps)).stdout,
+    ).toContain("Spike clamped");
+    expect(
+      (await runCliCapture(["store", "alerts", "ack", "42"], deps)).stdout,
+    ).toContain("acknowledged");
+    expect(
+      (await runCliCapture(["store", "alerts", "resolve", "42"], deps)).stdout,
+    ).toContain("resolved");
+
+    // publish keys generate, pubkey, verify
+    const gen = await runCliCapture(
+      ["--json", "publish", "keys", "generate"],
+      deps,
+    );
+    expect(gen.exitCode).toBe(0);
+    const pair = JSON.parse(gen.stdout) as {
+      privateSeedBase64: string;
+      publicKeyBase64: string;
+    };
+    expect(derivePublicKeyBase64(pair.privateSeedBase64)).toBe(
+      pair.publicKeyBase64,
+    );
+
+    const pub = await runCliCapture(
+      ["--json", "publish", "keys", "pubkey", "--key", DEV_PRIVATE_SEED_BASE64],
+      deps,
+    );
+    expect(
+      (JSON.parse(pub.stdout) as { publicKeyBase64: string }).publicKeyBase64,
+    ).toBe(DEV_PUBLIC_KEY_BASE64);
+
+    const signedPointer = signPointer(
+      {
+        schemaVersion: 1,
+        minClientVersionCode: 1,
+        generatedAt: "2026-11-30T12:00:00Z",
+        keyId: DEV_KEY_ID,
+        catalogUrl: `/catalog/catalog-${"b".repeat(64)}.json`,
+        catalogSha256: "b".repeat(64),
+        catalogSize: 100,
+        statsUrl: "https://stats.tshop.local/",
+      },
+      DEV_PRIVATE_SEED_BASE64,
+    );
+
+    const pointerFile = join(tempDir, "pointer.json");
+    await writeFile(pointerFile, JSON.stringify(signedPointer), "utf8");
+    const verifyOk = await runCliCapture(
+      ["--json", "publish", "keys", "verify", pointerFile],
+      deps,
+    );
+    expect(verifyOk.exitCode).toBe(0);
+    expect((JSON.parse(verifyOk.stdout) as { valid: boolean }).valid).toBe(
+      true,
+    );
+
+    const tamperedFile = join(tempDir, "bad-pointer.json");
+    await writeFile(
+      tamperedFile,
+      JSON.stringify({ ...signedPointer, catalogSize: 999 }),
+      "utf8",
+    );
+    const verifyBad = await runCliCapture(
+      ["--json", "publish", "keys", "verify", tamperedFile],
+      deps,
+    );
+    expect(verifyBad.exitCode).toBe(1);
+  });
+
+  it("prints exhaustive --help and help docs with exit 0 across top-level, groups, and subcommands", async () => {
+    const top = await runCliCapture(["--help"]);
+    expect(top.exitCode).toBe(0);
+    expect(top.stderr).toBe("");
+    expect(top.stdout).toContain("EXHAUSTIVE COMMAND TREE");
+    expect(top.stdout).toContain("tshop apps releases add");
+    expect(top.stdout).toContain("tshop publish keys verify");
+    expect(top.stdout).toContain("tshop store degrade");
+    expect(top.stdout).toContain("TSHOP_SIGNING_PRIVATE_KEY");
+
+    const appsHelp = await runCliCapture(["apps", "--help"]);
+    expect(appsHelp.exitCode).toBe(0);
+    expect(appsHelp.stdout).toContain("JSON DOCUMENT SCHEMA");
+    expect(appsHelp.stdout).toContain("tshop apps assets");
+    expect(appsHelp.stdout).toContain("tshop apps certs");
+    expect(appsHelp.stdout).toContain("tshop apps releases");
+    expect(appsHelp.stdout).toContain("11-GATE LOCAL APK VALIDATION PIPELINE");
+
+    const bareApps = await runCliCapture(["apps"]);
+    expect(bareApps.exitCode).toBe(0);
+    expect(bareApps.stdout).toBe(appsHelp.stdout);
+
+    const publishHelp = await runCliCapture(["publish", "--help"]);
+    expect(publishHelp.exitCode).toBe(0);
+    expect(publishHelp.stdout).toContain("THE 6 HARD PUBLISH INVARIANTS");
+    expect(publishHelp.stdout).toContain("tshop publish history");
+    expect(publishHelp.stdout).toContain("tshop publish keys");
+
+    const storeHelp = await runCliCapture(["store", "--help"]);
+    expect(storeHelp.exitCode).toBe(0);
+    expect(storeHelp.stdout).toContain("tshop store tags");
+    expect(storeHelp.stdout).toContain("tshop store client");
+    expect(storeHelp.stdout).toContain("tshop store degrade");
+    expect(storeHelp.stdout).toContain("tshop store gc");
+    expect(storeHelp.stdout).toContain("tshop store audit");
+    expect(storeHelp.stdout).toContain("tshop store alerts");
+
+    const nestedViaHelp = await runCliCapture(["help", "apps", "releases"]);
+    expect(nestedViaHelp.exitCode).toBe(0);
+    expect(nestedViaHelp.stdout).toContain("--allow-add-cert");
+
+    const leafHelp = await runCliCapture([
+      "apps",
+      "get",
+      "org.example.app",
+      "--help",
+    ]);
+    expect(leafHelp.exitCode).toBe(0);
+    expect(leafHelp.stdout).toContain("APP LIFECYCLE SUBCOMMANDS");
+
+    const loginHelp = await runCliCapture(["login", "-h"]);
+    expect(loginHelp.exitCode).toBe(0);
+    expect(loginHelp.stdout).toContain("--no-open");
+
+    const bogusHelp = await runCliCapture(["apps", "nonexistent", "--help"]);
+    expect(bogusHelp.exitCode).toBe(2);
+    expect(bogusHelp.stderr).toContain("Unknown command");
+  });
+});
