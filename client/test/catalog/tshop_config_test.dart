@@ -78,6 +78,25 @@ void main() {
       );
     });
 
+    test(
+      'uses staging catalog URL and web user-agent on staging web builds',
+      () {
+        final config = TshopConfig.fromEnvironment(
+          channelOverride: 'staging',
+          catalogBaseUrlOverride: '',
+          isReleaseMode: true,
+          isWeb: true,
+        );
+
+        expect(config.channel, TshopChannel.staging);
+        expect(
+          config.catalogBaseUrl,
+          Uri.parse(defaultStagingCatalogBaseUrl),
+        );
+        expect(config.userAgent, 'tShop/1.0.0 (Web)');
+      },
+    );
+
     test('disables self-updates on dev channel and enables on release', () {
       final dev = TshopConfig.fromEnvironment(
         channelOverride: 'dev',

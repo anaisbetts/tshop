@@ -10,6 +10,7 @@
     "deploy:dl": "wrangler deploy --config wrangler.dl.jsonc",
     "deploy:admin": "wrangler deploy --config wrangler.admin.jsonc",
     "deploy:staging": "wrangler deploy --config wrangler.staging.jsonc",
+    "deploy:demo:staging": "wrangler deploy --config wrangler.demo.staging.jsonc",
     "prepare:void": "vp exec void prepare",
     "check": "vp check",
     "fmt": "vp fmt",

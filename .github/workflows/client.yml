@@ -5,12 +5,14 @@ on:
     paths:
       - 'client/**'
       - 'server/package.json'
+      - 'server/wrangler.demo.staging.jsonc'
       - '.github/workflows/client.yml'
   push:
     branches: [main]
     paths:
       - 'client/**'
       - 'server/package.json'
+      - 'server/wrangler.demo.staging.jsonc'
       - '.github/workflows/client.yml'
   workflow_dispatch:
 
@@ -57,7 +59,29 @@ jobs:
       - run: ./dartw format --set-exit-if-changed .
       - run: ./flutterw analyze --fatal-infos
       - run: ./flutterw test
-      - run: ./flutterw build web --no-wasm-dry-run
+
+      - name: Build staging web app
+        env:
+          TSHOP_TRUSTED_KEY_ID: ${{ vars.TSHOP_STAGING_TRUSTED_KEY_ID }}
+          TSHOP_TRUSTED_PUBLIC_KEY: ${{ vars.TSHOP_STAGING_TRUSTED_PUBLIC_KEY }}
+        run: |
+          defines=(--dart-define=TSHOP_CHANNEL=staging)
+          if [[ -n "$TSHOP_TRUSTED_KEY_ID" && -n "$TSHOP_TRUSTED_PUBLIC_KEY" ]]; then
+            defines+=(
+              "--dart-define=TSHOP_TRUSTED_KEY_ID=$TSHOP_TRUSTED_KEY_ID"
+              "--dart-define=TSHOP_TRUSTED_PUBLIC_KEY=$TSHOP_TRUSTED_PUBLIC_KEY"
+            )
+          fi
+          ./flutterw build web --no-wasm-dry-run --base-href /demo/ "${defines[@]}"
+
+      - name: Upload staging web artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: tshop-staging-web
+          path: client/build/web
+          include-hidden-files: false
+          if-no-files-found: error
+          retention-days: 30
 
       - name: Set up JDK 21
         uses: actions/setup-java@v4
@@ -145,6 +169,12 @@ jobs:
           name: tshop-staging-android-apk
           path: dist-apk
 
+      - name: Download staging web artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: tshop-staging-web
+          path: client/build/web
+
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.4.5
@@ -169,6 +199,8 @@ jobs:
           TSHOP_STAGING_CI_TOKEN: ${{ secrets.TSHOP_STAGING_CI_TOKEN }}
           TSHOP_STAGING_SIGNING_KEY_ID: ${{ secrets.TSHOP_STAGING_SIGNING_KEY_ID }}
           TSHOP_STAGING_SIGNING_PRIVATE_KEY: ${{ secrets.TSHOP_STAGING_SIGNING_PRIVATE_KEY }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
           if [[ -z "$TSHOP_STAGING_CI_TOKEN" ]]; then
             echo "::error::TSHOP_STAGING_CI_TOKEN secret is missing in staging environment"
@@ -180,6 +212,14 @@ jobs:
           fi
           if [[ -z "$TSHOP_STAGING_SIGNING_PRIVATE_KEY" ]]; then
             echo "::error::TSHOP_STAGING_SIGNING_PRIVATE_KEY secret is missing in staging environment"
+            exit 1
+          fi
+          if [[ -z "$CLOUDFLARE_API_TOKEN" ]]; then
+            echo "::error::CLOUDFLARE_API_TOKEN secret is missing"
+            exit 1
+          fi
+          if [[ -z "$CLOUDFLARE_ACCOUNT_ID" ]]; then
+            echo "::error::CLOUDFLARE_ACCOUNT_ID secret is missing"
             exit 1
           fi
 
@@ -216,3 +256,23 @@ jobs:
           bun run cli/src/bin.ts publish keys verify \
             https://staging.tshop.dev/pointer.json \
             --pubkey "$pubkey"
+
+      - name: Deploy staging web demo to staging.tshop.dev/demo
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: bun run --cwd server deploy:demo:staging
+
+      - name: Smoke check staging.tshop.dev/demo
+        run: |
+          for attempt in 1 2 3 4 5; do
+            html="$(curl -fsSL https://staging.tshop.dev/demo || true)"
+            if [[ "$html" == *'<base href="/demo/">'* && "$html" == *'flutter_bootstrap.js'* ]]; then
+              echo "Staging web demo check passed"
+              exit 0
+            fi
+            echo "Attempt $attempt failed; retrying..."
+            sleep 3
+          done
+          echo "::error::Staging web demo check failed"
+          exit 1
