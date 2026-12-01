@@ -17,12 +17,13 @@ concurrency:
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
   deploy:
     name: Deploy server to staging.tshop.dev
     runs-on: boat
-    timeout-minutes: 10
+    timeout-minutes: 15
     environment:
       name: staging
       url: https://staging.tshop.dev
@@ -70,6 +71,80 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: bun run --cwd server db:migrate:staging
 
+      - name: Find latest staging web artifact
+        id: web-artifact
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          run_id="$(bun -e '
+            const res = await fetch(
+              `https://api.github.com/repos/${process.env.GITHUB_REPOSITORY}/actions/artifacts?name=tshop-staging-web&per_page=20`,
+              {
+                headers: {
+                  Authorization: `Bearer ${process.env.GITHUB_TOKEN}`,
+                  Accept: "application/vnd.github+json",
+                },
+              },
+            );
+            if (!res.ok) {
+              console.error(`Artifact lookup failed: ${res.status} ${res.statusText}`);
+              process.exit(1);
+            }
+            const data = await res.json();
+            const match = (data.artifacts ?? []).find(
+              (a) => !a.expired && a.workflow_run?.head_branch === "main",
+            );
+            if (match?.workflow_run?.id) {
+              console.log(match.workflow_run.id);
+            }
+          ')"
+          echo "run_id=${run_id}" >> "$GITHUB_OUTPUT"
+
+      - name: Download latest staging web artifact
+        if: steps.web-artifact.outputs.run_id != ''
+        uses: actions/download-artifact@v4
+        with:
+          name: tshop-staging-web
+          path: client/build/web
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          run-id: ${{ steps.web-artifact.outputs.run_id }}
+
+      - name: Install FVM (fallback web build)
+        if: steps.web-artifact.outputs.run_id == ''
+        run: |
+          curl -fsSL https://fvm.app/install.sh | bash
+          echo "$HOME/fvm/bin" >> "$GITHUB_PATH"
+
+      - name: Cache FVM and pub packages (fallback web build)
+        if: steps.web-artifact.outputs.run_id == ''
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/fvm/versions
+            ~/.pub-cache
+          key: ${{ runner.os }}-fvm-${{ hashFiles('client/.fvmrc', 'client/pubspec.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-fvm-
+
+      - name: Build staging web app (fallback)
+        if: steps.web-artifact.outputs.run_id == ''
+        working-directory: client
+        env:
+          TSHOP_TRUSTED_KEY_ID: ${{ vars.TSHOP_STAGING_TRUSTED_KEY_ID }}
+          TSHOP_TRUSTED_PUBLIC_KEY: ${{ vars.TSHOP_STAGING_TRUSTED_PUBLIC_KEY }}
+        run: |
+          fvm install
+          ./flutterw pub get
+          defines=(--dart-define=TSHOP_CHANNEL=staging)
+          if [[ -n "$TSHOP_TRUSTED_KEY_ID" && -n "$TSHOP_TRUSTED_PUBLIC_KEY" ]]; then
+            defines+=(
+              "--dart-define=TSHOP_TRUSTED_KEY_ID=$TSHOP_TRUSTED_KEY_ID"
+              "--dart-define=TSHOP_TRUSTED_PUBLIC_KEY=$TSHOP_TRUSTED_PUBLIC_KEY"
+            )
+          fi
+          ./flutterw build web --no-wasm-dry-run --base-href /demo/ "${defines[@]}"
+          rm -f build/web/.last_build_id
+
       - name: Deploy staging Worker
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -82,10 +157,23 @@ jobs:
             body="$(curl -fsS https://staging.tshop.dev/health || true)"
             if [[ "$body" == *'"ok":true'* ]]; then
               echo "Staging health check passed: $body"
-              exit 0
+              break
+            fi
+            if [[ "$attempt" -eq 5 ]]; then
+              echo "::error::Staging health check failed"
+              exit 1
             fi
             echo "Attempt $attempt failed (body: $body); retrying..."
             sleep 3
           done
-          echo "::error::Staging health check failed"
+          for attempt in 1 2 3 4 5; do
+            html="$(curl -fsSL https://staging.tshop.dev/demo || true)"
+            if [[ "$html" == *'<base href="/demo/">'* && "$html" == *'flutter_bootstrap.js'* ]]; then
+              echo "Staging web demo check passed"
+              exit 0
+            fi
+            echo "Demo attempt $attempt failed; retrying..."
+            sleep 3
+          done
+          echo "::error::Staging web demo check failed"
           exit 1

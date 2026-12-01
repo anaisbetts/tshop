@@ -45,4 +45,10 @@
       "bucket_name": "tshop-assets-staging",
     },
   ],
+  "assets": {
+    "directory": "../client/build/web",
+    "base_path": "/demo",
+    "html_handling": "auto-trailing-slash",
+    "not_found_handling": "none",
+  },
 }

@@ -7,6 +7,8 @@ import { APK_SINGLE_SHOT_MAX_BYTES, sha256Hex } from "@tshop/shared";
 import {
   AndroidBuildToolsError,
   discoverAndroidBuildTools,
+  parseAapt2Badging,
+  parseApksignerVerifyOutput,
 } from "../src/apk/tools";
 import type { AndroidBuildTools } from "../src/apk/tools";
 import { uploadApkFile } from "../src/apk/upload";
@@ -134,6 +136,38 @@ describe("Android build-tools strict discovery and non-APK command independence"
       runCommand: noopRunner,
     });
     expect(appsOk.exitCode).toBe(0);
+  });
+
+  it("parses aapt2 36+ minSdkVersion and apksigner v3.1 rotated signer fingerprints", () => {
+    const badging = parseAapt2Badging(
+      [
+        "package: name='app.gamenative' versionCode='28' versionName='1.4.1'",
+        "minSdkVersion:'26'",
+        "targetSdkVersion:'28'",
+        "native-code: 'arm64-v8a' 'armeabi-v7a'",
+      ].join("\n"),
+    );
+    expect(badging.packageName).toBe("app.gamenative");
+    expect(badging.minSdk).toBe(26);
+    expect(badging.targetSdk).toBe(28);
+    expect(badging.abis).toEqual(["arm64-v8a", "armeabi-v7a"]);
+
+    const verified = parseApksignerVerifyOutput(
+      true,
+      [
+        "Verifies",
+        "Verified using v1 scheme (JAR signing): false",
+        "Verified using v2 scheme (APK Signature Scheme v2): true",
+        "Verified using v3 scheme (APK Signature Scheme v3): true",
+        "Verified using v3.1 scheme (APK Signature Scheme v3.1): true",
+        `Signer (minSdkVersion=33, maxSdkVersion=2147483647) certificate SHA-256 digest: ${TRUSTED_CERT}`,
+        `Signer (minSdkVersion=24, maxSdkVersion=32) certificate SHA-256 digest: ${UNTRUSTED_CERT}`,
+      ].join("\n"),
+      "",
+    );
+    expect(verified.verified).toBe(true);
+    expect(verified.schemes.v3_1).toBe(true);
+    expect(verified.certFingerprints).toEqual([TRUSTED_CERT, UNTRUSTED_CERT]);
   });
 });
 

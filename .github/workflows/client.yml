@@ -5,14 +5,12 @@ on:
     paths:
       - 'client/**'
       - 'server/package.json'
-      - 'server/wrangler.demo.staging.jsonc'
       - '.github/workflows/client.yml'
   push:
     branches: [main]
     paths:
       - 'client/**'
       - 'server/package.json'
-      - 'server/wrangler.demo.staging.jsonc'
       - '.github/workflows/client.yml'
   workflow_dispatch:
 
@@ -81,7 +79,7 @@ jobs:
           path: client/build/web
           include-hidden-files: false
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 90
 
       - name: Set up JDK 21
         uses: actions/setup-java@v4
@@ -158,7 +156,7 @@ jobs:
       name: staging
       url: https://staging.tshop.dev
     concurrency:
-      group: publish-staging-client
+      group: deploy-staging
       cancel-in-progress: false
     steps:
       - uses: actions/checkout@v4
@@ -257,11 +255,11 @@ jobs:
             https://staging.tshop.dev/pointer.json \
             --pubkey "$pubkey"
 
-      - name: Deploy staging web demo to staging.tshop.dev/demo
+      - name: Deploy staging Worker with web demo assets
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        run: bun run --cwd server deploy:demo:staging
+        run: bun run --cwd server deploy:staging
 
       - name: Smoke check staging.tshop.dev/demo
         run: |
