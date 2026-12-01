@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:tshop/src/catalog/catalog_models.dart';
 import 'package:tshop/src/features/detail/detail_art.dart';
 import 'package:tshop/src/features/detail/detail_page.dart';
@@ -11,6 +12,7 @@ import 'package:tshop/src/install/app_install_state.dart';
 import 'package:tshop/src/install/install_queue_provider.dart';
 import 'package:tshop/src/platform/app_services.dart';
 import 'package:tshop/src/theme/widgets/tshop_chrome.dart';
+import 'package:tshop/src/theme/widgets/tshop_tile.dart';
 
 import 'test_helpers.dart';
 
@@ -761,6 +763,193 @@ void main() {
 
         downloadCompleter.complete('/tmp/flycast-gles.apk');
         await tester.pump();
+      },
+    );
+
+    testWidgets(
+      'scrolling on Thor collapses header to sticky bar and reveals full '
+      'card text while keeping primary CTA interactive',
+      (tester) async {
+        final downloadCompleter = Completer<String>();
+        final downloader = FakeApkDownloader(
+          onDownload: (request) => downloadCompleter.future,
+        );
+        const modifiersParagraph =
+            'Customize every expedition with modifiers, relics, and custom '
+            'map templates built for quick handheld sessions.';
+        const backupParagraph =
+            'Supports instant sleep-resume and automatic cloud-free backup '
+            'exports to your microSD card.';
+        final entry = buildWayfinderEntry(
+          descriptionParagraphs: const <String>[
+            'Wayfinder is built from the ground up for dual-stick handhelds.',
+            'Explore handcrafted biomes, unlock gear, and share seeds offline.',
+            modifiersParagraph,
+            backupParagraph,
+            'Final depth 50 chronicle.',
+          ],
+        );
+
+        await pumpDetailApp(
+          tester,
+          entries: <CatalogEntry>[entry],
+          initialLocation: '/app/${entry.packageName}',
+          downloader: downloader,
+        );
+
+        final initialTileHeight = tester.getSize(find.byType(TshopTile)).height;
+        final initialAboutTop = tester.getTopLeft(find.text('ABOUT')).dy;
+        final legendTop = tester.getTopLeft(find.byType(TshopLegend)).dy;
+
+        expect(initialTileHeight, 104);
+        expect(initialAboutTop, greaterThan(300));
+
+        // Scroll down through the unified CustomScrollView to the bottom.
+        await tester.drag(
+          find.byType(CustomScrollView),
+          const Offset(0, -360),
+        );
+        await tester.pumpAndSettle();
+        await tester.drag(
+          find.byType(CustomScrollView),
+          const Offset(0, -240),
+        );
+        await tester.pumpAndSettle();
+
+        final collapsedTileHeight = tester
+            .getSize(find.byType(TshopTile))
+            .height;
+        final scrolledAboutTop = tester.getTopLeft(find.text('ABOUT')).dy;
+        final finalLineBottom = tester
+            .getBottomLeft(find.text('Final depth 50 chronicle.'))
+            .dy;
+
+        expect(collapsedTileHeight, 40);
+        expect(scrolledAboutTop, lessThan(initialAboutTop - 150));
+        expect(finalLineBottom, lessThanOrEqualTo(legendTop));
+
+        // Primary Install button remains pinned and tappable in sticky bar.
+        await tester.tap(find.text('Install'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 50));
+        expect(downloader.requests, hasLength(1));
+
+        downloadCompleter.complete('/tmp/wayfinder.apk');
+        await tester.pump();
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      'gamepad Down collapses header and returns focus to sticky primary '
+      'action once screenshots scroll away, and Up re-expands header',
+      (tester) async {
+        final entry = buildWayfinderEntry(
+          descriptionParagraphs: const <String>[
+            'Paragraph one describing handheld controls and pacing.',
+            'Paragraph two detailing offline dungeon generation.',
+            'Paragraph three covering save states and controller profiles.',
+            'Paragraph four covering shader presets and display scaling.',
+            'Paragraph five at the bottom of the description.',
+          ],
+        );
+
+        await pumpDetailApp(
+          tester,
+          entries: <CatalogEntry>[entry],
+          initialLocation: '/app/${entry.packageName}',
+        );
+
+        expect(tester.getSize(find.byType(TshopTile)).height, 104);
+        expect(find.text('Select'), findsOneWidget);
+
+        // Down #1 focuses screenshot 0.
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.arrowDown);
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.arrowDown);
+        await tester.pump();
+        expect(find.text('View'), findsOneWidget);
+
+        // Subsequent Down presses collapse header and tuck screenshots away.
+        for (var i = 0; i < 3; i++) {
+          await tester.sendKeyDownEvent(LogicalKeyboardKey.arrowDown);
+          await tester.sendKeyUpEvent(LogicalKeyboardKey.arrowDown);
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 220));
+        }
+
+        expect(tester.getSize(find.byType(TshopTile)).height, 40);
+        expect(find.text('Select'), findsOneWidget);
+
+        // Pressing Up repeatedly scrolls back to top and re-expands header.
+        for (var i = 0; i < 4; i++) {
+          await tester.sendKeyDownEvent(LogicalKeyboardKey.arrowUp);
+          await tester.sendKeyUpEvent(LogicalKeyboardKey.arrowUp);
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 220));
+        }
+
+        expect(tester.getSize(find.byType(TshopTile)).height, 104);
+        expect(find.text('Select'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      'compact square viewport collapses two-row header into single sticky '
+      'bar mid-scroll and full-scroll without overflow',
+      (tester) async {
+        final entry = buildWayfinderEntry(
+          capabilities: const <String>['vulkan-1.1'],
+          descriptionParagraphs: const <String>[
+            'Paragraph one for compact viewport testing.',
+            'Paragraph two for compact viewport testing.',
+            'Paragraph three for compact viewport testing.',
+            'Paragraph four for compact viewport testing.',
+            'Bottom compact line.',
+          ],
+        );
+
+        await pumpDetailApp(
+          tester,
+          entries: <CatalogEntry>[entry],
+          initialLocation: '/app/${entry.packageName}',
+          capabilityTags: <CatalogCapabilityTag>[
+            CatalogCapabilityTag(
+              tag: 'vulkan-1.1',
+              label: LocalizedText(const <String, String>{
+                'en': 'Vulkan 1.1 GPU driver',
+              }),
+            ),
+          ],
+          brightness: Brightness.dark,
+          surfaceSize: const Size(640, 516),
+        );
+
+        expect(tester.getSize(find.byType(TshopTile)).height, 88);
+
+        // Mid-transition check (partially collapsed).
+        await tester.drag(
+          find.byType(CustomScrollView),
+          const Offset(0, -80),
+        );
+        await tester.pumpAndSettle();
+        final midTileHeight = tester.getSize(find.byType(TshopTile)).height;
+        expect(midTileHeight, greaterThan(38));
+        expect(midTileHeight, lessThan(88));
+        expect(tester.takeException(), isNull);
+
+        // Full collapse check: tile and Install button share one sticky row.
+        await tester.drag(
+          find.byType(CustomScrollView),
+          const Offset(0, -320),
+        );
+        await tester.pumpAndSettle();
+
+        expect(tester.getSize(find.byType(TshopTile)).height, 38);
+        final tileCenterY = tester.getCenter(find.byType(TshopTile)).dy;
+        final buttonCenterY = tester.getCenter(find.text('Install')).dy;
+        expect((tileCenterY - buttonCenterY).abs(), lessThan(6));
+        expect(tester.takeException(), isNull);
       },
     );
   });

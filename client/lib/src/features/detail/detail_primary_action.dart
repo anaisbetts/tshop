@@ -1,3 +1,6 @@
+import 'dart:math' as math;
+import 'dart:ui' show lerpDouble;
+
 import 'package:material_ui/material_ui.dart';
 import 'package:tshop/src/features/detail/detail_art.dart';
 import 'package:tshop/src/install/app_install_state.dart';
@@ -10,6 +13,11 @@ const String _installPermissionExplainer =
     'Allow tShop to install unknown apps, then retry.';
 const String _otherSourceExplainer =
     'Signed by someone else. Uninstall it so tShop can manage updates.';
+const double _wideMaxWidth = 300;
+const double _compactExpandedButtonMaxWidth = 260;
+const double _explainerCollapseCutoff = 0.45;
+const double _wideCollapsedScale = 0.9;
+const double _compactCollapsedScale = 0.86;
 
 /// Primary action pill and optional one-line explainer for an app on Detail.
 class DetailPrimaryAction extends StatelessWidget {
@@ -28,6 +36,7 @@ class DetailPrimaryAction extends StatelessWidget {
     required this.onGoToPublisher,
     super.key,
     this.compact = false,
+    this.collapseProgress = 0,
   });
 
   /// Resolved catalog, installed, and queue state for the entry.
@@ -66,42 +75,106 @@ class DetailPrimaryAction extends StatelessWidget {
   /// Uses a single horizontal row with left-aligned explainer on narrow widths.
   final bool compact;
 
+  /// Header scroll collapse progress from `0` (expanded) to `1` (sticky bar).
+  final double collapseProgress;
+
   @override
   Widget build(BuildContext context) {
     final tokens = context.tshop;
+    final t = collapseProgress.clamp(0.0, 1.0);
+    final explainerFactor = (1.0 - t / _explainerCollapseCutoff).clamp(
+      0.0,
+      1.0,
+    );
     final button = _buildButton();
     final explainer = _resolveExplainer();
 
     if (compact) {
-      return Row(
-        spacing: 12,
-        children: [
-          button,
-          if (explainer != null)
-            Expanded(
-              child: _ExplainerText(
-                text: explainer.text,
-                color: explainer.isWarning ? tokens.badInk : tokens.ink2,
-                textAlign: TextAlign.left,
+      final scale = lerpDouble(1.0, _compactCollapsedScale, t)!;
+      final scaledButton = Transform.scale(
+        scale: scale,
+        alignment: Alignment.lerp(
+          Alignment.centerLeft,
+          Alignment.centerRight,
+          t,
+        ),
+        child: button,
+      );
+
+      if (explainer == null || explainerFactor <= 0.001) {
+        return scaledButton;
+      }
+
+      return LayoutBuilder(
+        builder: (context, constraints) {
+          final maxButtonWidth = constraints.hasBoundedWidth
+              ? math.min(constraints.maxWidth, _compactExpandedButtonMaxWidth)
+              : _compactExpandedButtonMaxWidth;
+          return Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ConstrainedBox(
+                constraints: BoxConstraints(maxWidth: maxButtonWidth),
+                child: scaledButton,
               ),
-            ),
-        ],
+              Flexible(
+                child: ClipRect(
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    widthFactor: explainerFactor,
+                    child: Opacity(
+                      opacity: explainerFactor,
+                      child: Padding(
+                        padding: const EdgeInsets.only(left: 12),
+                        child: _ExplainerText(
+                          text: explainer.text,
+                          color: explainer.isWarning
+                              ? tokens.badInk
+                              : tokens.ink2,
+                          textAlign: TextAlign.left,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          );
+        },
       );
     }
 
+    final scale = lerpDouble(1.0, _wideCollapsedScale, t)!;
+    final scaledButton = Transform.scale(
+      scale: scale,
+      alignment: Alignment.centerRight,
+      child: button,
+    );
+
     return ConstrainedBox(
-      constraints: const BoxConstraints(maxWidth: 300),
+      constraints: const BoxConstraints(maxWidth: _wideMaxWidth),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.end,
-        spacing: 6,
         children: [
-          button,
-          if (explainer != null)
-            _ExplainerText(
-              text: explainer.text,
-              color: explainer.isWarning ? tokens.badInk : tokens.ink2,
-              textAlign: TextAlign.right,
+          scaledButton,
+          if (explainer != null && explainerFactor > 0.001)
+            ClipRect(
+              child: Align(
+                alignment: Alignment.topRight,
+                heightFactor: explainerFactor,
+                child: Opacity(
+                  opacity: explainerFactor,
+                  child: Padding(
+                    padding: const EdgeInsets.only(top: 6),
+                    child: _ExplainerText(
+                      text: explainer.text,
+                      color: explainer.isWarning ? tokens.badInk : tokens.ink2,
+                      textAlign: TextAlign.right,
+                    ),
+                  ),
+                ),
+              ),
             ),
         ],
       ),

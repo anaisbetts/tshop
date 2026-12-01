@@ -1,7 +1,9 @@
 import 'dart:async';
 import 'dart:math' as math;
+import 'dart:ui' show lerpDouble;
 
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:go_router/go_router.dart';
@@ -28,15 +30,52 @@ import 'package:tshop/src/theme/widgets/tshop_wallpaper.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 const double _compactWidthBreakpoint = 660;
-const double _wideTileSize = 104;
-const double _compactTileSize = 88;
-const double _wideTileRadius = 24;
-const double _compactTileRadius = 20;
+const double _wideHeaderTopExpanded = 66;
+const double _compactHeaderTopExpanded = 56;
+const double _headerTopCollapsed = 4;
+const double _wideTileExpanded = 104;
+const double _wideTileCollapsed = 40;
+const double _compactTileExpanded = 88;
+const double _compactTileCollapsed = 38;
+const double _wideTileRadiusExpanded = 24;
+const double _wideTileRadiusCollapsed = 10;
+const double _compactTileRadiusExpanded = 20;
+const double _compactTileRadiusCollapsed = 10;
+const double _compactHeaderActionGap = 12;
+const double _primaryActionHeight = 40;
+const double _headerCollapsedContentHeight = 44;
+const double _headerCardVerticalPadCollapsed = 6;
+const double _headerCardHorizontalPadCollapsed = 10;
+const double _headerBottomMarginExpanded = 8;
+const double _headerBottomMarginCollapsed = 6;
+const double _headerHorizontalInsetExpanded = 20;
+const double _headerHorizontalInsetCollapsed = 14;
+const double _wideHeaderMaxExtent =
+    _wideHeaderTopExpanded + _wideTileExpanded + _headerBottomMarginExpanded;
+const double _compactHeaderMaxExtent =
+    _compactHeaderTopExpanded +
+    _compactTileExpanded +
+    _compactHeaderActionGap +
+    _primaryActionHeight +
+    _headerBottomMarginExpanded;
+const double _headerMinExtent =
+    _headerTopCollapsed +
+    _headerCardVerticalPadCollapsed * 2 +
+    _headerCollapsedContentHeight +
+    _headerBottomMarginCollapsed;
+
 const double _wideShotWidth = 156;
 const double _compactShotWidth = 150;
 const double _shotAspectRatio = 16 / 9;
 const double _shotGap = 10;
-const double _cardsScrollStep = 96;
+const double _screenshotStripTopPad = 4;
+const double _screenshotStripBottomPad = 12;
+const double _pageScrollStep = 120;
+const double _heroBannerExtraFadeRange = 64;
+const double _heroBannerParallaxFactor = 0.5;
+const double _heroBannerMaxParallax = 140;
+const double _bottomFadeHeight = 22;
+const double _bottomFadeDistance = 24;
 const int _placeholderShotCount = 4;
 
 const BoxShadow _detailTileDropShadow = BoxShadow(
@@ -83,7 +122,7 @@ final class DetailFocusScreenshot extends DetailFocusZone {
   int get hashCode => Object.hash(runtimeType, index);
 }
 
-/// Full-bleed app detail screen with hero banner, primary install CTA,
+/// Full-bleed app detail screen with hero banner, collapsing sticky header,
 /// focusable screenshot strip, and three-column info cards.
 class DetailPage extends HookConsumerWidget {
   /// Creates a detail page for the catalog entry matching [packageName].
@@ -111,10 +150,26 @@ class DetailPage extends HookConsumerWidget {
     final focus = useState<DetailFocusZone>(const DetailFocusPrimaryAction());
     final choosingVariant = useState(false);
     final shotsScrollController = useScrollController();
-    final cardsScrollController = useScrollController();
+    final pageScrollController = useScrollController();
 
     final screenshots =
         appState?.entry.screenshots ?? const <CatalogScreenshot>[];
+    final compact = MediaQuery.sizeOf(context).width < _compactWidthBreakpoint;
+    final shotWidth = compact ? _compactShotWidth : _wideShotWidth;
+    final shotHeight = shotWidth / _shotAspectRatio;
+    final headerMaxExtent = compact
+        ? _compactHeaderMaxExtent
+        : _wideHeaderMaxExtent;
+    final collapseExtent = headerMaxExtent - _headerMinExtent;
+    final screenshotsHiddenOffset =
+        collapseExtent + _screenshotStripTopPad + shotHeight * 0.55;
+
+    useEffect(() {
+      if (pageScrollController.hasClients) {
+        pageScrollController.jumpTo(0);
+      }
+      return null;
+    }, <Object>[packageName]);
 
     useEffect(() {
       final current = focus.value;
@@ -127,6 +182,21 @@ class DetailPage extends HookConsumerWidget {
       }
       return null;
     }, <Object>[screenshots.length]);
+
+    useEffect(() {
+      void syncFocusWithScroll() {
+        if (!pageScrollController.hasClients) {
+          return;
+        }
+        if (pageScrollController.offset >= screenshotsHiddenOffset &&
+            focus.value is DetailFocusScreenshot) {
+          focus.value = const DetailFocusPrimaryAction();
+        }
+      }
+
+      pageScrollController.addListener(syncFocusWithScroll);
+      return () => pageScrollController.removeListener(syncFocusWithScroll);
+    }, <Object>[pageScrollController, screenshotsHiddenOffset]);
 
     void goBack() {
       if (context.canPop()) {
@@ -193,8 +263,6 @@ class DetailPage extends HookConsumerWidget {
       capabilityDefs,
     );
     final canUninstall = _isInstalledStatus(appState.status);
-    final compact = MediaQuery.sizeOf(context).width < _compactWidthBreakpoint;
-    final shotWidth = compact ? _compactShotWidth : _wideShotWidth;
 
     void handleInstallOrUpdate() {
       if (!online) {
@@ -277,6 +345,14 @@ class DetailPage extends HookConsumerWidget {
     void focusScreenshot(int index) {
       focus.value = DetailFocusScreenshot(index);
       _scrollThumbnailIntoView(shotsScrollController, index, shotWidth);
+      if (pageScrollController.hasClients &&
+          pageScrollController.offset > collapseExtent) {
+        pageScrollController.animateTo(
+          collapseExtent,
+          duration: const Duration(milliseconds: 160),
+          curve: Curves.easeOut,
+        );
+      }
     }
 
     void handleGamepadAction(GamepadAction action) {
@@ -284,17 +360,29 @@ class DetailPage extends HookConsumerWidget {
         case GamepadAction.back:
           goBack();
         case GamepadAction.down:
+          final currentOffset = pageScrollController.hasClients
+              ? pageScrollController.offset
+              : 0.0;
           if (focus.value is DetailFocusPrimaryAction &&
-              screenshots.isNotEmpty) {
+              screenshots.isNotEmpty &&
+              currentOffset < screenshotsHiddenOffset) {
             focusScreenshot(0);
           } else {
-            _nudgeScroll(cardsScrollController, _cardsScrollStep);
+            final target = _nudgeScroll(pageScrollController, _pageScrollStep);
+            if (target != null &&
+                target >= screenshotsHiddenOffset &&
+                focus.value is DetailFocusScreenshot) {
+              focus.value = const DetailFocusPrimaryAction();
+            }
           }
         case GamepadAction.up:
-          if (focus.value is DetailFocusScreenshot) {
+          final currentOffset = pageScrollController.hasClients
+              ? pageScrollController.offset
+              : 0.0;
+          if (currentOffset > 0.5) {
+            _nudgeScroll(pageScrollController, -_pageScrollStep);
+          } else if (focus.value is DetailFocusScreenshot) {
             focus.value = const DetailFocusPrimaryAction();
-          } else {
-            _nudgeScroll(cardsScrollController, -_cardsScrollStep);
           }
         case GamepadAction.left:
           if (focus.value case DetailFocusScreenshot(:final index)) {
@@ -367,84 +455,105 @@ class DetailPage extends HookConsumerWidget {
                 top: 0,
                 left: 0,
                 right: 0,
-                child: DetailHeroBanner(
+                child: _DetailHeroBannerLayer(
+                  controller: pageScrollController,
+                  collapseExtent: collapseExtent,
                   entry: entry,
                   cacheManager: cacheManager,
                 ),
               ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(14, 10, 14, 8),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    TshopTopBar(
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(14, 10, 14, 0),
+                    child: TshopTopBar(
                       destination: TshopDestination.browse,
                       libraryCount: libraryCount,
                       online: online,
                       onDestination: (dest) =>
                           _navigateToDestination(context, dest),
                     ),
-                    Expanded(
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 6),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          spacing: 12,
-                          children: [
-                            Padding(
-                              padding: EdgeInsets.only(
-                                top: compact ? 56 : 66,
-                              ),
-                              child: _DetailHeader(
-                                appState: appState,
-                                appName: appName,
-                                online: online,
-                                compact: compact,
-                                actionFocused:
-                                    focus.value is DetailFocusPrimaryAction &&
-                                    !choosingVariant.value,
-                                unmetCapabilityLabels: unmetCapabilityLabels,
-                                cacheManager: cacheManager,
-                                onInstallOrUpdate: handleInstallOrUpdate,
-                                onOpen: handleOpenApp,
-                                onGoToLibrary: handleGoToLibrary,
-                                onOpenSettings: handleOpenSettings,
-                                onRetry: handleRetry,
-                                onUninstallOtherSource: handleUninstall,
-                                onGoToPublisher: handleGoToPublisher,
-                              ),
-                            ),
-                            _DetailScreenshotStrip(
-                              screenshots: screenshots,
-                              focusedIndex: switch (focus.value) {
-                                DetailFocusScreenshot(:final index)
-                                    when !choosingVariant.value =>
-                                  index,
-                                _ => null,
-                              },
-                              shotWidth: shotWidth,
-                              controller: shotsScrollController,
+                  ),
+                  Expanded(
+                    child: _ScrollEdgeFade(
+                      controller: pageScrollController,
+                      child: CustomScrollView(
+                        controller: pageScrollController,
+                        slivers: [
+                          SliverPersistentHeader(
+                            pinned: true,
+                            delegate: _DetailHeaderSliverDelegate(
+                              appState: appState,
+                              appName: appName,
+                              online: online,
+                              compact: compact,
+                              actionFocused:
+                                  focus.value is DetailFocusPrimaryAction &&
+                                  !choosingVariant.value,
+                              unmetCapabilityLabels: unmetCapabilityLabels,
                               cacheManager: cacheManager,
-                              onHover: (index) =>
-                                  focus.value = DetailFocusScreenshot(index),
-                              onTap: openScreenshot,
+                              onInstallOrUpdate: handleInstallOrUpdate,
+                              onOpen: handleOpenApp,
+                              onGoToLibrary: handleGoToLibrary,
+                              onOpenSettings: handleOpenSettings,
+                              onRetry: handleRetry,
+                              onUninstallOtherSource: handleUninstall,
+                              onGoToPublisher: handleGoToPublisher,
                             ),
-                            Expanded(
-                              child: _DetailCardsViewport(
-                                controller: cardsScrollController,
-                                child: _DetailCardsGrid(
-                                  appState: appState,
-                                  unmetCapabilityLabels: unmetCapabilityLabels,
-                                  compact: compact,
+                          ),
+                          SliverToBoxAdapter(
+                            child: _CollapsibleScreenshotStrip(
+                              pageScrollController: pageScrollController,
+                              collapseExtent: collapseExtent,
+                              shotHeight: shotHeight,
+                              child: Padding(
+                                padding: const EdgeInsets.only(
+                                  top: _screenshotStripTopPad,
+                                  bottom: _screenshotStripBottomPad,
+                                ),
+                                child: _DetailScreenshotStrip(
+                                  screenshots: screenshots,
+                                  focusedIndex: switch (focus.value) {
+                                    DetailFocusScreenshot(:final index)
+                                        when !choosingVariant.value =>
+                                      index,
+                                    _ => null,
+                                  },
+                                  shotWidth: shotWidth,
+                                  controller: shotsScrollController,
+                                  cacheManager: cacheManager,
+                                  onHover: (index) =>
+                                      focus.value = DetailFocusScreenshot(
+                                        index,
+                                      ),
+                                  onTap: openScreenshot,
                                 ),
                               ),
                             ),
-                          ],
-                        ),
+                          ),
+                          SliverPadding(
+                            padding: const EdgeInsets.fromLTRB(
+                              _headerHorizontalInsetExpanded,
+                              2,
+                              _headerHorizontalInsetExpanded,
+                              24,
+                            ),
+                            sliver: SliverToBoxAdapter(
+                              child: _DetailCardsGrid(
+                                appState: appState,
+                                unmetCapabilityLabels: unmetCapabilityLabels,
+                                compact: compact,
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
                     ),
-                    const SizedBox(height: 8),
-                    TshopLegend(
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(14, 6, 14, 8),
+                    child: TshopLegend(
                       left: leftLegend,
                       right: <LegendItem>[
                         LegendItem(
@@ -463,8 +572,8 @@ class DetailPage extends HookConsumerWidget {
                             )
                           : null,
                     ),
-                  ],
-                ),
+                  ),
+                ],
               ),
               if (choosingVariant.value &&
                   appState.compatibleVariants.isNotEmpty)
@@ -491,8 +600,8 @@ class DetailPage extends HookConsumerWidget {
   }
 }
 
-class _DetailHeader extends StatelessWidget {
-  const _DetailHeader({
+class _DetailHeaderSliverDelegate extends SliverPersistentHeaderDelegate {
+  const _DetailHeaderSliverDelegate({
     required this.appState,
     required this.appName,
     required this.online,
@@ -525,12 +634,73 @@ class _DetailHeader extends StatelessWidget {
   final VoidCallback onGoToPublisher;
 
   @override
-  Widget build(BuildContext context) {
+  double get maxExtent =>
+      compact ? _compactHeaderMaxExtent : _wideHeaderMaxExtent;
+
+  @override
+  double get minExtent => _headerMinExtent;
+
+  @override
+  Widget build(
+    BuildContext context,
+    double shrinkOffset,
+    bool overlapsContent,
+  ) {
+    final collapseRange = maxExtent - minExtent;
+    final t = collapseRange <= 0
+        ? 1.0
+        : (shrinkOffset / collapseRange).clamp(0.0, 1.0);
+    final backdropT = Curves.easeOut.transform(
+      ((t - 0.2) / 0.65).clamp(0.0, 1.0),
+    );
+
     final entry = appState.entry;
     final tokens = context.tshop;
     final textTheme = Theme.of(context).textTheme;
-    final tileSize = compact ? _compactTileSize : _wideTileSize;
-    final tileRadius = compact ? _compactTileRadius : _wideTileRadius;
+
+    final topSpacer = lerpDouble(
+      compact ? _compactHeaderTopExpanded : _wideHeaderTopExpanded,
+      _headerTopCollapsed,
+      t,
+    )!;
+    final bottomMargin = lerpDouble(
+      _headerBottomMarginExpanded,
+      _headerBottomMarginCollapsed,
+      t,
+    )!;
+    final horizontalInset = lerpDouble(
+      _headerHorizontalInsetExpanded,
+      _headerHorizontalInsetCollapsed,
+      backdropT,
+    )!;
+    final cardHorizontalPad = lerpDouble(
+      0,
+      _headerCardHorizontalPadCollapsed,
+      t,
+    )!;
+    final cardVerticalPad = lerpDouble(
+      0,
+      _headerCardVerticalPadCollapsed,
+      t,
+    )!;
+    final tileSize = lerpDouble(
+      compact ? _compactTileExpanded : _wideTileExpanded,
+      compact ? _compactTileCollapsed : _wideTileCollapsed,
+      t,
+    )!;
+    final tileRadius = lerpDouble(
+      compact ? _compactTileRadiusExpanded : _wideTileRadiusExpanded,
+      compact ? _compactTileRadiusCollapsed : _wideTileRadiusCollapsed,
+      t,
+    )!;
+    final tileBorderSpread = lerpDouble(4, 0, t)!;
+    final rowSpacing = lerpDouble(16, compact ? 10 : 12, t)!;
+    final titleFontSize = lerpDouble(26, compact ? 15.5 : 16, t)!;
+    final metaFontSize = lerpDouble(12, 10.5, t)!;
+    final titleMetaGap = lerpDouble(4, 1, t)!;
+    final titleBottomPad = lerpDouble(4, 0, t)!;
+    final actionBottomPad = lerpDouble(4, 0, t)!;
+
     final gradient = parseBackdropGradient(
       entry.tile.backdropColors,
       entry.tile.backdropAngle,
@@ -540,8 +710,15 @@ class _DetailHeader extends StatelessWidget {
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(tileRadius),
         boxShadow: <BoxShadow>[
-          _detailTileDropShadow,
-          BoxShadow(color: tokens.focusGap, spreadRadius: 4),
+          BoxShadow(
+            color: _detailTileDropShadow.color.withValues(
+              alpha: _detailTileDropShadow.color.a * lerpDouble(1, 0.25, t)!,
+            ),
+            offset: Offset(0, lerpDouble(10, 3, t)!),
+            blurRadius: lerpDouble(24, 8, t)!,
+          ),
+          if (tileBorderSpread > 0.05)
+            BoxShadow(color: tokens.focusGap, spreadRadius: tileBorderSpread),
         ],
       ),
       child: entry.tile.iconUrl.isNotEmpty
@@ -574,39 +751,41 @@ class _DetailHeader extends StatelessWidget {
         entry.rehostMode == RehostMode.landing || entry.release == null
         ? null
         : _formatVersionTag(entry.release!.versionName);
+    final metaStyle = textTheme.labelMedium?.copyWith(fontSize: metaFontSize);
+    final dotStyle = metaStyle?.copyWith(color: tokens.ink3);
 
     final titleColumn = Padding(
-      padding: const EdgeInsets.only(bottom: 4),
+      padding: EdgeInsets.only(bottom: titleBottomPad),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
-        spacing: 4,
+        spacing: titleMetaGap,
         children: [
           Text(
             appName,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: textTheme.displaySmall?.copyWith(color: tokens.ink),
+            style: textTheme.displaySmall?.copyWith(
+              color: tokens.ink,
+              fontSize: titleFontSize,
+            ),
           ),
-          Wrap(
-            crossAxisAlignment: WrapCrossAlignment.center,
-            spacing: 6,
-            runSpacing: 2,
-            children: [
-              Text(entry.publisher, style: textTheme.labelMedium),
-              Text(
-                '•',
-                style: textTheme.labelMedium?.copyWith(color: tokens.ink3),
-              ),
-              Text(entry.category, style: textTheme.labelMedium),
-              if (versionText != null) ...[
-                Text(
-                  '•',
-                  style: textTheme.labelMedium?.copyWith(color: tokens.ink3),
-                ),
-                Text(versionText, style: textTheme.labelMedium),
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            physics: const NeverScrollableScrollPhysics(),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              spacing: 6,
+              children: [
+                Text(entry.publisher, style: metaStyle),
+                Text('•', style: dotStyle),
+                Text(entry.category, style: metaStyle),
+                if (versionText != null) ...[
+                  Text('•', style: dotStyle),
+                  Text(versionText, style: metaStyle),
+                ],
               ],
-            ],
+            ),
           ),
         ],
       ),
@@ -625,38 +804,279 @@ class _DetailHeader extends StatelessWidget {
       onUninstallOtherSource: onUninstallOtherSource,
       onGoToPublisher: onGoToPublisher,
       compact: compact,
+      collapseProgress: t,
     );
 
-    if (compact) {
-      return Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        spacing: 12,
-        children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            spacing: 16,
-            children: [
-              tile,
-              Expanded(child: titleColumn),
-            ],
-          ),
-          primaryAction,
-        ],
-      );
-    }
+    final content = compact
+        ? LayoutBuilder(
+            builder: (context, constraints) {
+              final easeT = Curves.easeInOut.transform(t);
+              final topRowHeight = lerpDouble(
+                _compactTileExpanded,
+                _headerCollapsedContentHeight,
+                t,
+              )!;
+              final reservedActionWidth = lerpDouble(
+                0,
+                math.min(208, constraints.maxWidth * 0.48),
+                easeT,
+              )!;
+              final actionMaxWidth = lerpDouble(
+                constraints.maxWidth,
+                math.min(196, constraints.maxWidth * 0.45),
+                easeT,
+              )!;
+              final actionAlignX = lerpDouble(
+                -1,
+                1,
+                Curves.easeOutCubic.transform(t),
+              )!;
+              final actionAlignY = lerpDouble(
+                1,
+                0,
+                Curves.easeInCubic.transform(t),
+              )!;
 
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.end,
-      spacing: 16,
-      children: [
-        tile,
-        Expanded(child: titleColumn),
-        Padding(
-          padding: const EdgeInsets.only(bottom: 4),
-          child: primaryAction,
-        ),
-      ],
+              return Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  Positioned(
+                    top: 0,
+                    left: 0,
+                    right: reservedActionWidth,
+                    height: topRowHeight,
+                    child: Row(
+                      spacing: rowSpacing,
+                      children: [
+                        Align(
+                          alignment: Alignment.lerp(
+                            Alignment.bottomLeft,
+                            Alignment.centerLeft,
+                            t,
+                          )!,
+                          child: tile,
+                        ),
+                        Expanded(
+                          child: Align(
+                            alignment: Alignment.lerp(
+                              Alignment.bottomLeft,
+                              Alignment.centerLeft,
+                              t,
+                            )!,
+                            child: titleColumn,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Align(
+                    alignment: Alignment(actionAlignX, actionAlignY),
+                    child: ConstrainedBox(
+                      constraints: BoxConstraints(maxWidth: actionMaxWidth),
+                      child: primaryAction,
+                    ),
+                  ),
+                ],
+              );
+            },
+          )
+        : Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: rowSpacing,
+            children: [
+              Align(
+                alignment: Alignment.lerp(
+                  Alignment.bottomLeft,
+                  Alignment.centerLeft,
+                  t,
+                )!,
+                child: tile,
+              ),
+              Expanded(
+                child: Align(
+                  alignment: Alignment.lerp(
+                    Alignment.bottomLeft,
+                    Alignment.centerLeft,
+                    t,
+                  )!,
+                  child: titleColumn,
+                ),
+              ),
+              Align(
+                alignment: Alignment.lerp(
+                  Alignment.bottomRight,
+                  Alignment.centerRight,
+                  t,
+                )!,
+                child: Padding(
+                  padding: EdgeInsets.only(bottom: actionBottomPad),
+                  child: primaryAction,
+                ),
+              ),
+            ],
+          );
+
+    return SizedBox.expand(
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          if (backdropT > 0.001)
+            Positioned.fill(
+              child: IgnorePointer(
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: <Color>[
+                        tokens.wallTop.withValues(alpha: 0.96 * backdropT),
+                        tokens.wallTop.withValues(alpha: 0.82 * backdropT),
+                        tokens.wallTop.withValues(alpha: 0),
+                      ],
+                      stops: const <double>[0, 0.72, 1],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          Padding(
+            padding: EdgeInsets.fromLTRB(
+              horizontalInset,
+              topSpacer,
+              horizontalInset,
+              bottomMargin,
+            ),
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: Color.lerp(
+                  Colors.transparent,
+                  tokens.card.withValues(alpha: 0.94),
+                  backdropT,
+                ),
+                borderRadius: BorderRadius.circular(
+                  lerpDouble(0, TshopMetrics.cardRadius, backdropT)!,
+                ),
+                border: backdropT > 0.001
+                    ? Border.all(
+                        color: tokens.hairline.withValues(
+                          alpha: tokens.hairline.a * backdropT,
+                        ),
+                      )
+                    : null,
+                boxShadow: BoxShadow.lerpList(
+                  const <BoxShadow>[],
+                  tokens.shelfShadow,
+                  backdropT,
+                ),
+              ),
+              child: Padding(
+                padding: EdgeInsets.symmetric(
+                  horizontal: cardHorizontalPad,
+                  vertical: cardVerticalPad,
+                ),
+                child: content,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  @override
+  bool shouldRebuild(covariant _DetailHeaderSliverDelegate oldDelegate) {
+    return appState != oldDelegate.appState ||
+        appName != oldDelegate.appName ||
+        online != oldDelegate.online ||
+        compact != oldDelegate.compact ||
+        actionFocused != oldDelegate.actionFocused ||
+        !listEquals(unmetCapabilityLabels, oldDelegate.unmetCapabilityLabels) ||
+        cacheManager != oldDelegate.cacheManager;
+  }
+}
+
+class _DetailHeroBannerLayer extends StatelessWidget {
+  const _DetailHeroBannerLayer({
+    required this.controller,
+    required this.collapseExtent,
+    required this.entry,
+    required this.cacheManager,
+  });
+
+  final ScrollController controller;
+  final double collapseExtent;
+  final CatalogEntry entry;
+  final BaseCacheManager cacheManager;
+
+  @override
+  Widget build(BuildContext context) {
+    final banner = DetailHeroBanner(
+      entry: entry,
+      cacheManager: cacheManager,
+    );
+
+    return AnimatedBuilder(
+      animation: controller,
+      child: banner,
+      builder: (context, child) {
+        final offset = _scrollOffsetOf(controller);
+        final fadeRange = collapseExtent + _heroBannerExtraFadeRange;
+        final fadeT = (offset / fadeRange).clamp(0.0, 1.0);
+        final opacity = (1.0 - Curves.easeOut.transform(fadeT)).clamp(0.0, 1.0);
+        final translateY = -(offset * _heroBannerParallaxFactor).clamp(
+          0.0,
+          _heroBannerMaxParallax,
+        );
+
+        return IgnorePointer(
+          child: Opacity(
+            opacity: opacity,
+            child: Transform.translate(
+              offset: Offset(0, translateY),
+              child: child,
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _CollapsibleScreenshotStrip extends StatelessWidget {
+  const _CollapsibleScreenshotStrip({
+    required this.pageScrollController,
+    required this.collapseExtent,
+    required this.shotHeight,
+    required this.child,
+  });
+
+  final ScrollController pageScrollController;
+  final double collapseExtent;
+  final double shotHeight;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final fadeSpan =
+        shotHeight + _screenshotStripTopPad + _screenshotStripBottomPad;
+    return AnimatedBuilder(
+      animation: pageScrollController,
+      child: child,
+      builder: (context, stripChild) {
+        final offset = _scrollOffsetOf(pageScrollController);
+        final tuckT = ((offset - collapseExtent) / fadeSpan).clamp(0.0, 1.0);
+        final opacity = (1.0 - Curves.easeIn.transform(tuckT)).clamp(0.0, 1.0);
+        final scale = lerpDouble(1.0, 0.94, tuckT)!;
+
+        return Opacity(
+          opacity: opacity,
+          child: Transform.scale(
+            scale: scale,
+            alignment: Alignment.bottomCenter,
+            child: stripChild,
+          ),
+        );
+      },
     );
   }
 }
@@ -689,6 +1109,9 @@ class _DetailScreenshotStrip extends StatelessWidget {
         controller: controller,
         scrollDirection: Axis.horizontal,
         clipBehavior: Clip.none,
+        padding: const EdgeInsets.symmetric(
+          horizontal: _headerHorizontalInsetExpanded,
+        ),
         child: Row(
           spacing: _shotGap,
           children: screenshots.isNotEmpty
@@ -830,8 +1253,8 @@ class _EmptyScreenshotPlaceholder extends StatelessWidget {
   }
 }
 
-class _DetailCardsViewport extends StatelessWidget {
-  const _DetailCardsViewport({
+class _ScrollEdgeFade extends HookWidget {
+  const _ScrollEdgeFade({
     required this.controller,
     required this.child,
   });
@@ -841,18 +1264,66 @@ class _DetailCardsViewport extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return ShaderMask(
-      blendMode: BlendMode.dstIn,
-      shaderCallback: (bounds) => const LinearGradient(
-        begin: Alignment.topCenter,
-        end: Alignment.bottomCenter,
-        colors: <Color>[Colors.white, Colors.white, Colors.transparent],
-        stops: <double>[0, 0.78, 1],
-      ).createShader(bounds),
-      child: SingleChildScrollView(
-        controller: controller,
-        padding: const EdgeInsets.only(top: 2, bottom: 24),
-        child: child,
+    final fadeStrength = useValueNotifier<double>(0);
+
+    void updateFade(ScrollMetrics metrics) {
+      final next = (metrics.extentAfter / _bottomFadeDistance).clamp(0.0, 1.0);
+      if ((fadeStrength.value - next).abs() > 0.005) {
+        fadeStrength.value = next;
+      }
+    }
+
+    useEffect(() {
+      void syncFromController() {
+        if (controller.hasClients && controller.position.hasContentDimensions) {
+          updateFade(controller.position);
+        }
+      }
+
+      controller.addListener(syncFromController);
+      WidgetsBinding.instance.addPostFrameCallback((_) => syncFromController());
+      return () => controller.removeListener(syncFromController);
+    }, <Object>[controller]);
+
+    return NotificationListener<ScrollNotification>(
+      onNotification: (notification) {
+        if (notification.depth == 0) {
+          updateFade(notification.metrics);
+        }
+        return false;
+      },
+      child: NotificationListener<ScrollMetricsNotification>(
+        onNotification: (notification) {
+          if (notification.depth == 0) {
+            updateFade(notification.metrics);
+          }
+          return false;
+        },
+        child: ValueListenableBuilder<double>(
+          valueListenable: fadeStrength,
+          child: child,
+          builder: (context, strength, scrollChild) {
+            return ShaderMask(
+              blendMode: BlendMode.dstIn,
+              shaderCallback: (bounds) {
+                final fadeStop = bounds.height <= 0
+                    ? 1.0
+                    : (1.0 - _bottomFadeHeight / bounds.height).clamp(0.8, 1.0);
+                return LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: <Color>[
+                    Colors.white,
+                    Colors.white,
+                    Colors.white.withValues(alpha: 1.0 - strength),
+                  ],
+                  stops: <double>[0, fadeStop, 1],
+                ).createShader(bounds);
+              },
+              child: scrollChild,
+            );
+          },
+        ),
       ),
     );
   }
@@ -1190,16 +1661,20 @@ void _scrollThumbnailIntoView(
   }
   final position = controller.position;
   final itemExtent = shotWidth + _shotGap;
-  final itemStart = index * itemExtent;
+  final itemStart = _headerHorizontalInsetExpanded + index * itemExtent;
   final itemEnd = itemStart + shotWidth;
-  final viewportStart = position.pixels;
-  final viewportEnd = viewportStart + position.viewportDimension;
+  final viewportStart = position.pixels + _headerHorizontalInsetExpanded;
+  final viewportEnd =
+      position.pixels +
+      position.viewportDimension -
+      _headerHorizontalInsetExpanded;
 
   double? target;
   if (itemStart < viewportStart) {
-    target = itemStart;
+    target = itemStart - _headerHorizontalInsetExpanded;
   } else if (itemEnd > viewportEnd) {
-    target = itemEnd - position.viewportDimension;
+    target =
+        itemEnd + _headerHorizontalInsetExpanded - position.viewportDimension;
   }
   if (target != null) {
     controller.animateTo(
@@ -1210,18 +1685,26 @@ void _scrollThumbnailIntoView(
   }
 }
 
-void _nudgeScroll(ScrollController controller, double delta) {
-  if (!controller.hasClients) {
-    return;
+double _scrollOffsetOf(ScrollController controller) {
+  if (controller.positions.length != 1) {
+    return 0;
+  }
+  return math.max(0, controller.offset);
+}
+
+double? _nudgeScroll(ScrollController controller, double delta) {
+  if (controller.positions.length != 1) {
+    return null;
   }
   final position = controller.position;
   if (position.maxScrollExtent <= 0) {
-    return;
+    return null;
   }
   final target = (position.pixels + delta).clamp(0.0, position.maxScrollExtent);
   controller.animateTo(
     target,
     duration: const Duration(milliseconds: 160),
-    curve: Curves.easeOut,
+    curve: Curves.easeOutCubic,
   );
+  return target;
 }

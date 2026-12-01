@@ -285,6 +285,7 @@ CatalogEntry buildWayfinderEntry({
   List<CatalogVariant>? variants,
   List<CatalogScreenshot>? screenshots,
   List<CatalogChangelog>? changelogs,
+  List<String>? descriptionParagraphs,
   int versionCode = 320,
   String versionName = '3.2.0',
 }) {
@@ -299,11 +300,13 @@ CatalogEntry buildWayfinderEntry({
     summary: LocalizedText(const <String, String>{
       'en': 'Chart procedural handheld ruins on every expedition.',
     }),
-    description: LocalizedStringList(const <String, List<String>>{
-      'en': <String>[
-        'Wayfinder is built from the ground up for dual-stick handhelds.',
-        'Explore handcrafted biomes, unlock gear, and share seeds offline.',
-      ],
+    description: LocalizedStringList(<String, List<String>>{
+      'en':
+          descriptionParagraphs ??
+          const <String>[
+            'Wayfinder is built from the ground up for dual-stick handhelds.',
+            'Explore handcrafted biomes, unlock gear, and share seeds offline.',
+          ],
     }),
     homepageUrl: 'https://wayfinder.example.com',
     rehostMode: rehostMode,
