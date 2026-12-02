@@ -578,7 +578,7 @@ function seedPublishableApp(state: MockAdminState): void {
     compatNotes: null,
     publisher: "Emu Org",
     homepageUrl: "https://emu.example",
-    primaryCategory: "Emulators",
+    primaryCategory: "emulators",
     searchTags: ["retro"],
     capabilities: [],
     backdropColors: ["#112233", "#223344"],

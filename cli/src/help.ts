@@ -1,10 +1,8 @@
-import { CATEGORY_ORDER, DEV_KEY_ID } from "@tshop/shared";
+import { DEV_KEY_ID } from "@tshop/shared";
 import { CliUsageError } from "./args";
 import { DEFAULT_LOCAL_ADMIN_URL } from "./config";
 
 export const CLI_VERSION = "0.1.0";
-
-const CATEGORY_LIST = CATEGORY_ORDER.join(" | ");
 
 const LOGIN_HELP = `tshop login — Authenticate CLI against the tShop Admin Worker
 
@@ -130,7 +128,7 @@ APP METADATA FLAGS (for "apps add" and "apps set"):
     --description <text|json>    Localized paragraph list (repeatable; newlines split)
     --publisher <name>           Publisher / author display name
     --homepage <url>             Project homepage URL (https://...)
-    --category <category>        Primary category: ${CATEGORY_LIST}
+    --category <id>              Primary category slug ID (see "tshop store categories list")
     --license <spdx>             SPDX license identifier (alias: --license-spdx)
 
   Optional on "apps add" and "apps set":
@@ -156,7 +154,7 @@ APP METADATA FLAGS (for "apps add" and "apps set"):
 
 FILTER ENUMS (for "apps list"):
   --status                       draft | published | delisted
-  --category                     ${CATEGORY_LIST}
+  --category                     Category slug ID (e.g. emulators, utilities; see "tshop store categories list")
 
 LOCALIZED FIELD FORMATS:
   - Localized string flags (--name, --summary, --landing-reason):
@@ -180,7 +178,7 @@ JSON DOCUMENT SCHEMA (for "apps add -f", "apps apply -f", and "apps edit"):
     "compatNotes": { "en": ["Works great with gamepad"] },
     "publisher": "Example Dev",
     "homepageUrl": "https://example.org",
-    "primaryCategory": "Emulators",
+    "primaryCategory": "emulators",
     "searchTags": ["retro", "emulator"],
     "capabilities": ["gamepad"],
     "backdropColors": ["#2b3142", "#181c26"],
@@ -197,13 +195,13 @@ JSON DOCUMENT SCHEMA (for "apps add -f", "apps apply -f", and "apps edit"):
   localized fields and unwrap {"app": { ... }} envelopes automatically.
 
 EXAMPLES:
-  tshop apps list --status published --category Emulators
+  tshop apps list --status published --category emulators
   tshop apps get org.example.app --json
   tshop apps add \\
     --package org.example.app --slug example-app --name "Example" \\
     --summary "Retro emulator" --description "Plays classic games." \\
     --publisher "Example Team" --homepage https://example.org \\
-    --category Emulators --license GPL-3.0-only --search-tags retro,gba
+    --category emulators --license GPL-3.0-only --search-tags retro,gba
   tshop apps apply -f app.json --reason "Sync metadata from repo"
   tshop apps set org.example.app --seed-rank 10 --pin 1 --reason "Featured"
   tshop apps set org.example.app --clear-pin --reason "End feature"
@@ -562,6 +560,34 @@ EXAMPLES:
   tshop publish keys verify https://catalog.tshop.example/pointer.json --pubkey "$PUBKEY"
   tshop publish keys verify ./dist/pointer.json`;
 
+const STORE_CATEGORIES_HELP = `tshop store categories — Manage store catalog categories
+
+USAGE:
+  tshop store categories list
+  tshop store categories get    <id>
+  tshop store categories add    <id> --name <text|json> [--description <text|json>] [--order <int>]
+  tshop store categories set    <id> [--name <text|json>] [--description <text|json>]
+                                [--clear-description] [--order <int>] [--reason <text>]
+  tshop store categories remove <id>
+
+DESCRIPTION:
+  Store categories define the Browse frames and allowed primaryCategory values
+  for apps. Categories are ordered by ascending sortOrder (then id). Deleting a
+  category that is still referenced by any app is rejected with HTTP 409.
+
+OPTIONS:
+  --name <text|json>         Localized category display name [add (required), set]
+  --description <text|json>  Optional localized category description [add, set]
+  --clear-description        Clear description (sets to null) [set]
+  --order <int>              Integer sort order (default on add: max + 10) [add, set]
+  --reason <text>            Optional audit log reason [set]
+
+EXAMPLES:
+  tshop store categories list
+  tshop store categories add pc-emulation --name "PC Emulation" --order 15
+  tshop store categories set pc-emulation --name '{"en":"PC & Windows"}' --order 12
+  tshop store categories remove pc-emulation`;
+
 const STORE_TAGS_HELP = `tshop store tags — Manage capability tag definitions
 
 USAGE:
@@ -697,18 +723,23 @@ const PUBLISH_FULL_HELP = [
   PUBLISH_KEYS_HELP,
 ].join("\n\n");
 
-const STORE_FULL_HELP = `tshop store — Manage store-wide settings, client releases, GC, audit log, and alerts
+const STORE_FULL_HELP = `tshop store — Manage store-wide settings, categories, client releases, GC, audit log, and alerts
 
 USAGE:
-  tshop store <tags|client|degrade|gc|audit|alerts> [subcommand] [options]
+  tshop store <categories|tags|client|degrade|gc|audit|alerts> [subcommand] [options]
 
 SUBCOMMAND GROUPS:
+  categories <list|get|add|set|remove>    Manage store catalog categories
   tags      <list|add|remove>             Manage capability tag definitions
   client    <list|add|set-current>        Manage tShop client self-update releases
   degrade   <status|on|off>               View or toggle APK download degrade mode
   gc        [--dry-run]                   Garbage-collect expired R2 APK objects
   audit     [--package <pkg>] [--limit N] Query the admin audit log
   alerts    <list|ack|resolve>            Triage anomaly and operational alerts
+
+================================================================================
+
+${STORE_CATEGORIES_HELP}
 
 ================================================================================
 
@@ -818,6 +849,11 @@ EXHAUSTIVE COMMAND TREE:
     tshop publish keys verify   <pointer-url-or-file> [--pubkey <base64>]
 
   STORE SETTINGS & OPERATIONS ("tshop store --help" for full guide)
+    tshop store categories list
+    tshop store categories get    <id>
+    tshop store categories add    <id> --name <text|json> [--description <text|json>] [--order <int>]
+    tshop store categories set    <id> [--name <text|json>] [--description <text|json>] [--clear-description] [--order <int>] [--reason <text>]
+    tshop store categories remove <id>
     tshop store tags list
     tshop store tags add    <tag> --label <text|json> --min-client <versionCode>
     tshop store tags remove <tag>
@@ -857,7 +893,8 @@ ENVIRONMENT VARIABLES:
   VISUAL / EDITOR             Editor used by "tshop apps edit" (default: vi)
 
 SHARED CONVENTIONS:
-  - Categories: ${CATEGORY_LIST}
+  - Categories: data-driven lowercase slug IDs managed via "tshop store categories"
+    (default seeded IDs: emulators, frontends, games, utilities)
   - Localized strings: plain text ("Hi" -> {"en":"Hi"}) or JSON object '{"en":"Hi","ja":"..."}'
   - Localized string arrays: repeatable flags, newline-separated text, JSON string[],
     or JSON '{"en":["..."]}'
@@ -928,6 +965,12 @@ const HELP_TOPICS = {
   "publish keys verify": PUBLISH_KEYS_HELP,
 
   store: STORE_FULL_HELP,
+  "store categories": STORE_CATEGORIES_HELP,
+  "store categories list": STORE_CATEGORIES_HELP,
+  "store categories get": STORE_CATEGORIES_HELP,
+  "store categories add": STORE_CATEGORIES_HELP,
+  "store categories set": STORE_CATEGORIES_HELP,
+  "store categories remove": STORE_CATEGORIES_HELP,
   "store tags": STORE_TAGS_HELP,
   "store tags list": STORE_TAGS_HELP,
   "store tags add": STORE_TAGS_HELP,
@@ -1018,6 +1061,7 @@ function isPureGroupTopic(topic: HelpTopic): boolean {
     topic === "apps releases" ||
     topic === "publish keys" ||
     topic === "store" ||
+    topic === "store categories" ||
     topic === "store tags" ||
     topic === "store client" ||
     topic === "store degrade" ||

@@ -18,6 +18,7 @@ import type {
   CreateAssetResponse,
   CreateCapabilityTagRequest,
   CreateCapabilityTagResponse,
+  CreateCategoryRequest,
   CreateClientReleaseRequest,
   CreateClientReleaseResponse,
   CreateReleaseRequest,
@@ -26,8 +27,10 @@ import type {
   DeleteAppResponse,
   DeleteAssetResponse,
   DeleteCapabilityTagResponse,
+  DeleteCategoryResponse,
   DeleteReleaseResponse,
   GetAppResponse,
+  GetCategoryResponse,
   GetDegradeSettingsResponse,
   JsonObject,
   ListAlertsQuery,
@@ -38,12 +41,14 @@ import type {
   ListAuditLogQuery,
   ListAuditLogResponse,
   ListCapabilityTagsResponse,
+  ListCategoriesResponse,
   ListCertsResponse,
   ListClientReleasesResponse,
   ListPublishHistoryQuery,
   ListPublishHistoryResponse,
   ListReleasesResponse,
   MutateAppResponse,
+  MutateCategoryResponse,
   PromoteReleaseRequest,
   PromoteReleaseResponse,
   PublishBundle,
@@ -61,6 +66,7 @@ import type {
   UpdateAlertResponse,
   UpdateAppRequest,
   UpdateAppStatusRequest,
+  UpdateCategoryRequest,
   UpdateDegradeSettingsRequest,
   UpdateDegradeSettingsResponse,
   UploadAssetResponse,
@@ -389,6 +395,51 @@ export class AdminClient {
 
   downloadArtFile(filename: string): Promise<Uint8Array> {
     return this.requestBytes("GET", ADMIN_PATHS.assetArt(filename));
+  }
+
+  listCategories(): Promise<ListCategoriesResponse> {
+    return this.requestJson(
+      "GET",
+      ADMIN_PATHS.CATEGORIES,
+      isListCategoriesResponse,
+    );
+  }
+
+  getCategory(id: string): Promise<GetCategoryResponse> {
+    return this.requestJson(
+      "GET",
+      ADMIN_PATHS.category(id),
+      isGetCategoryResponse,
+    );
+  }
+
+  createCategory(body: CreateCategoryRequest): Promise<MutateCategoryResponse> {
+    return this.requestJson(
+      "POST",
+      ADMIN_PATHS.CATEGORIES,
+      isMutateCategoryResponse,
+      body,
+    );
+  }
+
+  updateCategory(
+    id: string,
+    body: UpdateCategoryRequest,
+  ): Promise<MutateCategoryResponse> {
+    return this.requestJson(
+      "PATCH",
+      ADMIN_PATHS.category(id),
+      isMutateCategoryResponse,
+      body,
+    );
+  }
+
+  deleteCategory(id: string): Promise<DeleteCategoryResponse> {
+    return this.requestJson(
+      "DELETE",
+      ADMIN_PATHS.category(id),
+      isDeleteCategoryResponse,
+    );
   }
 
   listCapabilityTags(): Promise<ListCapabilityTagsResponse> {
@@ -871,6 +922,32 @@ function isDeleteAssetResponse(value: unknown): value is DeleteAssetResponse {
   );
 }
 
+function isListCategoriesResponse(
+  value: unknown,
+): value is ListCategoriesResponse {
+  return isUnknownJsonObject(value) && Array.isArray(value.categories);
+}
+
+function isGetCategoryResponse(value: unknown): value is GetCategoryResponse {
+  return isUnknownJsonObject(value) && isUnknownJsonObject(value.category);
+}
+
+function isMutateCategoryResponse(
+  value: unknown,
+): value is MutateCategoryResponse {
+  return isUnknownJsonObject(value) && isUnknownJsonObject(value.category);
+}
+
+function isDeleteCategoryResponse(
+  value: unknown,
+): value is DeleteCategoryResponse {
+  return (
+    isUnknownJsonObject(value) &&
+    value.deleted === true &&
+    typeof value.id === "string"
+  );
+}
+
 function isListCapabilityTagsResponse(
   value: unknown,
 ): value is ListCapabilityTagsResponse {
@@ -955,6 +1032,7 @@ function isPublishBundle(value: unknown): value is PublishBundle {
     isUnknownJsonObject(value.settings) &&
     typeof value.activeApkBaseUrl === "string" &&
     Array.isArray(value.apps) &&
+    Array.isArray(value.categories) &&
     Array.isArray(value.certs) &&
     Array.isArray(value.capabilityTags) &&
     Array.isArray(value.releases) &&

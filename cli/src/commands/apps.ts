@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 import { readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { CATEGORY_ORDER } from "@tshop/shared";
+import { isValidCategoryId } from "@tshop/shared";
 import type {
   AdminApp,
   AppStatus,
@@ -48,7 +48,6 @@ const VALID_APP_STATUSES: ReadonlySet<string> = new Set<AppStatus>([
   "published",
   "delisted",
 ]);
-const VALID_CATEGORIES: ReadonlySet<string> = new Set<string>(CATEGORY_ORDER);
 const VALID_REHOST_MODES: ReadonlySet<string> = new Set<RehostMode>([
   "rehost",
   "landing",
@@ -914,20 +913,13 @@ function parseAppStatus(value: string): AppStatus {
 }
 
 function parseCategoryId(value: string): CategoryId {
-  if (!VALID_CATEGORIES.has(value)) {
+  const trimmed = value.trim();
+  if (!isValidCategoryId(trimmed)) {
     throw new CliUsageError(
-      `Invalid category "${value}". Expected one of: ${CATEGORY_ORDER.join(", ")}.`,
+      `Invalid category "${value}". Expected a lowercase slug ID (e.g. "emulators", "pc-emulation"). Run "tshop store categories list" to view configured categories.`,
     );
   }
-  switch (value) {
-    case "Emulators":
-    case "Frontends":
-    case "Games":
-    case "Utilities":
-      return value;
-    default:
-      throw new CliUsageError(`Invalid category "${value}".`);
-  }
+  return trimmed;
 }
 
 function parseRehostMode(value: string): RehostMode {

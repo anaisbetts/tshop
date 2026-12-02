@@ -1,7 +1,13 @@
-import type { AlertSeverity, AlertStatus } from "@tshop/shared";
+import { isValidCategoryId } from "@tshop/shared";
+import type {
+  AlertSeverity,
+  AlertStatus,
+  UpdateCategoryRequest,
+} from "@tshop/shared";
 import {
   CliUsageError,
   parseCommandArgs,
+  parseIntegerValue,
   parseLocalizedArrayInput,
   parseLocalizedInput,
   parsePositiveIntegerValue,
@@ -39,6 +45,9 @@ export async function handleStore(
   }
 
   switch (subcommand) {
+    case "categories":
+      await handleCategories(ctx, rest);
+      return;
     case "tags":
       await handleCapabilityTags(ctx, rest);
       return;
@@ -60,6 +69,157 @@ export async function handleStore(
     default:
       throw new CliUsageError(
         `Unknown store subcommand "${subcommand}". Run "tshop store --help" for usage.`,
+      );
+  }
+}
+
+export async function handleCategories(
+  ctx: CliContext,
+  argv: ReadonlyArray<string>,
+): Promise<void> {
+  const [subcommand, ...rest] = argv;
+  if (!subcommand || subcommand === "--help" || subcommand === "-h") {
+    ctx.output.stdout(getHelpText("store categories"));
+    return;
+  }
+
+  switch (subcommand) {
+    case "list": {
+      parseCommandArgs(rest, {});
+      const client = await ctx.getClient();
+      const response = await client.listCategories();
+      printResult(ctx.output, response, (res) => {
+        if (res.categories.length === 0) {
+          return "No categories configured.";
+        }
+        return formatTable(
+          ["ID", "NAME", "ORDER", "DESCRIPTION"],
+          res.categories.map((item) => [
+            item.id,
+            item.name.en,
+            String(item.sortOrder),
+            item.description?.en ?? "",
+          ]),
+        );
+      });
+      return;
+    }
+    case "get": {
+      const parsed = parseCommandArgs(rest, {});
+      const id = requirePositional(parsed, 0, "id");
+      const client = await ctx.getClient();
+      const response = await client.getCategory(id);
+      printResult(ctx.output, response, (res) => [
+        `${res.category.name.en} (${res.category.id})`,
+        `Order:       ${res.category.sortOrder}`,
+        `Description: ${res.category.description?.en ?? "(none)"}`,
+        `Updated:     ${res.category.updatedAt}`,
+      ]);
+      return;
+    }
+    case "add": {
+      const parsed = parseCommandArgs(rest, {
+        name: { type: "string" },
+        description: { type: "string" },
+        order: { type: "string" },
+      });
+      const id = requirePositional(parsed, 0, "id").trim();
+      if (!isValidCategoryId(id)) {
+        throw new CliUsageError(
+          `Invalid category id "${id}". Expected a lowercase slug (e.g. "emulators", "pc-emulation").`,
+        );
+      }
+      const name = parseLocalizedInput(
+        requireStringFlag(parsed, "name"),
+        "--name",
+      );
+      const description =
+        parsed.strings.description !== undefined
+          ? parseLocalizedInput(parsed.strings.description, "--description")
+          : null;
+      const sortOrder =
+        parsed.strings.order !== undefined
+          ? parseIntegerValue(parsed.strings.order, "--order")
+          : undefined;
+      const client = await ctx.getClient();
+      const response = await client.createCategory({
+        id,
+        name,
+        description,
+        sortOrder,
+      });
+      printResult(
+        ctx.output,
+        response,
+        (res) =>
+          `Added category "${res.category.id}" (${res.category.name.en}, order ${res.category.sortOrder}).`,
+      );
+      return;
+    }
+    case "set": {
+      const parsed = parseCommandArgs(rest, {
+        name: { type: "string" },
+        description: { type: "string" },
+        "clear-description": { type: "boolean" },
+        order: { type: "string" },
+        reason: { type: "string" },
+      });
+      const id = requirePositional(parsed, 0, "id").trim();
+      const patch: UpdateCategoryRequest = {};
+      let fieldCount = 0;
+
+      if (parsed.strings.name !== undefined) {
+        patch.name = parseLocalizedInput(parsed.strings.name, "--name");
+        fieldCount++;
+      }
+      if (parsed.booleans["clear-description"]) {
+        patch.description = null;
+        fieldCount++;
+      } else if (parsed.strings.description !== undefined) {
+        patch.description = parseLocalizedInput(
+          parsed.strings.description,
+          "--description",
+        );
+        fieldCount++;
+      }
+      if (parsed.strings.order !== undefined) {
+        patch.sortOrder = parseIntegerValue(parsed.strings.order, "--order");
+        fieldCount++;
+      }
+      if (fieldCount === 0) {
+        throw new CliUsageError(
+          "Specify at least one field to update (--name, --description, --clear-description, --order).",
+        );
+      }
+      if (parsed.strings.reason !== undefined) {
+        patch.reason = parsed.strings.reason;
+      }
+
+      const client = await ctx.getClient();
+      const response = await client.updateCategory(id, patch);
+      printResult(
+        ctx.output,
+        response,
+        (res) =>
+          `Updated category "${res.category.id}" (${res.category.name.en}, order ${res.category.sortOrder}).`,
+      );
+      return;
+    }
+    case "remove": {
+      const parsed = parseCommandArgs(rest, {});
+      const id = requirePositional(parsed, 0, "id").trim();
+      const client = await ctx.getClient();
+      const response = await client.deleteCategory(id);
+      printResult(
+        ctx.output,
+        response,
+        (res) => `Removed category "${res.id}".`,
+      );
+      return;
+    }
+    default:
+      throw new CliUsageError(
+        `Unknown store categories subcommand "${subcommand}". Run "tshop store categories --help" for usage.`,
       );
   }
 }

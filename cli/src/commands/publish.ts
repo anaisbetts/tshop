@@ -166,6 +166,7 @@ export async function handlePublish(
   assertPublishInvariants({
     catalog: compiled.catalog,
     minClientVersionCode: compiled.minClientVersionCode,
+    categoryDefinitions: bundle.categories,
     capabilityTagDefinitions: bundle.capabilityTags,
     verifiedApks,
     previousPublish: bundle.previousPublish,

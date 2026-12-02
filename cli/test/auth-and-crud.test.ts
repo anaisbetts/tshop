@@ -168,7 +168,7 @@ describe("CLI apps, certs, ops, and keys commands", () => {
         "--homepage",
         "https://example.org",
         "--category",
-        "Utilities",
+        "utilities",
         "--license",
         "MIT",
         "--seed-rank",
@@ -195,7 +195,7 @@ describe("CLI apps, certs, ops, and keys commands", () => {
         description: ["Updated paragraph."],
         publisher: "Example Org",
         homepageUrl: "https://example.org",
-        primaryCategory: "Utilities",
+        primaryCategory: "utilities",
         backdropColors: ["#112233"],
         seedRank: 3,
         licenseSpdx: "MIT",
@@ -366,6 +366,63 @@ describe("CLI apps, certs, ops, and keys commands", () => {
       configDir: join(tempDir, "cfg"),
       env: { TSHOP_URL: ADMIN_URL, TSHOP_TOKEN: TEST_TOKEN },
     };
+
+    expect(
+      (await runCliCapture(["store", "categories", "list"], deps)).stdout,
+    ).toContain("emulators");
+    expect(
+      (
+        await runCliCapture(
+          [
+            "store",
+            "categories",
+            "add",
+            "pc-emulation",
+            "--name",
+            "PC Emulation",
+            "--description",
+            "x86 runners",
+            "--order",
+            "15",
+          ],
+          deps,
+        )
+      ).exitCode,
+    ).toBe(0);
+    expect(
+      (
+        await runCliCapture(
+          ["store", "categories", "get", "pc-emulation"],
+          deps,
+        )
+      ).stdout,
+    ).toContain("PC Emulation");
+    expect(
+      (
+        await runCliCapture(
+          [
+            "store",
+            "categories",
+            "set",
+            "pc-emulation",
+            "--name",
+            "PC & Windows",
+            "--clear-description",
+            "--order",
+            "12",
+          ],
+          deps,
+        )
+      ).exitCode,
+    ).toBe(0);
+    expect(
+      (
+        await runCliCapture(
+          ["store", "categories", "remove", "pc-emulation"],
+          deps,
+        )
+      ).exitCode,
+    ).toBe(0);
 
     expect(
       (

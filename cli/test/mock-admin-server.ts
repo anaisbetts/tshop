@@ -9,6 +9,7 @@ import type {
   AdminAppAsset,
   AdminAppCert,
   AdminCapabilityTag,
+  AdminCategory,
   AdminClientRelease,
   AdminReleaseWithVariants,
   AuditLogRecord,
@@ -39,6 +40,7 @@ export interface MockAdminState {
   authCodes: Map<string, { state: string; actor: string; used: boolean }>;
   jobs: Map<string, MockJobRecord>;
   apps: Map<string, AdminApp>;
+  categories: Map<string, AdminCategory>;
   certs: Map<string, Array<AdminAppCert>>;
   releases: Map<string, Array<AdminReleaseWithVariants>>;
   assets: Map<string, Array<AdminAppAsset>>;
@@ -85,12 +87,59 @@ export function createMockAdminHarness(
   const actor = options.actor ?? "ops@tshop.example";
   const expiresAt = "2027-01-01T00:00:00.000Z";
 
+  const seededTimestamp = "2026-01-01T00:00:00.000Z";
   const state: MockAdminState = {
     validTokens: new Map([[cliToken, { tokenId: "tok-1", actor, expiresAt }]]),
     revokedTokens: new Set(),
     authCodes: new Map(),
     jobs: new Map(),
     apps: new Map(),
+    categories: new Map([
+      [
+        "emulators",
+        {
+          id: "emulators",
+          name: { en: "Emulators" },
+          description: null,
+          sortOrder: 10,
+          createdAt: seededTimestamp,
+          updatedAt: seededTimestamp,
+        },
+      ],
+      [
+        "frontends",
+        {
+          id: "frontends",
+          name: { en: "Frontends" },
+          description: null,
+          sortOrder: 20,
+          createdAt: seededTimestamp,
+          updatedAt: seededTimestamp,
+        },
+      ],
+      [
+        "games",
+        {
+          id: "games",
+          name: { en: "Games" },
+          description: null,
+          sortOrder: 30,
+          createdAt: seededTimestamp,
+          updatedAt: seededTimestamp,
+        },
+      ],
+      [
+        "utilities",
+        {
+          id: "utilities",
+          name: { en: "Utilities" },
+          description: null,
+          sortOrder: 40,
+          createdAt: seededTimestamp,
+          updatedAt: seededTimestamp,
+        },
+      ],
+    ]),
     certs: new Map(),
     releases: new Map(),
     assets: new Map(),
@@ -426,7 +475,7 @@ async function handleMockRequest(
       compatNotes: body.compatNotes ?? null,
       publisher: body.publisher ?? "Pub",
       homepageUrl: body.homepageUrl ?? "https://example.org",
-      primaryCategory: body.primaryCategory ?? "Utilities",
+      primaryCategory: body.primaryCategory ?? "utilities",
       searchTags: body.searchTags ?? [],
       capabilities: body.capabilities ?? [],
       backdropColors: body.backdropColors ?? ["#112233"],
@@ -554,6 +603,91 @@ async function handleMockRequest(
   }
 
   // --- Ops routes ---
+  if (path === "/api/admin/categories") {
+    if (method === "GET") {
+      const sorted = [...state.categories.values()].sort((a, b) =>
+        a.sortOrder !== b.sortOrder
+          ? a.sortOrder - b.sortOrder
+          : a.id.localeCompare(b.id),
+      );
+      return okJson({ categories: sorted });
+    }
+    if (method === "POST") {
+      const body = (await request.json()) as {
+        id: string;
+        name: { en: string };
+        description?: { en: string } | null;
+        sortOrder?: number;
+      };
+      if (state.categories.has(body.id)) {
+        return errJson(
+          "conflict",
+          `Category "${body.id}" already exists.`,
+          409,
+        );
+      }
+      const maxOrder = [...state.categories.values()].reduce(
+        (max, cat) => Math.max(max, cat.sortOrder),
+        0,
+      );
+      const now = new Date().toISOString();
+      const item: AdminCategory = {
+        id: body.id,
+        name: body.name,
+        description: body.description ?? null,
+        sortOrder: body.sortOrder ?? maxOrder + 10,
+        createdAt: now,
+        updatedAt: now,
+      };
+      state.categories.set(item.id, item);
+      return okJson({ category: item }, 201);
+    }
+  }
+
+  if (path.startsWith("/api/admin/categories/")) {
+    const id = decodeURIComponent(path.slice("/api/admin/categories/".length));
+    const existing = state.categories.get(id);
+    if (!existing) {
+      return errJson("not_found", `Category "${id}" not found.`, 404);
+    }
+    if (method === "GET") {
+      return okJson({ category: existing });
+    }
+    if (method === "PATCH") {
+      const body = (await request.json()) as {
+        name?: { en: string };
+        description?: { en: string } | null;
+        sortOrder?: number;
+      };
+      const updated: AdminCategory = {
+        ...existing,
+        name: body.name ?? existing.name,
+        description:
+          body.description !== undefined
+            ? body.description
+            : existing.description,
+        sortOrder: body.sortOrder ?? existing.sortOrder,
+        updatedAt: new Date().toISOString(),
+      };
+      state.categories.set(id, updated);
+      return okJson({ category: updated });
+    }
+    if (method === "DELETE") {
+      const referencing = [...state.apps.values()].flatMap((app) =>
+        app.primaryCategory === id ? [app.packageName] : [],
+      );
+      if (referencing.length > 0) {
+        return errJson(
+          "conflict",
+          `Category "${id}" is still used by: ${referencing.join(", ")}.`,
+          409,
+        );
+      }
+      state.categories.delete(id);
+      return okJson({ deleted: true, id });
+    }
+  }
+
   if (path === "/api/admin/capability-tags") {
     if (method === "GET") {
       return okJson({ capabilityTags: [...state.capabilityTags.values()] });
@@ -1049,6 +1183,20 @@ function buildPublishBundle(
       approved_release_id: app.approvedReleaseId,
       created_at: app.createdAt,
     })),
+    categories: [...state.categories.values()]
+      .sort((a, b) =>
+        a.sortOrder !== b.sortOrder
+          ? a.sortOrder - b.sortOrder
+          : a.id.localeCompare(b.id),
+      )
+      .map((cat) => ({
+        id: cat.id,
+        name_i18n: JSON.stringify(cat.name),
+        description_i18n: cat.description
+          ? JSON.stringify(cat.description)
+          : null,
+        sort_order: cat.sortOrder,
+      })),
     certs: [...state.certs.values()]
       .flat()
       .filter((c) => c.active)
