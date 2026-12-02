@@ -1,29 +1,23 @@
 name: Client
 
 on:
-  pull_request:
-    paths:
-      - 'client/**'
-      - 'server/package.json'
-      - '.github/workflows/client.yml'
-  push:
-    branches: [main]
-    paths:
-      - 'client/**'
-      - 'server/package.json'
-      - '.github/workflows/client.yml'
-  workflow_dispatch:
-
-concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  workflow_call:
+    inputs:
+      build_apk:
+        description: Build the staging Android release APK
+        type: boolean
+        default: false
+      upload_artifacts:
+        description: Upload staging web and APK artifacts for downstream staging deploy/publish
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 jobs:
   check-and-build:
-    name: Check and build (web + Android staging)
+    name: Check and build
     runs-on: boat
     timeout-minutes: 30
     defaults:
@@ -32,7 +26,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          # versionCode is the commit count.
+          # versionCode is the git commit count.
           fetch-depth: 0
 
       - name: Install FVM
@@ -62,38 +56,35 @@ jobs:
         env:
           TSHOP_TRUSTED_KEY_ID: ${{ vars.TSHOP_STAGING_TRUSTED_KEY_ID }}
           TSHOP_TRUSTED_PUBLIC_KEY: ${{ vars.TSHOP_STAGING_TRUSTED_PUBLIC_KEY }}
-        run: |
-          defines=(--dart-define=TSHOP_CHANNEL=staging)
-          if [[ -n "$TSHOP_TRUSTED_KEY_ID" && -n "$TSHOP_TRUSTED_PUBLIC_KEY" ]]; then
-            defines+=(
-              "--dart-define=TSHOP_TRUSTED_KEY_ID=$TSHOP_TRUSTED_KEY_ID"
-              "--dart-define=TSHOP_TRUSTED_PUBLIC_KEY=$TSHOP_TRUSTED_PUBLIC_KEY"
-            )
-          fi
-          ./flutterw build web --no-wasm-dry-run --base-href /demo/ "${defines[@]}"
+        run: ./scripts/build-staging.sh web
 
       - name: Upload staging web artifact
+        if: inputs.upload_artifacts
         uses: actions/upload-artifact@v4
         with:
           name: tshop-staging-web
           path: client/build/web
           include-hidden-files: false
           if-no-files-found: error
-          retention-days: 90
+          retention-days: 7
 
       - name: Set up JDK 21
+        if: inputs.build_apk
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '21'
 
       - name: Set up Android SDK
+        if: inputs.build_apk
         uses: android-actions/setup-android@v3
         with:
           packages: platform-tools
           log-accepted-android-sdk-licenses: false
 
-      - uses: actions/cache@v4
+      - name: Cache Gradle
+        if: inputs.build_apk
+        uses: actions/cache@v4
         with:
           path: |
             ~/.gradle/caches
@@ -103,6 +94,7 @@ jobs:
             ${{ runner.os }}-gradle-
 
       - name: Decode signing keystore
+        if: inputs.build_apk
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
         run: |
@@ -110,7 +102,7 @@ jobs:
             printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
             chmod 600 "$RUNNER_TEMP/release.jks"
             echo "ANDROID_KEYSTORE_PATH=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
-          elif [[ "${{ github.event_name }}" == "pull_request" ]]; then
+          elif [[ "${{ inputs.upload_artifacts }}" != "true" ]]; then
             echo "::notice::Signing secrets unavailable (likely fork PR); building with debug signing."
           else
             echo "::error::ANDROID_KEYSTORE_BASE64 secret is missing"
@@ -118,159 +110,24 @@ jobs:
           fi
 
       - name: Build staging APK
+        if: inputs.build_apk
         env:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
           TSHOP_TRUSTED_KEY_ID: ${{ vars.TSHOP_STAGING_TRUSTED_KEY_ID }}
           TSHOP_TRUSTED_PUBLIC_KEY: ${{ vars.TSHOP_STAGING_TRUSTED_PUBLIC_KEY }}
-        run: |
-          defines=(--dart-define=TSHOP_CHANNEL=staging)
-          if [[ -n "$TSHOP_TRUSTED_KEY_ID" && -n "$TSHOP_TRUSTED_PUBLIC_KEY" ]]; then
-            defines+=(
-              "--dart-define=TSHOP_TRUSTED_KEY_ID=$TSHOP_TRUSTED_KEY_ID"
-              "--dart-define=TSHOP_TRUSTED_PUBLIC_KEY=$TSHOP_TRUSTED_PUBLIC_KEY"
-            )
-          fi
-          ./flutterw build apk --release "${defines[@]}"
+        run: ./scripts/build-staging.sh apk
 
       - name: Clean up signing keystore
-        if: always()
+        if: always() && inputs.build_apk
         run: rm -f "$RUNNER_TEMP/release.jks"
 
       - name: Upload staging APK artifact
+        if: inputs.build_apk && inputs.upload_artifacts
         uses: actions/upload-artifact@v4
         with:
           name: tshop-staging-android-apk
           path: client/build/app/outputs/flutter-apk/app-release.apk
           if-no-files-found: error
           retention-days: 30
-
-  publish-staging:
-    name: Publish staging client + catalog to staging.tshop.dev
-    needs: check-and-build
-    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
-    runs-on: boat
-    timeout-minutes: 15
-    environment:
-      name: staging
-      url: https://staging.tshop.dev
-    concurrency:
-      group: deploy-staging
-      cancel-in-progress: false
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Download staging APK artifact
-        uses: actions/download-artifact@v4
-        with:
-          name: tshop-staging-android-apk
-          path: dist-apk
-
-      - name: Download staging web artifact
-        uses: actions/download-artifact@v4
-        with:
-          name: tshop-staging-web
-          path: client/build/web
-
-      - uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: 1.4.5
-
-      - name: Install workspace dependencies
-        run: bun install --frozen-lockfile
-
-      - name: Set up JDK 21
-        uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '21'
-
-      - name: Set up Android build-tools
-        uses: android-actions/setup-android@v3
-        with:
-          packages: build-tools;35.0.0
-          log-accepted-android-sdk-licenses: false
-
-      - name: Verify staging publish secrets
-        env:
-          TSHOP_STAGING_CI_TOKEN: ${{ secrets.TSHOP_STAGING_CI_TOKEN }}
-          TSHOP_STAGING_SIGNING_KEY_ID: ${{ secrets.TSHOP_STAGING_SIGNING_KEY_ID }}
-          TSHOP_STAGING_SIGNING_PRIVATE_KEY: ${{ secrets.TSHOP_STAGING_SIGNING_PRIVATE_KEY }}
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        run: |
-          if [[ -z "$TSHOP_STAGING_CI_TOKEN" ]]; then
-            echo "::error::TSHOP_STAGING_CI_TOKEN secret is missing in staging environment"
-            exit 1
-          fi
-          if [[ -z "$TSHOP_STAGING_SIGNING_KEY_ID" ]]; then
-            echo "::error::TSHOP_STAGING_SIGNING_KEY_ID secret is missing in staging environment"
-            exit 1
-          fi
-          if [[ -z "$TSHOP_STAGING_SIGNING_PRIVATE_KEY" ]]; then
-            echo "::error::TSHOP_STAGING_SIGNING_PRIVATE_KEY secret is missing in staging environment"
-            exit 1
-          fi
-          if [[ -z "$CLOUDFLARE_API_TOKEN" ]]; then
-            echo "::error::CLOUDFLARE_API_TOKEN secret is missing"
-            exit 1
-          fi
-          if [[ -z "$CLOUDFLARE_ACCOUNT_ID" ]]; then
-            echo "::error::CLOUDFLARE_ACCOUNT_ID secret is missing"
-            exit 1
-          fi
-
-      - name: Register staging client APK
-        env:
-          TSHOP_URL: https://staging.tshop.dev
-          TSHOP_TOKEN: ${{ secrets.TSHOP_STAGING_CI_TOKEN }}
-        run: |
-          apk_path="dist-apk/app-release.apk"
-          apk_sha256="$(sha256sum "$apk_path" | awk '{print $1}')"
-          short_sha="${GITHUB_SHA:0:7}"
-          bun run cli/src/bin.ts store client add "$apk_path" \
-            --upstream-url "https://staging.tshop.dev/apk/${apk_sha256}.apk" \
-            --min-supported 1 \
-            --notes "Staging build (${short_sha})" \
-            --set-current
-
-      - name: Publish staging catalog
-        env:
-          TSHOP_URL: https://staging.tshop.dev
-          TSHOP_TOKEN: ${{ secrets.TSHOP_STAGING_CI_TOKEN }}
-          TSHOP_SIGNING_KEY_ID: ${{ secrets.TSHOP_STAGING_SIGNING_KEY_ID }}
-          TSHOP_SIGNING_PRIVATE_KEY: ${{ secrets.TSHOP_STAGING_SIGNING_PRIVATE_KEY }}
-        run: |
-          bun run cli/src/bin.ts publish \
-            --target admin-r2 \
-            --key-id "$TSHOP_SIGNING_KEY_ID"
-
-      - name: Verify published staging pointer
-        env:
-          TSHOP_SIGNING_PRIVATE_KEY: ${{ secrets.TSHOP_STAGING_SIGNING_PRIVATE_KEY }}
-        run: |
-          pubkey="$(bun run cli/src/bin.ts publish keys pubkey)"
-          bun run cli/src/bin.ts publish keys verify \
-            https://staging.tshop.dev/pointer.json \
-            --pubkey "$pubkey"
-
-      - name: Deploy staging Worker with web demo assets
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        run: bun run --cwd server deploy:staging
-
-      - name: Smoke check staging.tshop.dev/demo
-        run: |
-          for attempt in 1 2 3 4 5; do
-            html="$(curl -fsSL https://staging.tshop.dev/demo || true)"
-            if [[ "$html" == *'<base href="/demo/">'* && "$html" == *'flutter_bootstrap.js'* ]]; then
-              echo "Staging web demo check passed"
-              exit 0
-            fi
-            echo "Attempt $attempt failed; retrying..."
-            sleep 3
-          done
-          echo "::error::Staging web demo check failed"
-          exit 1

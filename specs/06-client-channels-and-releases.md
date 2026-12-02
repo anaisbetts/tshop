@@ -44,7 +44,7 @@ self-updated across three isolated channels.
 | Android `applicationId` | `dev.anais.tshop.dev` | `dev.anais.tshop.staging` | `dev.anais.tshop` |
 | Android launcher label | `tShop Dev` | `tShop Staging` | `tShop` |
 | `versionCode` | `git rev-list --count HEAD` | `git rev-list --count HEAD` | `git rev-list --count HEAD` |
-| `versionName` | `<server/package.json>` | `<server/package.json>-staging` | `<server/package.json>` |
+| `versionName` | `<package.json>` | `<package.json>-staging` | `<package.json>` |
 | Default catalog origin | `http://tisiphone.snowy-sole.ts.net:8787` (Android)<br>`http://127.0.0.1:8787` (web/desktop) | `https://staging.tshop.dev` | `https://tshop.dev` |
 | Catalog origin override | `--dart-define=TSHOP_CATALOG_BASE_URL=...` | `--dart-define=TSHOP_CATALOG_BASE_URL=...` | `--dart-define=TSHOP_CATALOG_BASE_URL=...` |
 | Trusted Ed25519 key(s) | `tshop-dev-1` (`DEV_PUBLIC_KEY_BASE64`) | `tshop-2026-11-30` (`iG11H92PIst5XqlMPa6zhWwmS6esMtZ8yKKGE59FBOo=`) | Production key(s) TBD (isolated from dev & staging) |
@@ -180,10 +180,11 @@ client self-updates are managed separately from catalog apps in D1's
 
 ### Scoped CI authentication (`CI_CLIENT_RELEASE_TOKEN`)
 
-`staging.tshop.dev/api/admin/*` runs directly on the Cloudflare Worker (Access
-protects `/auth/cli` for human login). Interactive `cli_tokens` expire after 30
-days, and `job_tokens` are publish-only (blocked on APK uploads and
-`client_releases`).
+`admin.staging.tshop.dev/api/admin/*` runs directly on the Cloudflare Worker
+(Cloudflare Access protects `admin.staging.tshop.dev`, with a Bypass policy on
+`admin.staging.tshop.dev/api/*` so Bearer tokens reach the Worker). Interactive
+`cli_tokens` expire after 30 days, and `job_tokens` are publish-only (blocked on
+APK uploads and `client_releases`).
 
 To support unattended, least-privilege CI releases:
 
@@ -261,7 +262,7 @@ flowchart LR
    - Downloads the staging APK, computes its SHA-256, and registers it:
      ```bash
      bun run cli/src/bin.ts \
-       --url https://staging.tshop.dev \
+       --url https://admin.staging.tshop.dev \
        --token "$TSHOP_STAGING_CI_TOKEN" \
        store client add "$APK_PATH" \
        --upstream-url "https://staging.tshop.dev/apk/${APK_SHA256}.apk" \
@@ -272,7 +273,7 @@ flowchart LR
    - Publishes the updated staging catalog and signed `pointer.json` to R2:
      ```bash
      bun run cli/src/bin.ts \
-       --url https://staging.tshop.dev \
+       --url https://admin.staging.tshop.dev \
        --token "$TSHOP_STAGING_CI_TOKEN" \
        publish \
        --target admin-r2 \

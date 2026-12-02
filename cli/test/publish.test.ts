@@ -10,6 +10,7 @@ import {
   verifyPointer,
 } from "@tshop/shared";
 import type { Pointer } from "@tshop/shared";
+import { isLoopbackUrl } from "../src/config";
 import { createMockAdminHarness, runCliCapture } from "./mock-admin-server";
 import type { MockAdminState } from "./mock-admin-server";
 
@@ -555,6 +556,59 @@ describe("tshop publish end-to-end pipeline", () => {
     expect(verifyPointer(pubByItemBody.pointer, created.publicKeyBase64)).toBe(
       true,
     );
+
+    // 6. admin.<host> falls back to existing <host> 1Password item when no admin.<host> item exists.
+    expect(isLoopbackUrl("http://admin.localhost:8787")).toBe(true);
+    expect(isLoopbackUrl("https://admin.staging.tshop.dev")).toBe(false);
+
+    const stagingKeyRes = await runCliCapture(
+      [
+        "--json",
+        "publish",
+        "keys",
+        "create",
+        "https://staging.tshop.dev",
+        "--vault",
+        "Ops",
+        "--key-id",
+        "staging-op-2026",
+      ],
+      {
+        fetch: fetchFn,
+        configDir: join(tempDir, "cfg"),
+        env: {},
+        runCommand: mockOpRunner,
+      },
+    );
+    expect(stagingKeyRes.exitCode).toBe(0);
+    const stagingCreated = JSON.parse(stagingKeyRes.stdout) as {
+      publicKeyBase64: string;
+    };
+
+    const adminFallbackPubkeyRes = await runCliCapture(
+      [
+        "--json",
+        "publish",
+        "keys",
+        "pubkey",
+        "--op",
+        "https://admin.staging.tshop.dev",
+      ],
+      {
+        fetch: fetchFn,
+        configDir: join(tempDir, "cfg"),
+        env: {},
+        runCommand: mockOpRunner,
+      },
+    );
+    expect(adminFallbackPubkeyRes.exitCode).toBe(0);
+    expect(
+      (
+        JSON.parse(adminFallbackPubkeyRes.stdout) as {
+          publicKeyBase64: string;
+        }
+      ).publicKeyBase64,
+    ).toBe(stagingCreated.publicKeyBase64);
   });
 });
 

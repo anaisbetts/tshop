@@ -6,6 +6,15 @@ export default defineConfig({
     compatibility_date: "2026-04-01",
     compatibility_flags: ["nodejs_compat"],
   },
+  head: {
+    htmlAttrs: { lang: "en" },
+    meta: [
+      // oxlint-disable-next-line unicorn/text-encoding-identifier-case -- HTML <meta charset> requires "utf-8".
+      { charset: "utf-8" },
+      { name: "viewport", content: "width=device-width, initial-scale=1" },
+    ],
+    title: "tShop",
+  },
   routing: {
     notFound: "none",
   },

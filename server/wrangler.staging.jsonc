@@ -1,13 +1,17 @@
 {
-  "$schema": "../node_modules/wrangler/config-schema.json",
+  "$schema": "./node_modules/wrangler/config-schema.json",
   "name": "tshop-staging",
-  "main": "src/index.ts",
+  "main": ".cloudflare/output/v1/workers/default/bundle/index.js",
   "compatibility_date": "2026-11-27",
   "compatibility_flags": ["nodejs_compat"],
   "workers_dev": false,
   "routes": [
     {
       "pattern": "staging.tshop.dev",
+      "custom_domain": true,
+    },
+    {
+      "pattern": "admin.staging.tshop.dev",
       "custom_domain": true,
     },
   ],
@@ -46,9 +50,10 @@
     },
   ],
   "assets": {
-    "directory": "../client/build/web",
-    "base_path": "/demo",
+    "directory": ".staging-assets",
+    "binding": "ASSETS",
     "html_handling": "auto-trailing-slash",
     "not_found_handling": "none",
+    "run_worker_first": ["/*", "!/demo", "!/demo/*"],
   },
 }

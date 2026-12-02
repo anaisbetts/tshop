@@ -177,6 +177,28 @@ describe("admin-worker Cloudflare Access JWT verification", () => {
       ctx.asExecutionContext(),
     );
     expect(wrongAudRes.status).toBe(401);
+
+    // Comma-separated CF_ACCESS_AUD accepts any listed audience.
+    const multiAudHarness = createTestHarness({
+      CF_ACCESS_TEAM_DOMAIN: TEAM_DOMAIN,
+      CF_ACCESS_AUD: `${ACCESS_AUD}, aud-tshop-admin-secondary`,
+    });
+    const secondaryAudJwt = await signTestJwt(rsaKey, {
+      aud: ["aud-tshop-admin-secondary"],
+      iss: `https://${TEAM_DOMAIN}`,
+      email: "carol@tshop.example",
+      exp: Math.floor(Date.now() / 1000) + 300,
+    });
+    const secondaryAudRes = await adminWorker.fetch(
+      new Request(`${ADMIN_BASE_URL}/api/auth/whoami`, {
+        headers: { "Cf-Access-Jwt-Assertion": secondaryAudJwt },
+      }),
+      multiAudHarness.env,
+      multiAudHarness.ctx.asExecutionContext(),
+    );
+    expect(secondaryAudRes.status).toBe(200);
+    const secondaryBody = await secondaryAudRes.json<{ actor: string }>();
+    expect(secondaryBody.actor).toBe("carol@tshop.example");
   });
 
   it("strictly ignores DEV_AUTH_MODE=1 when CF Access env vars are configured", async () => {
@@ -574,11 +596,8 @@ async function generateTestJwtKey(
           ["sign", "verify"],
         );
 
-  const keyPair = generated as CryptoKeyPair;
-  const exported = (await crypto.subtle.exportKey(
-    "jwk",
-    keyPair.publicKey,
-  )) as JsonWebKey;
+  const keyPair = generated;
+  const exported = await crypto.subtle.exportKey("jwk", keyPair.publicKey);
   return {
     kid,
     alg,

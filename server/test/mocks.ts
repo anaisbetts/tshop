@@ -569,7 +569,7 @@ function buildR2ObjectBody(
       return JSON.parse(new TextDecoder().decode(slice)) as T;
     },
     async blob(): Promise<Blob> {
-      return new Blob([slice]);
+      return new Blob([new Uint8Array(slice)]);
     },
   };
   return bodyObj as R2ObjectBody;
