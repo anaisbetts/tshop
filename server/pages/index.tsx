@@ -1,3 +1,10 @@
 export default function HomePage() {
-  return <main />;
+  return (
+    <main>
+      <h2>you have found it</h2>
+      <p>
+        go look at the <a href="/demo">demo</a>
+      </p>
+    </main>
+  );
 }
