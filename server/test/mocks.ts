@@ -291,6 +291,23 @@ export class MockD1Database {
     this.db.exec(sql);
   }
 
+  async batch<T = Record<string, SQLInputValue>>(
+    statements: ReadonlyArray<MockD1PreparedStatement>,
+  ): Promise<Array<D1Result<T>>> {
+    this.db.exec("BEGIN");
+    try {
+      const results: Array<D1Result<T>> = [];
+      for (const statement of statements) {
+        results.push(await statement.all<T>());
+      }
+      this.db.exec("COMMIT");
+      return results;
+    } catch (error) {
+      this.db.exec("ROLLBACK");
+      throw error;
+    }
+  }
+
   queryRows<T = Record<string, SQLInputValue>>(
     sql: string,
     params: ReadonlyArray<SQLInputValue> = [],

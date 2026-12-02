@@ -26,6 +26,13 @@ import {
 } from "./routes/categories";
 import { handleAppCertsCollection, handleRevokeAppCert } from "./routes/certs";
 import {
+  handleCatalogDump,
+  handleCatalogRestore,
+  handleDumpApk,
+  handleDumpAsset,
+  handleRestoreCheckBlobs,
+} from "./routes/dump";
+import {
   handleAlertItem,
   handleAlertsCollection,
   handleAuditLog,
@@ -67,6 +74,7 @@ const CAPABILITY_TAGS_PREFIX = "/api/admin/capability-tags/";
 const CLIENT_RELEASES_PREFIX = "/api/admin/client-releases/";
 const ALERTS_PREFIX = "/api/admin/alerts/";
 const PUBLISH_BACKUP_PREFIX = "/api/admin/publish/backup/";
+const DUMP_APK_PREFIX = "/api/admin/dump/apk/";
 
 export async function handleAdminRequest(
   request: Request,
@@ -299,6 +307,33 @@ async function dispatchAdminRoute(
 
   if (pathname === ADMIN_PATHS.ALERTS) {
     return handleAlertsCollection(request, env);
+  }
+
+  if (pathname === ADMIN_PATHS.DUMP) {
+    return handleCatalogDump(request, env);
+  }
+
+  if (pathname === ADMIN_PATHS.DUMP_ASSET) {
+    return handleDumpAsset(request, env);
+  }
+
+  if (pathname.startsWith(DUMP_APK_PREFIX)) {
+    const rawSha256 = pathname.slice(DUMP_APK_PREFIX.length);
+    if (!rawSha256.includes("/")) {
+      const sha256 = decodePathSegment(rawSha256);
+      if (sha256 === null || sha256.length === 0) {
+        return adminError("bad_request", "Malformed APK sha256 in path.", 400);
+      }
+      return handleDumpApk(request, env, sha256);
+    }
+  }
+
+  if (pathname === ADMIN_PATHS.RESTORE_CHECK_BLOBS) {
+    return handleRestoreCheckBlobs(request, env);
+  }
+
+  if (pathname === ADMIN_PATHS.RESTORE) {
+    return handleCatalogRestore(request, env, auth);
   }
 
   if (pathname.startsWith(ALERTS_PREFIX)) {
