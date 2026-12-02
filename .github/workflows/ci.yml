@@ -42,14 +42,9 @@ jobs:
       deploy_staging: ${{ steps.plan.outputs.deploy_staging }}
       publish_client: ${{ steps.plan.outputs.publish_client }}
     steps:
-      - uses: actions/checkout@v4
-        if: github.event_name == 'push'
-        with:
-          fetch-depth: 0
-
       - name: Detect path changes
         id: filter
-        if: github.event_name != 'workflow_dispatch'
+        if: github.event_name == 'pull_request'
         uses: dorny/paths-filter@v3
         with:
           filters: |
@@ -129,15 +124,13 @@ jobs:
               fi
             fi
           elif [[ "$EVENT_NAME" == "push" ]]; then
-            workspace="${FILTER_WORKSPACE:-false}"
-            server_deploy="${FILTER_SERVER_DEPLOY:-false}"
-            client="${FILTER_CLIENT:-false}"
-            build_apk="$client"
-            upload_artifacts="$client"
-            if [[ "$server_deploy" == "true" || "$client" == "true" ]]; then
-              deploy_staging="true"
-            fi
-            publish_client="$client"
+            workspace="true"
+            server_deploy="true"
+            client="true"
+            build_apk="true"
+            upload_artifacts="true"
+            deploy_staging="true"
+            publish_client="true"
           else
             workspace="${FILTER_WORKSPACE:-false}"
             server_deploy="${FILTER_SERVER_DEPLOY:-false}"
