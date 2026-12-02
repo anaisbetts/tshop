@@ -34,7 +34,7 @@ const WAYFINDER_PACKAGE = "app.wayfinder";
 const WAYFINDER_SLUG = "wayfinder";
 const WAYFINDER_NAME = "Wayfinder";
 const WAYFINDER_PUBLISHER = "Thor-Wayfinder";
-const WAYFINDER_CATEGORY = "Utilities";
+const WAYFINDER_CATEGORY = "utilities";
 const WAYFINDER_HOMEPAGE = "https://github.com/Thor-Wayfinder/thor-wayfinder";
 const WAYFINDER_LICENSE_SPDX = "PolyForm-Strict-1.0.0";
 // Note: PolyForm Strict 1.0.0 restricts redistribution and would use 'landing'

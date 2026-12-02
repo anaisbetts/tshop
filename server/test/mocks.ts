@@ -1,21 +1,17 @@
 import { createHash, randomUUID } from "node:crypto";
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { readdirSync, readFileSync } from "node:fs";
+import { join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { SQLInputValue } from "node:sqlite";
 import type { Env } from "../src/types";
 
-const ANALYTICS_MIGRATION_PATH = resolve(
+const ANALYTICS_MIGRATIONS_DIR = resolve(
   import.meta.dirname,
-  "../migrations/analytics/0001_completions.sql",
+  "../migrations/analytics",
 );
-const CATALOG_MIGRATION_PATH = resolve(
+const CATALOG_MIGRATIONS_DIR = resolve(
   import.meta.dirname,
-  "../migrations/catalog/0001_init.sql",
-);
-const CATALOG_ADMIN_MIGRATION_PATH = resolve(
-  import.meta.dirname,
-  "../migrations/catalog/0002_admin_and_cli.sql",
+  "../migrations/catalog",
 );
 const SINGLE_RANGE_PATTERN = /^bytes=(\d*)-(\d*)$/;
 
@@ -62,10 +58,10 @@ export function createTestHarness(
   const apksBucket = new MockR2Bucket();
   const assetsBucket = new MockR2Bucket();
   const analyticsDb = new MockD1Database(
-    readFileSync(ANALYTICS_MIGRATION_PATH, "utf8"),
+    loadMigrationsSql(ANALYTICS_MIGRATIONS_DIR),
   );
   const catalogDb = new MockD1Database(
-    `${readFileSync(CATALOG_MIGRATION_PATH, "utf8")}\n${readFileSync(CATALOG_ADMIN_MIGRATION_PATH, "utf8")}`,
+    loadMigrationsSql(CATALOG_MIGRATIONS_DIR),
   );
   const ctx = new MockExecutionContext();
 
@@ -645,6 +641,13 @@ function createByteStream(bytes: Uint8Array): ReadableStream<Uint8Array> {
       controller.close();
     },
   });
+}
+
+function loadMigrationsSql(dir: string): string {
+  const files = readdirSync(dir)
+    .filter((name) => name.endsWith(".sql"))
+    .sort();
+  return files.map((name) => readFileSync(join(dir, name), "utf8")).join("\n");
 }
 
 function computeEtag(bytes: Uint8Array): string {
