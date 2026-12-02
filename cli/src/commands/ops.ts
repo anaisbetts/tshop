@@ -18,6 +18,7 @@ import type { CliContext } from "../args";
 import type { AdminClient } from "../client";
 import { getHelpText } from "../help";
 import { formatBytes, formatTable, printResult } from "../output";
+import { handleStoreDump, handleStoreRestore } from "./dump";
 
 export interface PreparedClientApk {
   versionCode: number;
@@ -65,6 +66,12 @@ export async function handleStore(
       return;
     case "alerts":
       await handleAlerts(ctx, rest);
+      return;
+    case "dump":
+      await handleStoreDump(ctx, rest);
+      return;
+    case "restore":
+      await handleStoreRestore(ctx, rest);
       return;
     default:
       throw new CliUsageError(

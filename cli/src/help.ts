@@ -705,6 +705,75 @@ EXAMPLES:
   tshop store alerts ack 42
   tshop store alerts resolve 42`;
 
+const STORE_DUMP_HELP = `tshop store dump — Incrementally dump the full catalog, analytics, images, and APKs
+
+USAGE:
+  tshop store dump <dir> [options]
+
+DESCRIPTION:
+  Downloads the portable catalog database tables (categories, apps, app_certs,
+  capability_tags, releases, release_variants, app_assets, client_releases,
+  store_settings), popularity analytics (completions), and every referenced R2
+  blob (APKs, processed WebP art + thumbs, and raw original art) into <dir>.
+
+  Dump layout:
+    <dir>/manifest.json    Metadata, table counts, and blob index
+    <dir>/catalog.json     Portable CATALOG_DB tables
+    <dir>/analytics.json   ANALYTICS_DB completions table
+    <dir>/blobs/apks/      <sha256>.apk files
+    <dir>/blobs/art/       Processed WebP artwork and thumbnails
+    <dir>/blobs/raw/       Original uploaded source artwork
+
+  Incremental behavior:
+    - Re-running against an existing <dir> skips downloading blobs already on
+      disk with matching byte size (or SHA-256 with --verify).
+    - Passing --from <prev-dir> into a fresh <dir> hardlinks (or copies)
+      matching blobs from <prev-dir> and only downloads new/changed blobs.
+    - Fresh downloads stream directly to disk, verify SHA-256, and rename
+      atomically so interrupted dumps resume cleanly on retry.
+
+OPTIONS:
+  --from <prev-dir>      Reuse matching blobs from an earlier dump directory
+  --verify               Re-hash existing local blobs with SHA-256 before skipping
+  --prune                Remove unreferenced local files under <dir>/blobs/
+  --allow-missing        Succeed even if D1 references a blob missing in R2
+  --concurrency <n>      Parallel blob downloads (1-32, default: 4)
+  --dry-run              Inspect server + local files and print plan without writing
+
+EXAMPLES:
+  tshop store dump ./backups/latest
+  tshop store dump ./backups/2026-12-03 --from ./backups/2026-12-02
+  tshop store dump ./backups/latest --verify --prune`;
+
+const STORE_RESTORE_HELP = `tshop store restore — Restore a catalog dump (images, APKs, catalog DB, and analytics)
+
+USAGE:
+  tshop store restore <dir> [options]
+
+DESCRIPTION:
+  Restores a dump created by "tshop store dump" into the target Admin Worker.
+  Blobs are checked against target R2 in batches and only missing/mismatched
+  blobs are uploaded BEFORE D1 is mutated (using 25 MB chunked multipart upload
+  automatically for APKs >= 50 MB). D1 tables are then replaced atomically while
+  preserving exact release IDs and foreign keys, and client/current.json is
+  synced. Operational/auth tables (cli_tokens, audit_log, jobs, ops_alerts) are
+  preserved.
+
+  Run "tshop publish" afterward to compile and sign pointer.json / catalog.json.
+
+OPTIONS:
+  --force                Overwrite a non-empty target catalog (required if target has data)
+  --include-settings     Also restore store_settings (skipped by default so target URLs stay intact)
+  --verify               Re-hash every local blob with SHA-256 before uploading
+  --concurrency <n>      Parallel blob uploads (1-32, default: 4)
+  --reason <text>        Optional audit log reason recorded for store.restore
+  --dry-run              Validate local dump + check target R2 without uploading or mutating D1
+
+EXAMPLES:
+  tshop store restore ./backups/latest
+  tshop --url http://127.0.0.1:8787 store restore ./backups/latest --force
+  tshop store restore ./backups/latest --force --include-settings --verify`;
+
 const APPS_FULL_HELP = [
   APPS_LIFECYCLE_HELP,
   "================================================================================",
@@ -723,10 +792,10 @@ const PUBLISH_FULL_HELP = [
   PUBLISH_KEYS_HELP,
 ].join("\n\n");
 
-const STORE_FULL_HELP = `tshop store — Manage store-wide settings, categories, client releases, GC, audit log, and alerts
+const STORE_FULL_HELP = `tshop store — Manage store-wide settings, categories, client releases, GC, audit log, alerts, and dump/restore
 
 USAGE:
-  tshop store <categories|tags|client|degrade|gc|audit|alerts> [subcommand] [options]
+  tshop store <categories|tags|client|degrade|gc|audit|alerts|dump|restore> [subcommand] [options]
 
 SUBCOMMAND GROUPS:
   categories <list|get|add|set|remove>    Manage store catalog categories
@@ -736,6 +805,8 @@ SUBCOMMAND GROUPS:
   gc        [--dry-run]                   Garbage-collect expired R2 APK objects
   audit     [--package <pkg>] [--limit N] Query the admin audit log
   alerts    <list|ack|resolve>            Triage anomaly and operational alerts
+  dump      <dir> [options]               Incrementally dump catalog, analytics, images, and APKs
+  restore   <dir> [options]               Restore a catalog dump into the target store
 
 ================================================================================
 
@@ -763,7 +834,15 @@ ${STORE_AUDIT_HELP}
 
 ================================================================================
 
-${STORE_ALERTS_HELP}`;
+${STORE_ALERTS_HELP}
+
+================================================================================
+
+${STORE_DUMP_HELP}
+
+================================================================================
+
+${STORE_RESTORE_HELP}`;
 
 const TOP_LEVEL_HELP = `tshop ${CLI_VERSION} — tShop Admin CLI and Production Catalog Signer
 
@@ -870,6 +949,10 @@ EXHAUSTIVE COMMAND TREE:
                                [--severity critical|warning|info] [--limit <n>]
     tshop store alerts ack     <alert-id>
     tshop store alerts resolve <alert-id>
+    tshop store dump    <dir> [--from <prev-dir>] [--verify] [--prune]
+                        [--allow-missing] [--concurrency <n>] [--dry-run]
+    tshop store restore <dir> [--force] [--include-settings] [--verify]
+                        [--concurrency <n>] [--reason <text>] [--dry-run]
 
 ENVIRONMENT VARIABLES:
   TSHOP_URL                   Default Admin Worker URL
@@ -989,6 +1072,8 @@ const HELP_TOPICS = {
   "store alerts list": STORE_ALERTS_HELP,
   "store alerts ack": STORE_ALERTS_HELP,
   "store alerts resolve": STORE_ALERTS_HELP,
+  "store dump": STORE_DUMP_HELP,
+  "store restore": STORE_RESTORE_HELP,
 } as const satisfies Record<string, string>;
 
 export type HelpTopic = keyof typeof HELP_TOPICS;
