@@ -44,10 +44,7 @@ enum GamepadAction {
 
   /// Whether this action represents a repeatable directional input.
   bool get isDirectional => switch (this) {
-    GamepadAction.up ||
-    GamepadAction.down ||
-    GamepadAction.left ||
-    GamepadAction.right => true,
+    GamepadAction.up || GamepadAction.down || GamepadAction.left || GamepadAction.right => true,
     GamepadAction.confirm ||
     GamepadAction.back ||
     GamepadAction.secondary ||
@@ -95,10 +92,7 @@ final class GamepadKeyResult {
 
   @override
   bool operator ==(Object other) {
-    return identical(this, other) ||
-        (other is GamepadKeyResult &&
-            other.action == action &&
-            other.handled == handled);
+    return identical(this, other) || (other is GamepadKeyResult && other.action == action && other.handled == handled);
   }
 
   @override
@@ -128,25 +122,21 @@ final class GamepadActionMapper {
 
   final DateTime Function() _clock;
   final Set<PhysicalKeyboardKey> _pressedPhysicalKeys = <PhysicalKeyboardKey>{};
-  final Map<PhysicalKeyboardKey, GamepadAction> _pressedActions =
-      <PhysicalKeyboardKey, GamepadAction>{};
-  final Map<GamepadAction, DateTime> _lastDirectionalFire =
-      <GamepadAction, DateTime>{};
+  final Map<PhysicalKeyboardKey, GamepadAction> _pressedActions = <PhysicalKeyboardKey, GamepadAction>{};
+  final Map<GamepadAction, DateTime> _lastDirectionalFire = <GamepadAction, DateTime>{};
 
   GamepadAction? _activeHatAction;
   Timer? _hatRepeatTimer;
 
   /// Physical keys currently tracked as held down.
-  Set<PhysicalKeyboardKey> get pressedPhysicalKeys =>
-      Set<PhysicalKeyboardKey>.unmodifiable(_pressedPhysicalKeys);
+  Set<PhysicalKeyboardKey> get pressedPhysicalKeys => Set<PhysicalKeyboardKey>.unmodifiable(_pressedPhysicalKeys);
 
   /// Currently held directional hat action, if any.
   GamepadAction? get activeHatAction => _activeHatAction;
 
   /// Maps a single [KeyEvent] to a [GamepadAction], or `null` when ignored,
   /// released, or suppressed by cooldown / non-repeat rules.
-  GamepadAction? handleKeyEvent(KeyEvent event) =>
-      processKeyEvent(event).action;
+  GamepadAction? handleKeyEvent(KeyEvent event) => processKeyEvent(event).action;
 
   /// Processes a [KeyEvent], returning both the emitted action (if any) and
   /// whether the key belongs to this mapper and should be consumed.
@@ -315,19 +305,13 @@ GamepadAction? _mapLogicalKey(LogicalKeyboardKey key) {
   if (key == LogicalKeyboardKey.gameButtonX || key == LogicalKeyboardKey.keyX) {
     return GamepadAction.secondary;
   }
-  if (key == LogicalKeyboardKey.gameButtonY ||
-      key == LogicalKeyboardKey.keyY ||
-      key == LogicalKeyboardKey.slash) {
+  if (key == LogicalKeyboardKey.gameButtonY || key == LogicalKeyboardKey.keyY || key == LogicalKeyboardKey.slash) {
     return GamepadAction.searchOrRetry;
   }
-  if (key == LogicalKeyboardKey.gameButtonLeft1 ||
-      key == LogicalKeyboardKey.bracketLeft ||
-      key == LogicalKeyboardKey.keyQ) {
+  if (key == LogicalKeyboardKey.gameButtonLeft1 || key == LogicalKeyboardKey.bracketLeft || key == LogicalKeyboardKey.keyQ) {
     return GamepadAction.tabPrev;
   }
-  if (key == LogicalKeyboardKey.gameButtonRight1 ||
-      key == LogicalKeyboardKey.bracketRight ||
-      key == LogicalKeyboardKey.keyE) {
+  if (key == LogicalKeyboardKey.gameButtonRight1 || key == LogicalKeyboardKey.bracketRight || key == LogicalKeyboardKey.keyE) {
     return GamepadAction.tabNext;
   }
   if (key == LogicalKeyboardKey.gameButtonStart) {
@@ -355,9 +339,7 @@ GamepadAction? _mapPhysicalKey(PhysicalKeyboardKey key) {
       key == PhysicalKeyboardKey.select) {
     return GamepadAction.confirm;
   }
-  if (key == PhysicalKeyboardKey.escape ||
-      key == PhysicalKeyboardKey.backspace ||
-      key == PhysicalKeyboardKey.browserBack) {
+  if (key == PhysicalKeyboardKey.escape || key == PhysicalKeyboardKey.backspace || key == PhysicalKeyboardKey.browserBack) {
     return GamepadAction.back;
   }
   if (key == PhysicalKeyboardKey.keyX) {
@@ -366,12 +348,10 @@ GamepadAction? _mapPhysicalKey(PhysicalKeyboardKey key) {
   if (key == PhysicalKeyboardKey.keyY || key == PhysicalKeyboardKey.slash) {
     return GamepadAction.searchOrRetry;
   }
-  if (key == PhysicalKeyboardKey.bracketLeft ||
-      key == PhysicalKeyboardKey.keyQ) {
+  if (key == PhysicalKeyboardKey.bracketLeft || key == PhysicalKeyboardKey.keyQ) {
     return GamepadAction.tabPrev;
   }
-  if (key == PhysicalKeyboardKey.bracketRight ||
-      key == PhysicalKeyboardKey.keyE) {
+  if (key == PhysicalKeyboardKey.bracketRight || key == PhysicalKeyboardKey.keyE) {
     return GamepadAction.tabNext;
   }
   return null;

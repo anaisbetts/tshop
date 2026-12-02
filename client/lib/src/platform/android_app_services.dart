@@ -169,22 +169,18 @@ final class AndroidAppServices implements AppServices {
 
   @override
   Stream<InstallEvent> get installEvents {
-    return _installEvents ??= _installEventsChannel
-        .receiveBroadcastStream()
-        .expand<InstallEvent>((raw) {
-          final parsed = _parseInstallEvent(raw, talker);
-          return parsed == null ? const [] : <InstallEvent>[parsed];
-        });
+    return _installEvents ??= _installEventsChannel.receiveBroadcastStream().expand<InstallEvent>((raw) {
+      final parsed = _parseInstallEvent(raw, talker);
+      return parsed == null ? const [] : <InstallEvent>[parsed];
+    });
   }
 
   @override
   Stream<GamepadHatEvent> get gamepadHatEvents {
-    return _gamepadHatEvents ??= _gamepadHatChannel
-        .receiveBroadcastStream()
-        .expand<GamepadHatEvent>((raw) {
-          final parsed = _parseGamepadHatEvent(raw, talker);
-          return parsed == null ? const [] : <GamepadHatEvent>[parsed];
-        });
+    return _gamepadHatEvents ??= _gamepadHatChannel.receiveBroadcastStream().expand<GamepadHatEvent>((raw) {
+      final parsed = _parseGamepadHatEvent(raw, talker);
+      return parsed == null ? const [] : <GamepadHatEvent>[parsed];
+    });
   }
 
   @override
@@ -272,18 +268,12 @@ final class AndroidAppServices implements AppServices {
 
 DeviceInfo _parseDeviceInfo(Map<String, Object?> raw) {
   final abisRaw = raw['supportedAbis'];
-  final supportedAbis = abisRaw is List<Object?>
-      ? abisRaw.whereType<String>().toList(growable: false)
-      : const <String>[];
+  final supportedAbis = abisRaw is List<Object?> ? abisRaw.whereType<String>().toList(growable: false) : const <String>[];
   final sdkInt = (raw['sdkInt'] as num?)?.toInt() ?? 0;
   final hasPServiceBridge = raw['hasPServiceBridge'] == true;
-  final appPackageName = raw['appPackageName'] is String
-      ? raw['appPackageName']! as String
-      : '';
+  final appPackageName = raw['appPackageName'] is String ? raw['appPackageName']! as String : '';
   final appVersionCode = (raw['appVersionCode'] as num?)?.toInt() ?? 0;
-  final appVersionName = raw['appVersionName'] is String
-      ? raw['appVersionName']! as String
-      : '';
+  final appVersionName = raw['appVersionName'] is String ? raw['appVersionName']! as String : '';
   return DeviceInfo(
     supportedAbis: supportedAbis,
     sdkInt: sdkInt,
@@ -305,13 +295,9 @@ InstalledPackage? _parseInstalledPackage(Object? raw, Talker talker) {
     talker.warning('android: ignoring malformed installed package: $raw');
     return null;
   }
-  final primarySha256 = raw['signingSha256'] is String
-      ? raw['signingSha256']! as String
-      : '';
+  final primarySha256 = raw['signingSha256'] is String ? raw['signingSha256']! as String : '';
   final allRaw = raw['signingSha256s'];
-  final allSha256s = allRaw is List<Object?>
-      ? allRaw.whereType<String>().toList(growable: false)
-      : null;
+  final allSha256s = allRaw is List<Object?> ? allRaw.whereType<String>().toList(growable: false) : null;
   return InstalledPackage(
     packageName: packageName,
     versionCode: versionCode.toInt(),
@@ -326,9 +312,7 @@ InstallEvent? _parseInstallEvent(Object? raw, Talker talker) {
     return null;
   }
   final type = raw['type'];
-  final packageName = raw['packageName'] is String
-      ? raw['packageName']! as String
-      : '';
+  final packageName = raw['packageName'] is String ? raw['packageName']! as String : '';
   final sessionId = (raw['sessionId'] as num?)?.toInt() ?? -1;
 
   switch (type) {
@@ -343,9 +327,7 @@ InstallEvent? _parseInstallEvent(Object? raw, Talker talker) {
         sessionId: sessionId,
       );
     case 'failed':
-      final message = raw['message'] is String
-          ? raw['message']! as String
-          : 'Install failed';
+      final message = raw['message'] is String ? raw['message']! as String : 'Install failed';
       final aborted = raw['aborted'] == true;
       return InstallFailed(
         packageName: packageName,

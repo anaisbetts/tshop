@@ -52,20 +52,17 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: AppRoutes.home,
         name: 'browse',
-        pageBuilder: (context, state) =>
-            buildShellPage(state, TshopDestination.browse),
+        pageBuilder: (context, state) => buildShellPage(state, TshopDestination.browse),
       ),
       GoRoute(
         path: _libraryPath,
         name: 'library',
-        pageBuilder: (context, state) =>
-            buildShellPage(state, TshopDestination.library),
+        pageBuilder: (context, state) => buildShellPage(state, TshopDestination.library),
       ),
       GoRoute(
         path: _settingsPath,
         name: 'settings',
-        pageBuilder: (context, state) =>
-            buildShellPage(state, TshopDestination.settings),
+        pageBuilder: (context, state) => buildShellPage(state, TshopDestination.settings),
       ),
       GoRoute(
         path: AppRoutes.gallery,
@@ -120,9 +117,7 @@ class SettingsStubPage extends ConsumerWidget {
     final libraryCount = ref.watch(libraryBadgeCountProvider);
     final isOnline = ref.watch(
       catalogProvider.select(
-        (asyncState) => asyncState.value != null
-            ? !asyncState.value!.isOffline
-            : !asyncState.hasError,
+        (asyncState) => asyncState.value != null ? !asyncState.value!.isOffline : !asyncState.hasError,
       ),
     );
 
@@ -193,11 +188,8 @@ class SettingsStubPage extends ConsumerWidget {
                             'Catalog URL',
                             config.catalogBaseUrl.toString(),
                           ),
-                          if (deviceInfo != null &&
-                              deviceInfo.appPackageName.isNotEmpty)
-                            ('Package', deviceInfo.appPackageName),
-                          if (deviceInfo != null &&
-                              deviceInfo.appVersionCode > 0)
+                          if (deviceInfo != null && deviceInfo.appPackageName.isNotEmpty) ('Package', deviceInfo.appPackageName),
+                          if (deviceInfo != null && deviceInfo.appVersionCode > 0)
                             (
                               'Version',
                               deviceInfo.appVersionName.isNotEmpty

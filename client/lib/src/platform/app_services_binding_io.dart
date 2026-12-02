@@ -11,9 +11,7 @@ import 'package:tshop/src/platform/app_services.dart';
 /// the Android binding path without running on an Android device.
 AppServices bindPlatformAppServices({required Talker talker}) {
   final override = debugDefaultTargetPlatformOverride;
-  final isAndroid = override != null
-      ? override == TargetPlatform.android
-      : Platform.isAndroid;
+  final isAndroid = override != null ? override == TargetPlatform.android : Platform.isAndroid;
   if (isAndroid) {
     return AndroidAppServices(talker: talker);
   }

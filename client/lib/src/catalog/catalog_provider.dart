@@ -32,9 +32,7 @@ class CatalogState {
       pointer: result.pointer,
       isOffline: result.isOfflineFallback,
       isRefreshing: false,
-      errorMessage: result.error == null
-          ? null
-          : _formatCatalogError(result.error!),
+      errorMessage: result.error == null ? null : _formatCatalogError(result.error!),
       lastCheckedAt: result.checkedAt,
       requiredClientUpdate: result.requiredClientUpdate,
     );
@@ -79,13 +77,9 @@ class CatalogState {
       pointer: pointer ?? this.pointer,
       isOffline: isOffline ?? this.isOffline,
       isRefreshing: isRefreshing ?? this.isRefreshing,
-      errorMessage: clearErrorMessage
-          ? null
-          : (errorMessage ?? this.errorMessage),
+      errorMessage: clearErrorMessage ? null : (errorMessage ?? this.errorMessage),
       lastCheckedAt: lastCheckedAt ?? this.lastCheckedAt,
-      requiredClientUpdate: clearRequiredClientUpdate
-          ? null
-          : (requiredClientUpdate ?? this.requiredClientUpdate),
+      requiredClientUpdate: clearRequiredClientUpdate ? null : (requiredClientUpdate ?? this.requiredClientUpdate),
     );
   }
 
@@ -204,17 +198,15 @@ final catalogProvider = AsyncNotifierProvider<CatalogNotifier, CatalogState>(
 
 /// Looks up a single [CatalogEntry] by Android `packageName` from the active
 /// catalog.
-final ProviderFamily<CatalogEntry?, String> catalogEntryProvider = Provider
-    .autoDispose
-    .family<CatalogEntry?, String>((
-      ref,
-      packageName,
-    ) {
-      final catalog = ref.watch(
-        catalogProvider.select((asyncState) => asyncState.value?.catalog),
-      );
-      return catalog?.entryByPackageName(packageName);
-    });
+final ProviderFamily<CatalogEntry?, String> catalogEntryProvider = Provider.autoDispose.family<CatalogEntry?, String>((
+  ref,
+  packageName,
+) {
+  final catalog = ref.watch(
+    catalogProvider.select((asyncState) => asyncState.value?.catalog),
+  );
+  return catalog?.entryByPackageName(packageName);
+});
 
 String _formatCatalogError(Object error) {
   if (error is CatalogVerificationException) {

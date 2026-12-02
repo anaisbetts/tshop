@@ -25,7 +25,6 @@ class PadButtonLayoutNotifier extends Notifier<PadButtonLayout> {
 
 /// Active controller button glyph layout (defaults to
 /// [PadButtonLayout.nintendo]).
-final padButtonLayoutProvider =
-    NotifierProvider<PadButtonLayoutNotifier, PadButtonLayout>(
-      PadButtonLayoutNotifier.new,
-    );
+final padButtonLayoutProvider = NotifierProvider<PadButtonLayoutNotifier, PadButtonLayout>(
+  PadButtonLayoutNotifier.new,
+);

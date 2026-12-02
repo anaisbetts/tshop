@@ -5,8 +5,7 @@ import 'package:tshop/src/config/tshop_config.dart';
 import 'package:tshop/src/install/apk_downloader.dart';
 import 'package:tshop/src/platform/app_services.dart';
 
-const String _webDownloadUnsupportedMessage =
-    'tShop web is a demo and cannot download or install APKs.';
+const String _webDownloadUnsupportedMessage = 'tShop web is a demo and cannot download or install APKs.';
 
 /// Web-safe stub [ApkDownloader] that refuses all downloads.
 final class StubApkDownloader implements ApkDownloader {

@@ -207,9 +207,7 @@ LibraryViewModel buildLibraryViewModel({
   }
 
   final effectiveInstalled =
-      selfUpdateEntry != null &&
-          !installedPackages.containsKey(selfUpdateEntry.packageName) &&
-          deviceInfo.appVersionCode > 0
+      selfUpdateEntry != null && !installedPackages.containsKey(selfUpdateEntry.packageName) && deviceInfo.appVersionCode > 0
       ? <String, InstalledPackage>{
           ...installedPackages,
           selfUpdateEntry.packageName: InstalledPackage(
@@ -221,13 +219,10 @@ LibraryViewModel buildLibraryViewModel({
       : installedPackages;
 
   final categoryLabels = <String, String>{
-    for (final category
-        in catalog?.categories ?? const <CatalogCategoryFrame>[])
-      category.id: category.name.resolve(locale),
+    for (final category in catalog?.categories ?? const <CatalogCategoryFrame>[]) category.id: category.name.resolve(locale),
   };
   final capabilityLabels = <String, String>{
-    for (final tag in catalog?.capabilityTags ?? const <CatalogCapabilityTag>[])
-      tag.tag: tag.label.resolve(locale),
+    for (final tag in catalog?.capabilityTags ?? const <CatalogCapabilityTag>[]) tag.tag: tag.label.resolve(locale),
   };
 
   final queueItems = <LibraryEntryItem>[];
@@ -235,12 +230,8 @@ LibraryViewModel buildLibraryViewModel({
   final itemsByPackageName = <String, LibraryEntryItem>{};
 
   for (final task in queue.orderedTasks) {
-    final isSelfTask =
-        selfUpdateEntry != null &&
-        task.packageName == selfUpdateEntry.packageName;
-    final entry = isSelfTask
-        ? selfUpdateEntry
-        : catalog?.entryByPackageName(task.packageName);
+    final isSelfTask = selfUpdateEntry != null && task.packageName == selfUpdateEntry.packageName;
+    final entry = isSelfTask ? selfUpdateEntry : catalog?.entryByPackageName(task.packageName);
     if (entry == null) {
       continue;
     }
@@ -263,8 +254,7 @@ LibraryViewModel buildLibraryViewModel({
   final upToDateItems = <LibraryEntryItem>[];
   final otherSourceItems = <LibraryEntryItem>[];
 
-  if (selfUpdateEntry != null &&
-      !queuedPackageNames.contains(selfUpdateEntry.packageName)) {
+  if (selfUpdateEntry != null && !queuedPackageNames.contains(selfUpdateEntry.packageName)) {
     final selfItem = _resolveLibraryItem(
       entry: selfUpdateEntry,
       installedPackages: effectiveInstalled,
@@ -285,8 +275,7 @@ LibraryViewModel buildLibraryViewModel({
     if (queuedPackageNames.contains(entry.packageName)) {
       continue;
     }
-    if (selfUpdateEntry != null &&
-        entry.packageName == selfUpdateEntry.packageName) {
+    if (selfUpdateEntry != null && entry.packageName == selfUpdateEntry.packageName) {
       continue;
     }
     final item = _resolveLibraryItem(
@@ -357,8 +346,7 @@ LibraryViewModel buildLibraryViewModel({
 /// Maps an [AppCatalogStatus] to its corresponding [TileStatus].
 TileStatus libraryTileStatus(AppCatalogStatus status) {
   return switch (status) {
-    AppCatalogStatus.available ||
-    AppCatalogStatus.landing => TileStatus.available,
+    AppCatalogStatus.available || AppCatalogStatus.landing => TileStatus.available,
     AppCatalogStatus.installed => TileStatus.installed,
     AppCatalogStatus.updateAvailable => TileStatus.update,
     AppCatalogStatus.otherSource => TileStatus.otherSource,
@@ -381,9 +369,7 @@ double libraryTileProgress(LibraryEntryItem item) {
   return switch (task.stage) {
     InstallTaskStage.queued => 0,
     InstallTaskStage.downloading => task.progress.clamp(0.0, 1.0),
-    InstallTaskStage.verifying ||
-    InstallTaskStage.installing ||
-    InstallTaskStage.awaitingConfirm => 1,
+    InstallTaskStage.verifying || InstallTaskStage.installing || InstallTaskStage.awaitingConfirm => 1,
     InstallTaskStage.failed => 0,
   };
 }
@@ -409,8 +395,7 @@ LibraryEntryItem _resolveLibraryItem({
     state: resolved,
     categoryLabel: categoryLabels[entry.category] ?? entry.category,
     unmetCapabilityLabels: <String>[
-      for (final tag in resolved.unmetCapabilities)
-        capabilityLabels[tag] ?? tag,
+      for (final tag in resolved.unmetCapabilities) capabilityLabels[tag] ?? tag,
     ],
     isSelfUpdate: isSelfUpdate,
   );

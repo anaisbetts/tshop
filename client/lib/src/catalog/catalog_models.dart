@@ -159,9 +159,7 @@ class CatalogDocument {
       schemaVersion: _requireInt(json, 'schemaVersion'),
       generatedAt: DateTime.parse(_requireString(json, 'generatedAt')),
       apkBaseUrl: _requireString(json, 'apkBaseUrl'),
-      client: clientJson is Map<String, dynamic>
-          ? CatalogClientRelease.fromJson(clientJson)
-          : null,
+      client: clientJson is Map<String, dynamic> ? CatalogClientRelease.fromJson(clientJson) : null,
       capabilityTags: _parseObjectList(
         json['capabilityTags'],
         CatalogCapabilityTag.fromJson,
@@ -292,14 +290,10 @@ class CatalogEntry {
       description: LocalizedStringList.fromJson(
         _requireMap(json, 'description'),
       ),
-      compatNotes: compatJson is Map<String, dynamic>
-          ? LocalizedText.fromJson(compatJson)
-          : null,
+      compatNotes: compatJson is Map<String, dynamic> ? LocalizedText.fromJson(compatJson) : null,
       homepageUrl: _requireString(json, 'homepageUrl'),
       rehostMode: RehostMode.fromJson(_requireString(json, 'rehostMode')),
-      landing: landingJson is Map<String, dynamic>
-          ? CatalogLanding.fromJson(landingJson)
-          : null,
+      landing: landingJson is Map<String, dynamic> ? CatalogLanding.fromJson(landingJson) : null,
       allowedSigningCerts: _parseStringList(json['allowedSigningCerts']),
       capabilities: _parseStringList(json['capabilities']),
       tile: CatalogTile.fromJson(_requireMap(json, 'tile')),
@@ -308,9 +302,7 @@ class CatalogEntry {
         json['screenshots'],
         CatalogScreenshot.fromJson,
       ),
-      release: releaseJson is Map<String, dynamic>
-          ? CatalogRelease.fromJson(releaseJson)
-          : null,
+      release: releaseJson is Map<String, dynamic> ? CatalogRelease.fromJson(releaseJson) : null,
       changelogs: _parseObjectList(
         json['changelogs'],
         CatalogChangelog.fromJson,
@@ -396,9 +388,7 @@ class CatalogEntry {
       return catalogBaseUrl.resolve(variant.upstreamUrl);
     }
     final resolvedBase = catalogBaseUrl.resolve(apkBaseUrl);
-    final basePath = resolvedBase.path.endsWith('/')
-        ? resolvedBase.path
-        : '${resolvedBase.path}/';
+    final basePath = resolvedBase.path.endsWith('/') ? resolvedBase.path : '${resolvedBase.path}/';
     return resolvedBase.replace(
       path: '$basePath${variant.sha256}.apk',
       queryParameters: <String, String>{'r': intent},
@@ -424,12 +414,8 @@ class CatalogEntry {
       allowedSigningCerts: allowedSigningCerts,
       capabilities: capabilities,
       tile: tile.resolveUrls(baseUrl),
-      featureUrl: featureUrl == null
-          ? null
-          : baseUrl.resolve(featureUrl!).toString(),
-      screenshots: screenshots
-          .map((shot) => shot.resolveUrls(baseUrl))
-          .toList(),
+      featureUrl: featureUrl == null ? null : baseUrl.resolve(featureUrl!).toString(),
+      screenshots: screenshots.map((shot) => shot.resolveUrls(baseUrl)).toList(),
       release: release,
       changelogs: changelogs,
     );
@@ -588,10 +574,7 @@ class CatalogCapabilityTag {
 
   @override
   bool operator ==(Object other) {
-    return identical(this, other) ||
-        other is CatalogCapabilityTag &&
-            other.tag == tag &&
-            other.label == label;
+    return identical(this, other) || other is CatalogCapabilityTag && other.tag == tag && other.label == label;
   }
 
   @override
@@ -629,10 +612,7 @@ class CatalogCategoryFrame {
   @override
   bool operator ==(Object other) {
     return identical(this, other) ||
-        other is CatalogCategoryFrame &&
-            other.id == id &&
-            other.name == name &&
-            listEquals(other.entries, entries);
+        other is CatalogCategoryFrame && other.id == id && other.name == name && listEquals(other.entries, entries);
   }
 
   @override
@@ -661,8 +641,7 @@ class CatalogLanding {
 
   @override
   bool operator ==(Object other) {
-    return identical(this, other) ||
-        other is CatalogLanding && other.reason == reason && other.url == url;
+    return identical(this, other) || other is CatalogLanding && other.reason == reason && other.url == url;
   }
 
   @override
@@ -873,12 +852,8 @@ class CatalogVariant {
       abis: _parseStringList(json['abis']),
       minSdk: _requireInt(json, 'minSdk'),
       targetSdk: _requireInt(json, 'targetSdk'),
-      label: labelJson is Map<String, dynamic>
-          ? LocalizedText.fromJson(labelJson)
-          : null,
-      note: noteJson is Map<String, dynamic>
-          ? LocalizedText.fromJson(noteJson)
-          : null,
+      label: labelJson is Map<String, dynamic> ? LocalizedText.fromJson(labelJson) : null,
+      note: noteJson is Map<String, dynamic> ? LocalizedText.fromJson(noteJson) : null,
       upstreamUrl: _requireString(json, 'upstreamUrl'),
     );
   }
@@ -986,8 +961,7 @@ class CatalogChangelog {
 @immutable
 class LocalizedText {
   /// Creates a [LocalizedText] from [values].
-  LocalizedText(Map<String, String> values)
-    : values = Map<String, String>.unmodifiable(values);
+  LocalizedText(Map<String, String> values) : values = Map<String, String>.unmodifiable(values);
 
   /// Parses a [LocalizedText] from decoded JSON.
   ///
@@ -1035,8 +1009,7 @@ class LocalizedText {
 
   @override
   bool operator ==(Object other) {
-    return identical(this, other) ||
-        other is LocalizedText && mapEquals(other.values, values);
+    return identical(this, other) || other is LocalizedText && mapEquals(other.values, values);
   }
 
   @override
@@ -1051,8 +1024,7 @@ class LocalizedStringList {
   /// Creates a [LocalizedStringList] from [values].
   LocalizedStringList(Map<String, List<String>> values)
     : values = Map<String, List<String>>.unmodifiable(<String, List<String>>{
-        for (final entry in values.entries)
-          entry.key: List<String>.unmodifiable(entry.value),
+        for (final entry in values.entries) entry.key: List<String>.unmodifiable(entry.value),
       });
 
   /// Parses a [LocalizedStringList] from decoded JSON.

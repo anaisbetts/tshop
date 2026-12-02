@@ -21,11 +21,10 @@ void main() {
   });
 
   tearDown(() {
-    final messenger =
-        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-          ..setMockMethodCallHandler(_methodChannel, null)
-          ..setMockMethodCallHandler(_installEventsMethodChannel, null)
-          ..setMockMethodCallHandler(_gamepadHatMethodChannel, null);
+    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+      ..setMockMethodCallHandler(_methodChannel, null)
+      ..setMockMethodCallHandler(_installEventsMethodChannel, null)
+      ..setMockMethodCallHandler(_gamepadHatMethodChannel, null);
     // Reference kept explicit for readability; handlers cleared above.
     expect(messenger, isNotNull);
   });
@@ -38,23 +37,22 @@ void main() {
   test(
     'deviceInfo parses ABIs, sdkInt, PServiceBridge, and running app metadata',
     () async {
-      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-          .setMockMethodCallHandler(_methodChannel, (
-            call,
-          ) async {
-            recordedCalls.add(call);
-            if (call.method == 'deviceInfo') {
-              return <String, Object?>{
-                'supportedAbis': <String>['arm64-v8a', 'armeabi-v7a'],
-                'sdkInt': 35,
-                'hasPServiceBridge': true,
-                'appPackageName': 'dev.anais.tshop.staging',
-                'appVersionCode': 128,
-                'appVersionName': '0.1.0-staging',
-              };
-            }
-            return null;
-          });
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(_methodChannel, (
+        call,
+      ) async {
+        recordedCalls.add(call);
+        if (call.method == 'deviceInfo') {
+          return <String, Object?>{
+            'supportedAbis': <String>['arm64-v8a', 'armeabi-v7a'],
+            'sdkInt': 35,
+            'hasPServiceBridge': true,
+            'appPackageName': 'dev.anais.tshop.staging',
+            'appVersionCode': 128,
+            'appVersionName': '0.1.0-staging',
+          };
+        }
+        return null;
+      });
 
       final info = await services.deviceInfo();
       expect(
@@ -73,30 +71,29 @@ void main() {
   );
 
   test('scanInstalled parses packages and skips malformed entries', () async {
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(_methodChannel, (
-          call,
-        ) async {
-          recordedCalls.add(call);
-          if (call.method == 'scanInstalled') {
-            return <Object?>[
-              <String, Object?>{
-                'packageName': 'org.dolphinemu.dolphinemu',
-                'versionCode': 24090,
-                'signingSha256': 'aaa111',
-                'signingSha256s': <String>['aaa111', 'bbb222'],
-              },
-              <String, Object?>{
-                'packageName': 'com.retroarch',
-                'versionCode': 1234,
-                'signingSha256': 'ccc333',
-              },
-              'not-a-map',
-              <String, Object?>{'packageName': '', 'versionCode': 1},
-            ];
-          }
-          return null;
-        });
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(_methodChannel, (
+      call,
+    ) async {
+      recordedCalls.add(call);
+      if (call.method == 'scanInstalled') {
+        return <Object?>[
+          <String, Object?>{
+            'packageName': 'org.dolphinemu.dolphinemu',
+            'versionCode': 24090,
+            'signingSha256': 'aaa111',
+            'signingSha256s': <String>['aaa111', 'bbb222'],
+          },
+          <String, Object?>{
+            'packageName': 'com.retroarch',
+            'versionCode': 1234,
+            'signingSha256': 'ccc333',
+          },
+          'not-a-map',
+          <String, Object?>{'packageName': '', 'versionCode': 1},
+        ];
+      }
+      return null;
+    });
 
     final packages = await services.scanInstalled();
     expect(packages, const [
@@ -115,16 +112,15 @@ void main() {
   });
 
   test('canRequestPackageInstalls and openInstallPermissionSettings', () async {
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(_methodChannel, (
-          call,
-        ) async {
-          recordedCalls.add(call);
-          if (call.method == 'canRequestPackageInstalls') {
-            return true;
-          }
-          return null;
-        });
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(_methodChannel, (
+      call,
+    ) async {
+      recordedCalls.add(call);
+      if (call.method == 'canRequestPackageInstalls') {
+        return true;
+      }
+      return null;
+    });
 
     expect(await services.canRequestPackageInstalls(), isTrue);
     await services.openInstallPermissionSettings();
@@ -136,20 +132,19 @@ void main() {
   });
 
   test('installApkFile, confirmation controls, open, and uninstall', () async {
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(_methodChannel, (
-          call,
-        ) async {
-          recordedCalls.add(call);
-          switch (call.method) {
-            case 'launchPendingConfirmation':
-              return true;
-            case 'openInstalled':
-              return true;
-            default:
-              return null;
-          }
-        });
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(_methodChannel, (
+      call,
+    ) async {
+      recordedCalls.add(call);
+      switch (call.method) {
+        case 'launchPendingConfirmation':
+          return true;
+        case 'openInstalled':
+          return true;
+        default:
+          return null;
+      }
+    });
 
     await services.installApkFile(
       packageName: 'org.ppsspp.ppsspp',
@@ -183,13 +178,12 @@ void main() {
   });
 
   test('enqueueInstall accepts file URIs and rejects remote URIs', () async {
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(_methodChannel, (
-          call,
-        ) async {
-          recordedCalls.add(call);
-          return null;
-        });
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(_methodChannel, (
+      call,
+    ) async {
+      recordedCalls.add(call);
+      return null;
+    });
 
     await services.enqueueInstall(
       packageName: 'org.example.app',
@@ -294,20 +288,18 @@ void main() {
 }
 
 void _registerPassthroughEventChannel(MethodChannel channel) {
-  TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-      .setMockMethodCallHandler(channel, (call) async {
-        if (call.method == 'listen' || call.method == 'cancel') {
-          return null;
-        }
-        return null;
-      });
+  TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(channel, (call) async {
+    if (call.method == 'listen' || call.method == 'cancel') {
+      return null;
+    }
+    return null;
+  });
 }
 
 Future<void> _emitPlatformEvent(String channelName, Object? payload) async {
-  await TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-      .handlePlatformMessage(
-        channelName,
-        _codec.encodeSuccessEnvelope(payload),
-        (_) {},
-      );
+  await TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.handlePlatformMessage(
+    channelName,
+    _codec.encodeSuccessEnvelope(payload),
+    (_) {},
+  );
 }

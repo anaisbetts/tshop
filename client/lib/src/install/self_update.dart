@@ -57,9 +57,7 @@ CatalogEntry? buildSelfUpdateCatalogEntry({
     TshopChannel.dev => 'tShop Dev',
     TshopChannel.release => 'tShop',
   };
-  final summaryText = isRequired
-      ? 'Update required to load newer catalogs.'
-      : 'Update $displayName to ${available.versionName}.';
+  final summaryText = isRequired ? 'Update required to load newer catalogs.' : 'Update $displayName to ${available.versionName}.';
 
   final variant = CatalogVariant(
     sha256: available.sha256,

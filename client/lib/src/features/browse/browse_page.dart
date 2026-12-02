@@ -114,14 +114,11 @@ class BrowsePage extends HookConsumerWidget {
     final rows = compact ? browseCompactRows : browseLandscapeRows;
     final baseTileSize = compact ? browseCompactTileSize : TshopMetrics.tile;
     final gap = compact ? browseCompactTileGap : TshopMetrics.gap;
-    final tileRadius = compact
-        ? browseCompactTileRadius
-        : TshopMetrics.tileRadius;
+    final tileRadius = compact ? browseCompactTileRadius : TshopMetrics.tileRadius;
 
     final catalogState = catalogAsync.value;
     final isOfflineEmpty = catalogAsync.hasError && catalogState == null;
-    final isInitialLoading =
-        catalogAsync.isLoading && catalogState == null && !isOfflineEmpty;
+    final isInitialLoading = catalogAsync.isLoading && catalogState == null && !isOfflineEmpty;
     final isOffline = isOfflineEmpty || (catalogState?.isOffline ?? false);
     final activeQuery = effectiveSearchQuery.trim();
     final hasActiveQuery = activeQuery.isNotEmpty;
@@ -134,8 +131,7 @@ class BrowsePage extends HookConsumerWidget {
             locale: locale,
           );
     final hasRemoteIcons = shelves.any(
-      (shelf) =>
-          shelf.entries.any((entry) => entry.tile.iconUrl.trim().isNotEmpty),
+      (shelf) => shelf.entries.any((entry) => entry.tile.iconUrl.trim().isNotEmpty),
     );
     final cacheManager = hasRemoteIcons ? ref.watch(imageCacheProvider) : null;
 
@@ -163,8 +159,7 @@ class BrowsePage extends HookConsumerWidget {
       return tileKeysRef.value.putIfAbsent(packageName, GlobalKey.new);
     }
 
-    final latestSections = useRef<List<ShelfSection>>(sections)
-      ..value = sections;
+    final latestSections = useRef<List<ShelfSection>>(sections)..value = sections;
     final sectionsSignature = _sectionsSignature(sections);
     useEffect(() {
       if (listEquals(focusController.sections, sections)) {
@@ -178,9 +173,7 @@ class BrowsePage extends HookConsumerWidget {
       return null;
     }, <Object?>[sectionsSignature, focusController]);
 
-    final effectiveFocusedId =
-        focusController.focusedId != null &&
-            entryByPackage.containsKey(focusController.focusedId)
+    final effectiveFocusedId = focusController.focusedId != null && entryByPackage.containsKey(focusController.focusedId)
         ? focusController.focusedId
         : (shelves.isNotEmpty ? shelves.first.entries.first.packageName : null);
 
@@ -200,9 +193,7 @@ class BrowsePage extends HookConsumerWidget {
       return null;
     }, <Object?>[effectiveFocusedId, sectionsSignature]);
 
-    final focusedEntry = effectiveFocusedId == null
-        ? null
-        : entryByPackage[effectiveFocusedId];
+    final focusedEntry = effectiveFocusedId == null ? null : entryByPackage[effectiveFocusedId];
     final focusedResolved = focusedEntry == null
         ? null
         : resolveAppInstallState(
@@ -321,9 +312,7 @@ class BrowsePage extends HookConsumerWidget {
       isOfflineEmpty: isOfflineEmpty,
       hasShelves: shelves.isNotEmpty,
       hasActiveQuery: hasActiveQuery,
-      onOpenFocused: focusedEntry == null
-          ? null
-          : () => openEntryDetail(focusedEntry),
+      onOpenFocused: focusedEntry == null ? null : () => openEntryDetail(focusedEntry),
       onClearSearch: clearSearch,
       onRetry: retryCatalog,
     );
@@ -737,9 +726,7 @@ TshopInfoStrip _buildInfoStrip({
   if (focusedResolved == null || catalog == null) {
     return TshopInfoStrip(
       title: activeQuery.isNotEmpty ? 'No apps match “$activeQuery”' : 'Browse',
-      summary: activeQuery.isNotEmpty
-          ? 'Try a shorter word, or clear the search.'
-          : 'No apps are currently available in this catalog.',
+      summary: activeQuery.isNotEmpty ? 'Try a shorter word, or clear the search.' : 'No apps are currently available in this catalog.',
     );
   }
 
@@ -804,13 +791,11 @@ double _fitTileSize({
   if (!availableHeight.isFinite || availableHeight <= 0) {
     return baseTileSize;
   }
-  final needed =
-      TshopFrame.chromeHeight + rows * baseTileSize + (rows - 1) * gap;
+  final needed = TshopFrame.chromeHeight + rows * baseTileSize + (rows - 1) * gap;
   if (needed <= availableHeight) {
     return baseTileSize;
   }
-  final fitted =
-      (availableHeight - TshopFrame.chromeHeight - (rows - 1) * gap) / rows;
+  final fitted = (availableHeight - TshopFrame.chromeHeight - (rows - 1) * gap) / rows;
   return math.max(_minTileSize, fitted);
 }
 

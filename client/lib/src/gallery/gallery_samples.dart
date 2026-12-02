@@ -169,8 +169,7 @@ const sampleApps = <String, SampleApp>{
     backdrop: [Color(0xFFE9F1FF), Color(0xFFC9DCFF)],
     scale: 0.86,
     status: TileStatus.failed,
-    failure:
-        'Publisher host unreachable. Privacy Mode does not fall back to tShop.',
+    failure: 'Publisher host unreachable. Privacy Mode does not fall back to tShop.',
   ),
 };
 

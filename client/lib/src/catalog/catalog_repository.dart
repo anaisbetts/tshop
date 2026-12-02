@@ -207,10 +207,7 @@ class CatalogRepository {
 
     final newEtag = pointerResponse.headers.value('etag');
     final sameCatalogHash =
-        _lastPointer != null &&
-        _lastCatalog != null &&
-        _lastPointer!.catalogSha256.toLowerCase() ==
-            pointer.catalogSha256.toLowerCase();
+        _lastPointer != null && _lastCatalog != null && _lastPointer!.catalogSha256.toLowerCase() == pointer.catalogSha256.toLowerCase();
 
     if (!forceRefresh && sameCatalogHash) {
       _lastPointer = pointer;

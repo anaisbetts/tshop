@@ -120,9 +120,7 @@ class TshopTopBar extends StatelessWidget {
                   label: item.label,
                   active: item == destination,
                   count: item == TshopDestination.library ? libraryCount : 0,
-                  onTap: onDestination == null
-                      ? null
-                      : () => onDestination!(item),
+                  onTap: onDestination == null ? null : () => onDestination!(item),
                 ),
             ],
           ),
@@ -505,8 +503,7 @@ class _WifiPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_WifiPainter oldDelegate) =>
-      oldDelegate.online != online || oldDelegate.ink != ink;
+  bool shouldRepaint(_WifiPainter oldDelegate) => oldDelegate.online != online || oldDelegate.ink != ink;
 }
 
 class _BatteryPainter extends CustomPainter {

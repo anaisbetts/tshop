@@ -105,8 +105,7 @@ class BrowseTopBar extends StatelessWidget {
 
     return LayoutBuilder(
       builder: (context, constraints) {
-        if (!constraints.maxWidth.isFinite ||
-            constraints.maxWidth >= _minTopBarWidth) {
+        if (!constraints.maxWidth.isFinite || constraints.maxWidth >= _minTopBarWidth) {
           return bar;
         }
         return FittedBox(
@@ -150,9 +149,7 @@ class BrowseEmptyFrame extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = context.tshop;
-    final veilColor = tokens.brightness == Brightness.dark
-        ? tokens.wallBottom
-        : tokens.wallTop;
+    final veilColor = tokens.brightness == Brightness.dark ? tokens.wallBottom : tokens.wallTop;
 
     return Container(
       width: double.infinity,

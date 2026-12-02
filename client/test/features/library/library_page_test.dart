@@ -71,10 +71,8 @@ final class _FakeAppServices implements AppServices {
   final List<String> cancelledConfirmations = <String>[];
   int permissionSettingsOpens = 0;
 
-  final StreamController<InstallEvent> _installEvents =
-      StreamController<InstallEvent>.broadcast();
-  final StreamController<GamepadHatEvent> _hatEvents =
-      StreamController<GamepadHatEvent>.broadcast();
+  final StreamController<InstallEvent> _installEvents = StreamController<InstallEvent>.broadcast();
+  final StreamController<GamepadHatEvent> _hatEvents = StreamController<GamepadHatEvent>.broadcast();
 
   Future<void> close() async {
     await _installEvents.close();
@@ -232,8 +230,7 @@ void main() {
           packageName: 'com.unciv.app',
           name: 'Unciv',
           category: 'Games',
-          summary:
-              'An open-source take on Civilization V, made for small screens.',
+          summary: 'An open-source take on Civilization V, made for small screens.',
           iconAsset: 'assets/sample/icons/unciv.png',
           versionCode: 417,
           sha256: 'b' * 64,
@@ -380,9 +377,7 @@ void main() {
         await tester.pump();
         await tester.pump();
 
-        final frames = tester
-            .widgetList<TshopFrame>(find.byType(TshopFrame))
-            .toList();
+        final frames = tester.widgetList<TshopFrame>(find.byType(TshopFrame)).toList();
         expect(
           frames.map((frame) => frame.label).toList(),
           <String>['Queue', 'Updates available', 'Up to date', 'Other source'],
@@ -403,9 +398,7 @@ void main() {
 
         // Up to date and Other source tiles use TileContext.library so they
         // omit bottom-right check marks (and Other source is dimmed).
-        final allTiles = tester
-            .widgetList<TshopTile>(find.byType(TshopTile))
-            .toList();
+        final allTiles = tester.widgetList<TshopTile>(find.byType(TshopTile)).toList();
         final dolphinTile = allTiles.firstWhere(
           (tile) => tile.semanticLabel == 'Dolphin',
         );
@@ -495,9 +488,7 @@ void main() {
           downloader.requestedSha256s,
           containsAllInOrder(<String>['d' * 64, 'e' * 64]),
         );
-        final frames = tester
-            .widgetList<TshopFrame>(find.byType(TshopFrame))
-            .toList();
+        final frames = tester.widgetList<TshopFrame>(find.byType(TshopFrame)).toList();
         expect(frames.map((frame) => frame.label).toList(), <String>['Queue']);
         expect(frames.single.count, 2);
       },
@@ -513,8 +504,7 @@ void main() {
           packageName: 'com.unciv.app',
           name: 'Unciv',
           category: 'Games',
-          summary:
-              'An open-source take on Civilization V, made for small screens.',
+          summary: 'An open-source take on Civilization V, made for small screens.',
           iconAsset: 'assets/sample/icons/unciv.png',
           versionCode: 417,
           sha256: 'b' * 64,
@@ -1175,13 +1165,11 @@ GoRouter _buildTestRouter({
       ),
       GoRoute(
         path: '/library',
-        builder: (context, state) =>
-            LibraryPage(initialFocusedId: initialFocusedId),
+        builder: (context, state) => LibraryPage(initialFocusedId: initialFocusedId),
       ),
       GoRoute(
         path: '/settings',
-        builder: (context, state) =>
-            const Scaffold(body: Text('SETTINGS_ROUTE')),
+        builder: (context, state) => const Scaffold(body: Text('SETTINGS_ROUTE')),
       ),
       GoRoute(
         path: '/app/:packageName',
@@ -1257,8 +1245,7 @@ Widget _wrapTestApp({
     overrides: [
       talkerProvider.overrideWithValue(Talker()),
       tshopConfigProvider.overrideWithValue(
-        config ??
-            TshopConfig(catalogBaseUrl: Uri.parse('http://127.0.0.1:8787')),
+        config ?? TshopConfig(catalogBaseUrl: Uri.parse('http://127.0.0.1:8787')),
       ),
       appServicesProvider.overrideWithValue(services),
       apkDownloaderProvider.overrideWithValue(downloader),

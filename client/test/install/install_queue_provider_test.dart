@@ -89,10 +89,7 @@ void main() {
           entry.packageName,
         );
         expect(
-          container
-              .read(installQueueProvider)
-              .taskFor(entry.packageName)
-              ?.stage,
+          container.read(installQueueProvider).taskFor(entry.packageName)?.stage,
           InstallTaskStage.installing,
         );
         expect(
@@ -185,9 +182,7 @@ void main() {
         );
         await _pumpMicrotasks();
 
-        final awaiting = container
-            .read(installQueueProvider)
-            .taskFor(entry.packageName);
+        final awaiting = container.read(installQueueProvider).taskFor(entry.packageName);
         expect(awaiting?.stage, InstallTaskStage.awaitingConfirm);
         expect(awaiting?.sessionId, 42);
         expect(
@@ -195,9 +190,7 @@ void main() {
           AppCatalogStatus.awaitingConfirm,
         );
 
-        final launched = await container
-            .read(installQueueProvider.notifier)
-            .confirmPendingInstall(entry.packageName);
+        final launched = await container.read(installQueueProvider.notifier).confirmPendingInstall(entry.packageName);
         expect(launched, isTrue);
         expect(fakeServices.confirmedPackages, [entry.packageName]);
 
@@ -275,18 +268,14 @@ void main() {
             );
         await _pumpMicrotasks();
 
-        final failed = container
-            .read(installQueueProvider)
-            .taskFor(entry.packageName);
+        final failed = container.read(installQueueProvider).taskFor(entry.packageName);
         expect(failed?.stage, InstallTaskStage.failed);
         expect(failed?.needsInstallPermission, isFalse);
         expect(failed?.errorMessage, contains('SHA-256'));
         expect(fakeServices.installedFileCalls, isEmpty);
 
         // Dismiss removes failed item cleanly.
-        container
-            .read(installQueueProvider.notifier)
-            .dismissFailed(entry.packageName);
+        container.read(installQueueProvider.notifier).dismissFailed(entry.packageName);
         expect(
           container.read(installQueueProvider).taskFor(entry.packageName),
           isNull,
@@ -300,10 +289,7 @@ void main() {
             );
         await _pumpMicrotasks();
         expect(
-          container
-              .read(installQueueProvider)
-              .taskFor(entry.packageName)
-              ?.stage,
+          container.read(installQueueProvider).taskFor(entry.packageName)?.stage,
           InstallTaskStage.failed,
         );
 
@@ -312,10 +298,7 @@ void main() {
         await _pumpMicrotasks();
 
         expect(
-          container
-              .read(installQueueProvider)
-              .taskFor(entry.packageName)
-              ?.stage,
+          container.read(installQueueProvider).taskFor(entry.packageName)?.stage,
           InstallTaskStage.installing,
         );
         expect(fakeServices.installedFileCalls, hasLength(1));
@@ -363,9 +346,7 @@ void main() {
             );
         await _pumpMicrotasks();
 
-        final task = container
-            .read(installQueueProvider)
-            .taskFor(entry.packageName);
+        final task = container.read(installQueueProvider).taskFor(entry.packageName);
         expect(task?.stage, InstallTaskStage.failed);
         expect(task?.needsInstallPermission, isTrue);
         expect(fakeDownloader.requests, isEmpty);
@@ -559,10 +540,7 @@ void main() {
           'https://upstream.example/releases/priv.apk',
         );
         expect(
-          container
-              .read(installQueueProvider)
-              .taskFor(entry.packageName)
-              ?.stage,
+          container.read(installQueueProvider).taskFor(entry.packageName)?.stage,
           InstallTaskStage.failed,
         );
       },
@@ -780,14 +758,10 @@ void main() {
         await container.read(catalogProvider.future);
         await container.read(installedPackagesProvider.future);
 
-        await container
-            .read(installQueueProvider.notifier)
-            .enqueueInstall(entry);
+        await container.read(installQueueProvider.notifier).enqueueInstall(entry);
         await _pumpMicrotasks();
 
-        final task = container
-            .read(installQueueProvider)
-            .taskFor(entry.packageName);
+        final task = container.read(installQueueProvider).taskFor(entry.packageName);
         expect(task?.stage, InstallTaskStage.failed);
         expect(task?.needsInstallPermission, isFalse);
         expect(task?.errorMessage, isNotEmpty);
@@ -1111,8 +1085,7 @@ final class _FakeAppServices implements AppServices {
   final List<String> openedPackages = <String>[];
   final List<String> uninstalledPackages = <String>[];
 
-  final StreamController<InstallEvent> _installEventsController =
-      StreamController<InstallEvent>.broadcast();
+  final StreamController<InstallEvent> _installEventsController = StreamController<InstallEvent>.broadcast();
 
   void emitInstallEvent(InstallEvent event) {
     _installEventsController.add(event);
@@ -1159,8 +1132,7 @@ final class _FakeAppServices implements AppServices {
   Stream<InstallEvent> get installEvents => _installEventsController.stream;
 
   @override
-  Stream<GamepadHatEvent> get gamepadHatEvents =>
-      const Stream<GamepadHatEvent>.empty();
+  Stream<GamepadHatEvent> get gamepadHatEvents => const Stream<GamepadHatEvent>.empty();
 
   @override
   Future<void> enqueueInstall({

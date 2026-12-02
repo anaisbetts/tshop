@@ -42,6 +42,5 @@ class _PinstripePainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_PinstripePainter oldDelegate) =>
-      oldDelegate.color != color;
+  bool shouldRepaint(_PinstripePainter oldDelegate) => oldDelegate.color != color;
 }

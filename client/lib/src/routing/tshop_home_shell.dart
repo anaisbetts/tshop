@@ -46,13 +46,10 @@ class TshopHomeShell extends HookConsumerWidget {
     final clockText = _useShellClockText();
 
     final disableAnimations = MediaQuery.disableAnimationsOf(context);
-    final compact =
-        MediaQuery.sizeOf(context).width < browseCompactWidthBreakpoint;
+    final compact = MediaQuery.sizeOf(context).width < browseCompactWidthBreakpoint;
     final catalogState = catalogAsync.value;
     final hasCatalog = catalogState != null;
-    final isOffline =
-        (catalogAsync.hasError && !hasCatalog) ||
-        (catalogState?.isOffline ?? false);
+    final isOffline = (catalogAsync.hasError && !hasCatalog) || (catalogState?.isOffline ?? false);
     final activeQuery = searchQuery.value.trim();
 
     void animateToTab(TshopDestination target) {
@@ -159,9 +156,7 @@ class TshopHomeShell extends HookConsumerWidget {
                         destination: activeDestination,
                         libraryCount: libraryBadgeCount,
                         online: !isOffline,
-                        showSearch:
-                            activeDestination == TshopDestination.browse &&
-                            hasCatalog,
+                        showSearch: activeDestination == TshopDestination.browse && hasCatalog,
                         compact: compact,
                         query: activeQuery,
                         time: clockText,
@@ -186,29 +181,21 @@ class TshopHomeShell extends HookConsumerWidget {
                             child: switch (TshopDestination.values[index]) {
                               TshopDestination.browse => BrowsePage(
                                 embedded: true,
-                                isActive:
-                                    activeDestination ==
-                                    TshopDestination.browse,
+                                isActive: activeDestination == TshopDestination.browse,
                                 searchQuery: searchQuery.value,
                                 isSearchOpen: isSearchOpen.value,
-                                onSearchQueryChanged: (value) =>
-                                    searchQuery.value = value,
-                                onSearchOpenChanged: (open) =>
-                                    isSearchOpen.value = open,
+                                onSearchQueryChanged: (value) => searchQuery.value = value,
+                                onSearchOpenChanged: (open) => isSearchOpen.value = open,
                                 onDestination: selectDestination,
                               ),
                               TshopDestination.library => LibraryPage(
                                 embedded: true,
-                                isActive:
-                                    activeDestination ==
-                                    TshopDestination.library,
+                                isActive: activeDestination == TshopDestination.library,
                                 onDestination: selectDestination,
                               ),
                               TshopDestination.settings => SettingsStubPage(
                                 embedded: true,
-                                isActive:
-                                    activeDestination ==
-                                    TshopDestination.settings,
+                                isActive: activeDestination == TshopDestination.settings,
                                 onDestination: selectDestination,
                               ),
                             },
@@ -221,8 +208,7 @@ class TshopHomeShell extends HookConsumerWidget {
               ),
             ),
           ),
-          if (activeDestination == TshopDestination.browse &&
-              isSearchOpen.value)
+          if (activeDestination == TshopDestination.browse && isSearchOpen.value)
             BrowseSearchOverlay(
               initialQuery: searchQuery.value,
               onCommit: (value) {

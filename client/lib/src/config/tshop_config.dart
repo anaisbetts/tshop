@@ -23,8 +23,7 @@ const String _trustedPublicKeyDefine = String.fromEnvironment(
 const String defaultDebugWebCatalogBaseUrl = 'http://127.0.0.1:8787';
 
 /// Default catalog origin used for local dev Android device builds.
-const String defaultDebugDeviceCatalogBaseUrl =
-    'http://tisiphone.snowy-sole.ts.net:8787';
+const String defaultDebugDeviceCatalogBaseUrl = 'http://tisiphone.snowy-sole.ts.net:8787';
 
 /// Default catalog origin used for Staging builds (`main` branch).
 const String defaultStagingCatalogBaseUrl = 'https://staging.tshop.dev';
@@ -33,9 +32,7 @@ const String defaultStagingCatalogBaseUrl = 'https://staging.tshop.dev';
 const String defaultReleaseCatalogBaseUrl = 'https://tshop.dev';
 
 /// Default HTTP User-Agent string sent by tShop clients.
-const String tshopUserAgent = kIsWeb
-    ? 'tShop/1.0.0 (Web)'
-    : 'tShop/1.0.0 (Android)';
+const String tshopUserAgent = kIsWeb ? 'tShop/1.0.0 (Web)' : 'tShop/1.0.0 (Android)';
 
 /// Release channel determining catalog origin, signing keys, and self-updates.
 enum TshopChannel {
@@ -107,8 +104,7 @@ class TshopConfig {
     final rawChannel = (channelOverride ?? _channelDefine).trim();
     final channel = _resolveChannel(rawChannel, isReleaseMode: release);
 
-    final urlOverride = (catalogBaseUrlOverride ?? _catalogBaseUrlDefine)
-        .trim();
+    final urlOverride = (catalogBaseUrlOverride ?? _catalogBaseUrlDefine).trim();
     final rawUrl = urlOverride.isNotEmpty
         ? urlOverride
         : _defaultCatalogBaseUrl(
@@ -118,17 +114,13 @@ class TshopConfig {
           );
 
     final keyId = (trustedKeyIdOverride ?? _trustedKeyIdDefine).trim();
-    final publicKey = (trustedPublicKeyOverride ?? _trustedPublicKeyDefine)
-        .trim();
-    final extraKeys = (keyId.isNotEmpty && publicKey.isNotEmpty)
-        ? <String, String>{keyId: publicKey}
-        : const <String, String>{};
+    final publicKey = (trustedPublicKeyOverride ?? _trustedPublicKeyDefine).trim();
+    final extraKeys = (keyId.isNotEmpty && publicKey.isNotEmpty) ? <String, String>{keyId: publicKey} : const <String, String>{};
 
     return TshopConfig(
       catalogBaseUrl: Uri.parse(rawUrl),
       channel: channel,
-      userAgent:
-          userAgent ?? _defaultUserAgent(isWeb: web, targetPlatform: platform),
+      userAgent: userAgent ?? _defaultUserAgent(isWeb: web, targetPlatform: platform),
       extraTrustedCatalogKeys: extraKeys,
     );
   }
@@ -211,9 +203,7 @@ String _defaultCatalogBaseUrl({
 }) {
   return switch (channel) {
     TshopChannel.dev =>
-      (isWeb || targetPlatform != TargetPlatform.android)
-          ? defaultDebugWebCatalogBaseUrl
-          : defaultDebugDeviceCatalogBaseUrl,
+      (isWeb || targetPlatform != TargetPlatform.android) ? defaultDebugWebCatalogBaseUrl : defaultDebugDeviceCatalogBaseUrl,
     TshopChannel.staging => defaultStagingCatalogBaseUrl,
     TshopChannel.release => defaultReleaseCatalogBaseUrl,
   };

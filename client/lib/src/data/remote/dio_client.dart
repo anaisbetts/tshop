@@ -10,8 +10,7 @@ final dioProvider = Provider<Dio>((ref) {
     TalkerDioLogger(
       talker: ref.watch(talkerProvider),
       settings: TalkerDioLoggerSettings(
-        responseFilter: (response) =>
-            response.requestOptions.responseType != ResponseType.bytes,
+        responseFilter: (response) => response.requestOptions.responseType != ResponseType.bytes,
       ),
     ),
   );

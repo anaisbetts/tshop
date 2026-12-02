@@ -739,8 +739,7 @@ TshopInfoStrip _infoStrip(WidgetTester tester) {
 Future<GoRouter> _pumpBrowseApp(
   WidgetTester tester, {
   required _FakeCatalogNotifier catalogNotifier,
-  Map<String, InstalledPackage> installedPackages =
-      const <String, InstalledPackage>{},
+  Map<String, InstalledPackage> installedPackages = const <String, InstalledPackage>{},
   InstallQueueState? installQueueState,
   Set<String> metCapabilities = const <String>{},
 }) async {
@@ -757,13 +756,11 @@ Future<GoRouter> _pumpBrowseApp(
       ),
       GoRoute(
         path: '/library',
-        builder: (context, state) =>
-            const Scaffold(body: Center(child: Text('Route: /library'))),
+        builder: (context, state) => const Scaffold(body: Center(child: Text('Route: /library'))),
       ),
       GoRoute(
         path: '/settings',
-        builder: (context, state) =>
-            const Scaffold(body: Center(child: Text('Route: /settings'))),
+        builder: (context, state) => const Scaffold(body: Center(child: Text('Route: /settings'))),
       ),
       GoRoute(
         path: '/app/:packageName',
@@ -1023,8 +1020,7 @@ final class _FakeCatalogNotifier extends CatalogNotifier {
   Future<CatalogState> build() async {
     return switch (_initial) {
       AsyncData<CatalogState>(:final value) => value,
-      AsyncError<CatalogState>(:final error, :final stackTrace) =>
-        Error.throwWithStackTrace(error, stackTrace),
+      AsyncError<CatalogState>(:final error, :final stackTrace) => Error.throwWithStackTrace(error, stackTrace),
       AsyncLoading<CatalogState>() => Completer<CatalogState>().future,
     };
   }
@@ -1080,8 +1076,7 @@ final class _FakeAppServices implements AppServices {
   Future<Set<String>> metCapabilities() async => capabilities;
 
   @override
-  Future<bool> canRequestPackageInstalls() =>
-      _delegate.canRequestPackageInstalls();
+  Future<bool> canRequestPackageInstalls() => _delegate.canRequestPackageInstalls();
 
   @override
   Future<void> installApkFile({
@@ -1090,19 +1085,16 @@ final class _FakeAppServices implements AppServices {
   }) => _delegate.installApkFile(packageName: packageName, filePath: filePath);
 
   @override
-  Future<bool> launchPendingConfirmation({required String packageName}) =>
-      _delegate.launchPendingConfirmation(packageName: packageName);
+  Future<bool> launchPendingConfirmation({required String packageName}) => _delegate.launchPendingConfirmation(packageName: packageName);
 
   @override
-  Future<void> cancelPendingConfirmation({required String packageName}) =>
-      _delegate.cancelPendingConfirmation(packageName: packageName);
+  Future<void> cancelPendingConfirmation({required String packageName}) => _delegate.cancelPendingConfirmation(packageName: packageName);
 
   @override
   Stream<InstallEvent> get installEvents => const Stream<InstallEvent>.empty();
 
   @override
-  Stream<GamepadHatEvent> get gamepadHatEvents =>
-      const Stream<GamepadHatEvent>.empty();
+  Stream<GamepadHatEvent> get gamepadHatEvents => const Stream<GamepadHatEvent>.empty();
 
   @override
   Future<void> enqueueInstall({
@@ -1111,22 +1103,17 @@ final class _FakeAppServices implements AppServices {
   }) => _delegate.enqueueInstall(packageName: packageName, apk: apk);
 
   @override
-  Future<void> enqueueUninstall({required String packageName}) =>
-      _delegate.enqueueUninstall(packageName: packageName);
+  Future<void> enqueueUninstall({required String packageName}) => _delegate.enqueueUninstall(packageName: packageName);
 
   @override
-  Future<void> openInstalled({required String packageName}) =>
-      _delegate.openInstalled(packageName: packageName);
+  Future<void> openInstalled({required String packageName}) => _delegate.openInstalled(packageName: packageName);
 
   @override
-  Future<void> notifyUpdates({required int count}) =>
-      _delegate.notifyUpdates(count: count);
+  Future<void> notifyUpdates({required int count}) => _delegate.notifyUpdates(count: count);
 
   @override
-  Future<void> openInstallPermissionSettings() =>
-      _delegate.openInstallPermissionSettings();
+  Future<void> openInstallPermissionSettings() => _delegate.openInstallPermissionSettings();
 
   @override
-  Future<void> requestNotificationPermission() =>
-      _delegate.requestNotificationPermission();
+  Future<void> requestNotificationPermission() => _delegate.requestNotificationPermission();
 }

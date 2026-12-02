@@ -150,44 +150,43 @@ void main() {
       final mapper = GamepadActionMapper(clock: () => now);
       addTearDown(mapper.dispose);
 
-      final nonRepeating =
-          <(PhysicalKeyboardKey, LogicalKeyboardKey, GamepadAction)>[
-            (
-              PhysicalKeyboardKey.enter,
-              LogicalKeyboardKey.gameButtonA,
-              GamepadAction.confirm,
-            ),
-            (
-              PhysicalKeyboardKey.escape,
-              LogicalKeyboardKey.gameButtonB,
-              GamepadAction.back,
-            ),
-            (
-              PhysicalKeyboardKey.keyX,
-              LogicalKeyboardKey.gameButtonX,
-              GamepadAction.secondary,
-            ),
-            (
-              PhysicalKeyboardKey.keyY,
-              LogicalKeyboardKey.gameButtonY,
-              GamepadAction.searchOrRetry,
-            ),
-            (
-              PhysicalKeyboardKey.keyQ,
-              LogicalKeyboardKey.gameButtonLeft1,
-              GamepadAction.tabPrev,
-            ),
-            (
-              PhysicalKeyboardKey.keyE,
-              LogicalKeyboardKey.gameButtonRight1,
-              GamepadAction.tabNext,
-            ),
-            (
-              PhysicalKeyboardKey.f1,
-              LogicalKeyboardKey.gameButtonStart,
-              GamepadAction.menu,
-            ),
-          ];
+      final nonRepeating = <(PhysicalKeyboardKey, LogicalKeyboardKey, GamepadAction)>[
+        (
+          PhysicalKeyboardKey.enter,
+          LogicalKeyboardKey.gameButtonA,
+          GamepadAction.confirm,
+        ),
+        (
+          PhysicalKeyboardKey.escape,
+          LogicalKeyboardKey.gameButtonB,
+          GamepadAction.back,
+        ),
+        (
+          PhysicalKeyboardKey.keyX,
+          LogicalKeyboardKey.gameButtonX,
+          GamepadAction.secondary,
+        ),
+        (
+          PhysicalKeyboardKey.keyY,
+          LogicalKeyboardKey.gameButtonY,
+          GamepadAction.searchOrRetry,
+        ),
+        (
+          PhysicalKeyboardKey.keyQ,
+          LogicalKeyboardKey.gameButtonLeft1,
+          GamepadAction.tabPrev,
+        ),
+        (
+          PhysicalKeyboardKey.keyE,
+          LogicalKeyboardKey.gameButtonRight1,
+          GamepadAction.tabNext,
+        ),
+        (
+          PhysicalKeyboardKey.f1,
+          LogicalKeyboardKey.gameButtonStart,
+          GamepadAction.menu,
+        ),
+      ];
 
       for (final (physical, logical, expected) in nonRepeating) {
         expect(mapper.handleKeyEvent(_down(physical, logical)), expected);
@@ -350,9 +349,7 @@ void main() {
 
       expect(container.read(padButtonLayoutProvider), PadButtonLayout.nintendo);
 
-      container
-          .read(padButtonLayoutProvider.notifier)
-          .setLayout(PadButtonLayout.xbox);
+      container.read(padButtonLayoutProvider.notifier).setLayout(PadButtonLayout.xbox);
       expect(container.read(padButtonLayoutProvider), PadButtonLayout.xbox);
 
       container.read(padButtonLayoutProvider.notifier).toggle();

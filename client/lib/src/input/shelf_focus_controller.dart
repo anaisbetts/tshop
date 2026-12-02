@@ -70,19 +70,14 @@ final class ShelfSection {
 
   @override
   bool operator ==(Object other) {
-    return identical(this, other) ||
-        (other is ShelfSection &&
-            other.id == id &&
-            other.rows == rows &&
-            listEquals(other.itemIds, itemIds));
+    return identical(this, other) || (other is ShelfSection && other.id == id && other.rows == rows && listEquals(other.itemIds, itemIds));
   }
 
   @override
   int get hashCode => Object.hash(id, rows, Object.hashAll(itemIds));
 
   @override
-  String toString() =>
-      'ShelfSection(id: $id, rows: $rows, itemIds: ${itemIds.length})';
+  String toString() => 'ShelfSection(id: $id, rows: $rows, itemIds: ${itemIds.length})';
 }
 
 /// Hand-rolled neighbour-graph focus controller for column-major framed
@@ -150,21 +145,13 @@ final class ShelfFocusController extends ChangeNotifier {
     final prevFocusedId = _focusedId;
     final prevSectionIndex = _focusedSectionIndex;
     final prevItemIndex = _focusedItemIndex;
-    final prevSectionId =
-        prevSectionIndex != null && prevSectionIndex < _sections.length
-        ? _sections[prevSectionIndex].id
-        : null;
-    final prevCursor = prevFocusedId == null
-        ? null
-        : _cursorForId(_sections, prevFocusedId);
+    final prevSectionId = prevSectionIndex != null && prevSectionIndex < _sections.length ? _sections[prevSectionIndex].id : null;
+    final prevCursor = prevFocusedId == null ? null : _cursorForId(_sections, prevFocusedId);
 
     _sections = List<ShelfSection>.unmodifiable(sections);
 
     if (_firstNonEmptySectionIndex(_sections) == null) {
-      final changed =
-          _focusedId != null ||
-          _focusedSectionIndex != null ||
-          _focusedItemIndex != null;
+      final changed = _focusedId != null || _focusedSectionIndex != null || _focusedItemIndex != null;
       _focusedId = null;
       _focusedSectionIndex = null;
       _focusedItemIndex = null;
@@ -180,9 +167,7 @@ final class ShelfFocusController extends ChangeNotifier {
       if (preserved != null) {
         final newSectionId = _sections[preserved.sectionIndex].id;
         final movedSection = prevSectionId != newSectionId;
-        final changed =
-            _focusedSectionIndex != preserved.sectionIndex ||
-            _focusedItemIndex != preserved.itemIndex;
+        final changed = _focusedSectionIndex != preserved.sectionIndex || _focusedItemIndex != preserved.itemIndex;
         _applyCursor(preserved, syncPreferredRow: movedSection);
         if (changed) {
           notifyListeners();
@@ -244,9 +229,7 @@ final class ShelfFocusController extends ChangeNotifier {
       return false;
     }
 
-    final current = _focusedId == null
-        ? null
-        : _cursorForId(_sections, _focusedId!);
+    final current = _focusedId == null ? null : _cursorForId(_sections, _focusedId!);
     if (current == null) {
       final first = _firstCursor(_sections)!;
       _applyCursor(first, syncPreferredRow: true);
@@ -345,10 +328,7 @@ final class ShelfFocusController extends ChangeNotifier {
     if (next == null) {
       return false;
     }
-    final changed =
-        next.id != _focusedId ||
-        next.sectionIndex != _focusedSectionIndex ||
-        next.itemIndex != _focusedItemIndex;
+    final changed = next.id != _focusedId || next.sectionIndex != _focusedSectionIndex || next.itemIndex != _focusedItemIndex;
     _applyCursor(next, syncPreferredRow: syncRow);
     if (changed) {
       notifyListeners();
@@ -365,10 +345,7 @@ final class ShelfFocusController extends ChangeNotifier {
     if (cursor == null) {
       return false;
     }
-    final changed =
-        _focusedId != cursor.id ||
-        _focusedSectionIndex != cursor.sectionIndex ||
-        _focusedItemIndex != cursor.itemIndex;
+    final changed = _focusedId != cursor.id || _focusedSectionIndex != cursor.sectionIndex || _focusedItemIndex != cursor.itemIndex;
     _applyCursor(cursor, syncPreferredRow: true);
     if (changed) {
       notifyListeners();
@@ -522,11 +499,7 @@ _ShelfCursor? _findNearestCursor(
     }
   }
 
-  for (
-    var i = math.min(prevSectionIndex - 1, sections.length - 1);
-    i >= 0;
-    i--
-  ) {
+  for (var i = math.min(prevSectionIndex - 1, sections.length - 1); i >= 0; i--) {
     if (sections[i].isNotEmpty) {
       return _cursorAt(
         sections,

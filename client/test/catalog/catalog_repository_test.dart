@@ -440,10 +440,7 @@ void main() {
       expect(initialState.isOffline, isFalse);
       expect(initialState.isRefreshing, isFalse);
       expect(
-        container
-            .read(catalogEntryProvider('dev.anais.thorwayfinder'))
-            ?.name
-            .resolve(),
+        container.read(catalogEntryProvider('dev.anais.thorwayfinder'))?.name.resolve(),
         'Thor Wayfinder v1',
       );
       expect(container.read(catalogEntryProvider('missing.pkg')), isNull);
@@ -454,10 +451,7 @@ void main() {
       final refreshedState = container.read(catalogProvider).requireValue;
       expect(refreshedState.isRefreshing, isFalse);
       expect(
-        container
-            .read(catalogEntryProvider('dev.anais.thorwayfinder'))
-            ?.name
-            .resolve(),
+        container.read(catalogEntryProvider('dev.anais.thorwayfinder'))?.name.resolve(),
         'Thor Wayfinder v2',
       );
     });

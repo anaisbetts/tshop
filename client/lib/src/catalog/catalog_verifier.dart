@@ -13,15 +13,13 @@ const int supportedPointerSchemaVersion = 1;
 const String devSigningKeyId = 'tshop-dev-1';
 
 /// Base64 raw 32-byte Ed25519 public key for [devSigningKeyId].
-const String devSigningPublicKeyBase64 =
-    'PG5qENnTcJnK4l2/yE8TMIH2W6ElxZ/b8OdNDdd3EF8=';
+const String devSigningPublicKeyBase64 = 'PG5qENnTcJnK4l2/yE8TMIH2W6ElxZ/b8OdNDdd3EF8=';
 
 /// Staging Ed25519 key identifier burned into Staging builds.
 const String stagingSigningKeyId = 'tshop-2026-11-30';
 
 /// Base64 raw 32-byte Ed25519 public key for [stagingSigningKeyId].
-const String stagingSigningPublicKeyBase64 =
-    'iG11H92PIst5XqlMPa6zhWwmS6esMtZ8yKKGE59FBOo=';
+const String stagingSigningPublicKeyBase64 = 'iG11H92PIst5XqlMPa6zhWwmS6esMtZ8yKKGE59FBOo=';
 
 const int _ed25519PublicKeyLength = 32;
 const int _ed25519SignatureLength = 64;
@@ -65,8 +63,7 @@ class CatalogVerificationException implements Exception {
   final String message;
 
   @override
-  String toString() =>
-      'CatalogVerificationException(${failure.name}): $message';
+  String toString() => 'CatalogVerificationException(${failure.name}): $message';
 }
 
 /// Verifies signed `pointer.json` documents and catalog payload digests.
@@ -153,8 +150,7 @@ class CatalogVerifier {
       );
     }
 
-    if (previousGeneratedAt != null &&
-        pointer.generatedAt.isBefore(previousGeneratedAt)) {
+    if (previousGeneratedAt != null && pointer.generatedAt.isBefore(previousGeneratedAt)) {
       throw CatalogVerificationException(
         CatalogVerificationFailure.downgradeDetected,
         'Pointer generatedAt (${pointer.generatedAtRaw}) is older than '
@@ -203,11 +199,7 @@ Map<String, String> defaultTrustedCatalogKeys({
   bool? isReleaseMode,
   Map<String, String> extraKeys = const <String, String>{},
 }) {
-  final effectiveChannel =
-      channel ??
-      ((isReleaseMode ?? kReleaseMode)
-          ? TshopChannel.release
-          : TshopChannel.dev);
+  final effectiveChannel = channel ?? ((isReleaseMode ?? kReleaseMode) ? TshopChannel.release : TshopChannel.dev);
   final builtIn = switch (effectiveChannel) {
     TshopChannel.dev => const <String, String>{
       devSigningKeyId: devSigningPublicKeyBase64,

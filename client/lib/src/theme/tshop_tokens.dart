@@ -304,8 +304,7 @@ class TshopTokens extends ThemeExtension<TshopTokens> {
   TshopTokens lerp(TshopTokens? other, double t) {
     if (other == null) return this;
     Color c(Color a, Color b) => Color.lerp(a, b, t)!;
-    List<BoxShadow> s(List<BoxShadow> a, List<BoxShadow> b) =>
-        BoxShadow.lerpList(a, b, t)!;
+    List<BoxShadow> s(List<BoxShadow> a, List<BoxShadow> b) => BoxShadow.lerpList(a, b, t)!;
     return TshopTokens(
       brightness: t < 0.5 ? brightness : other.brightness,
       wallTop: c(wallTop, other.wallTop),
@@ -335,6 +334,5 @@ class TshopTokens extends ThemeExtension<TshopTokens> {
 /// Shorthand for the current [TshopTokens].
 extension TshopTokensContext on BuildContext {
   /// Tokens for the nearest [Theme]; falls back to [TshopTokens.day].
-  TshopTokens get tshop =>
-      Theme.of(this).extension<TshopTokens>() ?? TshopTokens.day;
+  TshopTokens get tshop => Theme.of(this).extension<TshopTokens>() ?? TshopTokens.day;
 }

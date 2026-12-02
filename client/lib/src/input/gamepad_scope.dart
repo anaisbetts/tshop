@@ -56,8 +56,7 @@ class TshopGamepadScope extends HookConsumerWidget {
 
     final activeMapper = mapper ?? ownedMapper;
     final onActionRef = useRef(onAction)..value = onAction;
-    final ignoreImeRef = useRef(ignoreWhenTextInputFocused)
-      ..value = ignoreWhenTextInputFocused;
+    final ignoreImeRef = useRef(ignoreWhenTextInputFocused)..value = ignoreWhenTextInputFocused;
 
     useEffect(() {
       if (!isActive) {

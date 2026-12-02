@@ -158,8 +158,7 @@ void main() {
 }
 
 final class _FakeHatAppServices implements AppServices {
-  _FakeHatAppServices(this._hatStream)
-    : _delegate = StubAppServices(talker: Talker());
+  _FakeHatAppServices(this._hatStream) : _delegate = StubAppServices(talker: Talker());
 
   final Stream<GamepadHatEvent> _hatStream;
   final StubAppServices _delegate;
@@ -177,8 +176,7 @@ final class _FakeHatAppServices implements AppServices {
   Future<Set<String>> metCapabilities() => _delegate.metCapabilities();
 
   @override
-  Future<bool> canRequestPackageInstalls() =>
-      _delegate.canRequestPackageInstalls();
+  Future<bool> canRequestPackageInstalls() => _delegate.canRequestPackageInstalls();
 
   @override
   Future<void> installApkFile({
@@ -187,12 +185,10 @@ final class _FakeHatAppServices implements AppServices {
   }) => _delegate.installApkFile(packageName: packageName, filePath: filePath);
 
   @override
-  Future<bool> launchPendingConfirmation({required String packageName}) =>
-      _delegate.launchPendingConfirmation(packageName: packageName);
+  Future<bool> launchPendingConfirmation({required String packageName}) => _delegate.launchPendingConfirmation(packageName: packageName);
 
   @override
-  Future<void> cancelPendingConfirmation({required String packageName}) =>
-      _delegate.cancelPendingConfirmation(packageName: packageName);
+  Future<void> cancelPendingConfirmation({required String packageName}) => _delegate.cancelPendingConfirmation(packageName: packageName);
 
   @override
   Stream<InstallEvent> get installEvents => _delegate.installEvents;
@@ -207,22 +203,17 @@ final class _FakeHatAppServices implements AppServices {
   }) => _delegate.enqueueInstall(packageName: packageName, apk: apk);
 
   @override
-  Future<void> enqueueUninstall({required String packageName}) =>
-      _delegate.enqueueUninstall(packageName: packageName);
+  Future<void> enqueueUninstall({required String packageName}) => _delegate.enqueueUninstall(packageName: packageName);
 
   @override
-  Future<void> openInstalled({required String packageName}) =>
-      _delegate.openInstalled(packageName: packageName);
+  Future<void> openInstalled({required String packageName}) => _delegate.openInstalled(packageName: packageName);
 
   @override
-  Future<void> notifyUpdates({required int count}) =>
-      _delegate.notifyUpdates(count: count);
+  Future<void> notifyUpdates({required int count}) => _delegate.notifyUpdates(count: count);
 
   @override
-  Future<void> openInstallPermissionSettings() =>
-      _delegate.openInstallPermissionSettings();
+  Future<void> openInstallPermissionSettings() => _delegate.openInstallPermissionSettings();
 
   @override
-  Future<void> requestNotificationPermission() =>
-      _delegate.requestNotificationPermission();
+  Future<void> requestNotificationPermission() => _delegate.requestNotificationPermission();
 }

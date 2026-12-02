@@ -119,8 +119,7 @@ void main() {
       final config = TshopConfig.fromEnvironment(
         channelOverride: 'staging',
         trustedKeyIdOverride: 'tshop-staging-next',
-        trustedPublicKeyOverride:
-            'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=',
+        trustedPublicKeyOverride: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=',
       );
 
       expect(config.extraTrustedCatalogKeys, <String, String>{

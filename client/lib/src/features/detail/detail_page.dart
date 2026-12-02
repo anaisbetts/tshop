@@ -50,19 +50,11 @@ const double _headerBottomMarginExpanded = 8;
 const double _headerBottomMarginCollapsed = 6;
 const double _headerHorizontalInsetExpanded = 20;
 const double _headerHorizontalInsetCollapsed = 14;
-const double _wideHeaderMaxExtent =
-    _wideHeaderTopExpanded + _wideTileExpanded + _headerBottomMarginExpanded;
+const double _wideHeaderMaxExtent = _wideHeaderTopExpanded + _wideTileExpanded + _headerBottomMarginExpanded;
 const double _compactHeaderMaxExtent =
-    _compactHeaderTopExpanded +
-    _compactTileExpanded +
-    _compactHeaderActionGap +
-    _primaryActionHeight +
-    _headerBottomMarginExpanded;
+    _compactHeaderTopExpanded + _compactTileExpanded + _compactHeaderActionGap + _primaryActionHeight + _headerBottomMarginExpanded;
 const double _headerMinExtent =
-    _headerTopCollapsed +
-    _headerCardVerticalPadCollapsed * 2 +
-    _headerCollapsedContentHeight +
-    _headerBottomMarginCollapsed;
+    _headerTopCollapsed + _headerCardVerticalPadCollapsed * 2 + _headerCollapsedContentHeight + _headerBottomMarginCollapsed;
 
 const double _wideShotWidth = 156;
 const double _compactShotWidth = 150;
@@ -115,8 +107,7 @@ final class DetailFocusScreenshot extends DetailFocusZone {
   final int index;
 
   @override
-  bool operator ==(Object other) =>
-      other is DetailFocusScreenshot && other.index == index;
+  bool operator ==(Object other) => other is DetailFocusScreenshot && other.index == index;
 
   @override
   int get hashCode => Object.hash(runtimeType, index);
@@ -152,17 +143,13 @@ class DetailPage extends HookConsumerWidget {
     final shotsScrollController = useScrollController();
     final pageScrollController = useScrollController();
 
-    final screenshots =
-        appState?.entry.screenshots ?? const <CatalogScreenshot>[];
+    final screenshots = appState?.entry.screenshots ?? const <CatalogScreenshot>[];
     final compact = MediaQuery.sizeOf(context).width < _compactWidthBreakpoint;
     final shotWidth = compact ? _compactShotWidth : _wideShotWidth;
     final shotHeight = shotWidth / _shotAspectRatio;
-    final headerMaxExtent = compact
-        ? _compactHeaderMaxExtent
-        : _wideHeaderMaxExtent;
+    final headerMaxExtent = compact ? _compactHeaderMaxExtent : _wideHeaderMaxExtent;
     final collapseExtent = headerMaxExtent - _headerMinExtent;
-    final screenshotsHiddenOffset =
-        collapseExtent + _screenshotStripTopPad + shotHeight * 0.55;
+    final screenshotsHiddenOffset = collapseExtent + _screenshotStripTopPad + shotHeight * 0.55;
 
     useEffect(() {
       if (pageScrollController.hasClients) {
@@ -188,8 +175,7 @@ class DetailPage extends HookConsumerWidget {
         if (!pageScrollController.hasClients) {
           return;
         }
-        if (pageScrollController.offset >= screenshotsHiddenOffset &&
-            focus.value is DetailFocusScreenshot) {
+        if (pageScrollController.offset >= screenshotsHiddenOffset && focus.value is DetailFocusScreenshot) {
           focus.value = const DetailFocusPrimaryAction();
         }
       }
@@ -215,9 +201,7 @@ class DetailPage extends HookConsumerWidget {
       try {
         await launcher(uri);
       } on Object catch (error, stackTrace) {
-        ref
-            .read(talkerProvider)
-            .warning('Failed to launch external URL $uri', error, stackTrace);
+        ref.read(talkerProvider).warning('Failed to launch external URL $uri', error, stackTrace);
       }
     }
 
@@ -245,9 +229,7 @@ class DetailPage extends HookConsumerWidget {
         child: _DetailStatusScaffold(
           libraryCount: libraryCount,
           online: online,
-          message: catalogAsync.isLoading
-              ? 'Loading app details…'
-              : 'App not found in the catalog.',
+          message: catalogAsync.isLoading ? 'Loading app details…' : 'App not found in the catalog.',
           onDestination: (dest) => _navigateToDestination(context, dest),
           onBack: goBack,
         ),
@@ -260,8 +242,7 @@ class DetailPage extends HookConsumerWidget {
       entry.category,
       catalogState?.catalog.categories ?? const <CatalogCategoryFrame>[],
     );
-    final capabilityDefs =
-        catalogState?.catalog.capabilityTags ?? const <CatalogCapabilityTag>[];
+    final capabilityDefs = catalogState?.catalog.capabilityTags ?? const <CatalogCapabilityTag>[];
     final unmetCapabilityLabels = resolveCapabilityLabels(
       appState.unmetCapabilities,
       capabilityDefs,
@@ -349,8 +330,7 @@ class DetailPage extends HookConsumerWidget {
     void focusScreenshot(int index) {
       focus.value = DetailFocusScreenshot(index);
       _scrollThumbnailIntoView(shotsScrollController, index, shotWidth);
-      if (pageScrollController.hasClients &&
-          pageScrollController.offset > collapseExtent) {
+      if (pageScrollController.hasClients && pageScrollController.offset > collapseExtent) {
         pageScrollController.animateTo(
           collapseExtent,
           duration: const Duration(milliseconds: 160),
@@ -364,25 +344,17 @@ class DetailPage extends HookConsumerWidget {
         case GamepadAction.back:
           goBack();
         case GamepadAction.down:
-          final currentOffset = pageScrollController.hasClients
-              ? pageScrollController.offset
-              : 0.0;
-          if (focus.value is DetailFocusPrimaryAction &&
-              screenshots.isNotEmpty &&
-              currentOffset < screenshotsHiddenOffset) {
+          final currentOffset = pageScrollController.hasClients ? pageScrollController.offset : 0.0;
+          if (focus.value is DetailFocusPrimaryAction && screenshots.isNotEmpty && currentOffset < screenshotsHiddenOffset) {
             focusScreenshot(0);
           } else {
             final target = _nudgeScroll(pageScrollController, _pageScrollStep);
-            if (target != null &&
-                target >= screenshotsHiddenOffset &&
-                focus.value is DetailFocusScreenshot) {
+            if (target != null && target >= screenshotsHiddenOffset && focus.value is DetailFocusScreenshot) {
               focus.value = const DetailFocusPrimaryAction();
             }
           }
         case GamepadAction.up:
-          final currentOffset = pageScrollController.hasClients
-              ? pageScrollController.offset
-              : 0.0;
+          final currentOffset = pageScrollController.hasClients ? pageScrollController.offset : 0.0;
           if (currentOffset > 0.5) {
             _nudgeScroll(pageScrollController, -_pageScrollStep);
           } else if (focus.value is DetailFocusScreenshot) {
@@ -436,8 +408,7 @@ class DetailPage extends HookConsumerWidget {
           onTap: () => openScreenshot(index),
         ),
       },
-      if (screenshots.isNotEmpty)
-        const LegendItem(button: PadButton.dpad, label: 'Screenshots'),
+      if (screenshots.isNotEmpty) const LegendItem(button: PadButton.dpad, label: 'Screenshots'),
       if (entry.homepageUrl.isNotEmpty)
         LegendItem(
           button: PadButton.x,
@@ -475,8 +446,7 @@ class DetailPage extends HookConsumerWidget {
                       destination: TshopDestination.browse,
                       libraryCount: libraryCount,
                       online: online,
-                      onDestination: (dest) =>
-                          _navigateToDestination(context, dest),
+                      onDestination: (dest) => _navigateToDestination(context, dest),
                     ),
                   ),
                   Expanded(
@@ -493,9 +463,7 @@ class DetailPage extends HookConsumerWidget {
                               categoryLabel: categoryLabel,
                               online: online,
                               compact: compact,
-                              actionFocused:
-                                  focus.value is DetailFocusPrimaryAction &&
-                                  !choosingVariant.value,
+                              actionFocused: focus.value is DetailFocusPrimaryAction && !choosingVariant.value,
                               unmetCapabilityLabels: unmetCapabilityLabels,
                               cacheManager: cacheManager,
                               onInstallOrUpdate: handleInstallOrUpdate,
@@ -520,18 +488,15 @@ class DetailPage extends HookConsumerWidget {
                                 child: _DetailScreenshotStrip(
                                   screenshots: screenshots,
                                   focusedIndex: switch (focus.value) {
-                                    DetailFocusScreenshot(:final index)
-                                        when !choosingVariant.value =>
-                                      index,
+                                    DetailFocusScreenshot(:final index) when !choosingVariant.value => index,
                                     _ => null,
                                   },
                                   shotWidth: shotWidth,
                                   controller: shotsScrollController,
                                   cacheManager: cacheManager,
-                                  onHover: (index) =>
-                                      focus.value = DetailFocusScreenshot(
-                                        index,
-                                      ),
+                                  onHover: (index) => focus.value = DetailFocusScreenshot(
+                                    index,
+                                  ),
                                   onTap: openScreenshot,
                                 ),
                               ),
@@ -580,8 +545,7 @@ class DetailPage extends HookConsumerWidget {
                   ),
                 ],
               ),
-              if (choosingVariant.value &&
-                  appState.compatibleVariants.isNotEmpty)
+              if (choosingVariant.value && appState.compatibleVariants.isNotEmpty)
                 Positioned.fill(
                   child: VariantChoiceDialog(
                     appName: appName,
@@ -589,9 +553,7 @@ class DetailPage extends HookConsumerWidget {
                     onSelected: (variant) {
                       choosingVariant.value = false;
                       unawaited(
-                        ref
-                            .read(installQueueProvider.notifier)
-                            .enqueueInstall(entry, variantOverride: variant),
+                        ref.read(installQueueProvider.notifier).enqueueInstall(entry, variantOverride: variant),
                       );
                     },
                     onCancel: () => choosingVariant.value = false,
@@ -641,8 +603,7 @@ class _DetailHeaderSliverDelegate extends SliverPersistentHeaderDelegate {
   final VoidCallback onGoToPublisher;
 
   @override
-  double get maxExtent =>
-      compact ? _compactHeaderMaxExtent : _wideHeaderMaxExtent;
+  double get maxExtent => compact ? _compactHeaderMaxExtent : _wideHeaderMaxExtent;
 
   @override
   double get minExtent => _headerMinExtent;
@@ -654,9 +615,7 @@ class _DetailHeaderSliverDelegate extends SliverPersistentHeaderDelegate {
     bool overlapsContent,
   ) {
     final collapseRange = maxExtent - minExtent;
-    final t = collapseRange <= 0
-        ? 1.0
-        : (shrinkOffset / collapseRange).clamp(0.0, 1.0);
+    final t = collapseRange <= 0 ? 1.0 : (shrinkOffset / collapseRange).clamp(0.0, 1.0);
     final backdropT = Curves.easeOut.transform(
       ((t - 0.2) / 0.65).clamp(0.0, 1.0),
     );
@@ -724,8 +683,7 @@ class _DetailHeaderSliverDelegate extends SliverPersistentHeaderDelegate {
             offset: Offset(0, lerpDouble(10, 3, t)!),
             blurRadius: lerpDouble(24, 8, t)!,
           ),
-          if (tileBorderSpread > 0.05)
-            BoxShadow(color: tokens.focusGap, spreadRadius: tileBorderSpread),
+          if (tileBorderSpread > 0.05) BoxShadow(color: tokens.focusGap, spreadRadius: tileBorderSpread),
         ],
       ),
       child: entry.tile.iconUrl.isNotEmpty
@@ -754,8 +712,7 @@ class _DetailHeaderSliverDelegate extends SliverPersistentHeaderDelegate {
             ),
     );
 
-    final versionText =
-        entry.rehostMode == RehostMode.landing || entry.release == null
+    final versionText = entry.rehostMode == RehostMode.landing || entry.release == null
         ? null
         : _formatVersionTag(entry.release!.versionName);
     final metaStyle = textTheme.labelMedium?.copyWith(fontSize: metaFontSize);
@@ -1065,8 +1022,7 @@ class _CollapsibleScreenshotStrip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final fadeSpan =
-        shotHeight + _screenshotStripTopPad + _screenshotStripBottomPad;
+    final fadeSpan = shotHeight + _screenshotStripTopPad + _screenshotStripBottomPad;
     return AnimatedBuilder(
       animation: pageScrollController,
       child: child,
@@ -1206,9 +1162,7 @@ class _ScreenshotThumb extends HookWidget {
                   decoration: BoxDecoration(
                     color: Colors.black,
                     borderRadius: radius,
-                    boxShadow: focused
-                        ? tokens.focusRing(breath: breath.value)
-                        : tokens.cardShadow,
+                    boxShadow: focused ? tokens.focusRing(breath: breath.value) : tokens.cardShadow,
                   ),
                   child: child,
                 ),
@@ -1314,9 +1268,7 @@ class _ScrollEdgeFade extends HookWidget {
             return ShaderMask(
               blendMode: BlendMode.dstIn,
               shaderCallback: (bounds) {
-                final fadeStop = bounds.height <= 0
-                    ? 1.0
-                    : (1.0 - _bottomFadeHeight / bounds.height).clamp(0.8, 1.0);
+                final fadeStop = bounds.height <= 0 ? 1.0 : (1.0 - _bottomFadeHeight / bounds.height).clamp(0.8, 1.0);
                 return LinearGradient(
                   begin: Alignment.topCenter,
                   end: Alignment.bottomCenter,
@@ -1353,11 +1305,7 @@ class _DetailCardsGrid extends StatelessWidget {
     final entry = appState.entry;
     final tokens = context.tshop;
     final summary = entry.summary.resolve().trim();
-    final paragraphs = entry.description
-        .resolve()
-        .map((line) => line.trim())
-        .where((line) => line.isNotEmpty)
-        .toList();
+    final paragraphs = entry.description.resolve().map((line) => line.trim()).where((line) => line.isNotEmpty).toList();
     final compatNotes = entry.compatNotes?.resolve().trim();
 
     final aboutCard = TshopCard(
@@ -1388,16 +1336,9 @@ class _DetailCardsGrid extends StatelessWidget {
     );
 
     final release = entry.release;
-    final changelogHeading =
-        entry.rehostMode == RehostMode.landing || release == null
-        ? 'Release notes'
-        : 'New in ${release.versionName}';
+    final changelogHeading = entry.rehostMode == RehostMode.landing || release == null ? 'Release notes' : 'New in ${release.versionName}';
     final changelogLines = entry.changelogs.isNotEmpty
-        ? entry.changelogs.first.notes
-              .resolve()
-              .map((line) => line.trim())
-              .where((line) => line.isNotEmpty)
-              .toList()
+        ? entry.changelogs.first.notes.resolve().map((line) => line.trim()).where((line) => line.isNotEmpty).toList()
         : const <String>[];
 
     final changelogCard = TshopCard(
@@ -1422,18 +1363,12 @@ class _DetailCardsGrid extends StatelessWidget {
           : const Text('Release notes from upstream.'),
     );
 
-    final releasedText = release == null
-        ? '—'
-        : formatReleaseDate(release.releasedAt);
+    final releasedText = release == null ? '—' : formatReleaseDate(release.releasedAt);
     final sizeText = entry.rehostMode == RehostMode.landing
         ? 'From the publisher'
-        : (appState.selectedVariant == null
-              ? '—'
-              : formatByteSize(appState.selectedVariant!.sizeBytes));
+        : (appState.selectedVariant == null ? '—' : formatByteSize(appState.selectedVariant!.sizeBytes));
     final installed = appState.installedPackage;
-    final installedText = installed == null
-        ? null
-        : formatInstalledVersion(installed.versionCode, entry.changelogs);
+    final installedText = installed == null ? null : formatInstalledVersion(installed.versionCode, entry.changelogs);
 
     final detailsCard = TshopCard(
       heading: 'Details',
@@ -1634,9 +1569,7 @@ void _navigateToDestination(
 
 bool _isInstalledStatus(AppCatalogStatus status) {
   return switch (status) {
-    AppCatalogStatus.installed ||
-    AppCatalogStatus.updateAvailable ||
-    AppCatalogStatus.otherSource => true,
+    AppCatalogStatus.installed || AppCatalogStatus.updateAvailable || AppCatalogStatus.otherSource => true,
     AppCatalogStatus.available ||
     AppCatalogStatus.landing ||
     AppCatalogStatus.queued ||
@@ -1684,17 +1617,13 @@ void _scrollThumbnailIntoView(
   final itemStart = _headerHorizontalInsetExpanded + index * itemExtent;
   final itemEnd = itemStart + shotWidth;
   final viewportStart = position.pixels + _headerHorizontalInsetExpanded;
-  final viewportEnd =
-      position.pixels +
-      position.viewportDimension -
-      _headerHorizontalInsetExpanded;
+  final viewportEnd = position.pixels + position.viewportDimension - _headerHorizontalInsetExpanded;
 
   double? target;
   if (itemStart < viewportStart) {
     target = itemStart - _headerHorizontalInsetExpanded;
   } else if (itemEnd > viewportEnd) {
-    target =
-        itemEnd + _headerHorizontalInsetExpanded - position.viewportDimension;
+    target = itemEnd + _headerHorizontalInsetExpanded - position.viewportDimension;
   }
   if (target != null) {
     controller.animateTo(

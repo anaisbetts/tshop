@@ -197,9 +197,7 @@ class _PadSection extends StatelessWidget {
       children: [
         for (final button in PadButton.values)
           _Specimen(
-            label: button == PadButton.dpad
-                ? 'D-pad'
-                : visualPadButton(button, PadLayoutScope.of(context)).label,
+            label: button == PadButton.dpad ? 'D-pad' : visualPadButton(button, PadLayoutScope.of(context)).label,
             child: PadGlyph(button, size: 24),
           ),
       ],
@@ -222,9 +220,7 @@ class _TileSection extends HookWidget {
             label: label,
             child: sampleApps[id]!.tile(
               focused: focus.value == label,
-              context: label == 'Other source'
-                  ? TileContext.library
-                  : TileContext.browse,
+              context: label == 'Other source' ? TileContext.library : TileContext.browse,
               onTap: () => focus.value = label,
             ),
           ),

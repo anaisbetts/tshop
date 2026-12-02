@@ -22,11 +22,7 @@ class TshopFrame extends StatelessWidget {
   });
 
   /// Vertical height consumed by padding, shelf header, and header-to-grid gap.
-  static const double chromeHeight =
-      _frameTopPadding +
-      _frameHeaderHeight +
-      _frameHeaderSpacing +
-      _frameBottomPadding;
+  static const double chromeHeight = _frameTopPadding + _frameHeaderHeight + _frameHeaderSpacing + _frameBottomPadding;
 
   /// Category or state name.
   final String label;
@@ -56,8 +52,7 @@ class TshopFrame extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           spacing: gap,
           children: [
-            for (final tile in tiles.skip(start).take(rows))
-              SizedBox.square(dimension: tileSize, child: tile),
+            for (final tile in tiles.skip(start).take(rows)) SizedBox.square(dimension: tileSize, child: tile),
           ],
         ),
     ];

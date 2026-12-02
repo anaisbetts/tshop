@@ -184,11 +184,7 @@ class VariantChoiceDialog extends HookConsumerWidget {
                                     height: 1,
                                     indent: 14,
                                     endIndent: 14,
-                                    color:
-                                        i == selectedIndex.value ||
-                                            i - 1 == selectedIndex.value
-                                        ? Colors.transparent
-                                        : tokens.hairline,
+                                    color: i == selectedIndex.value || i - 1 == selectedIndex.value ? Colors.transparent : tokens.hairline,
                                   ),
                                 _VariantOptionRow(
                                   title: _variantLabel(variants[i], i),
@@ -281,9 +277,7 @@ class _VariantOptionRow extends HookWidget {
               decoration: BoxDecoration(
                 color: focused ? tokens.card : Colors.transparent,
                 borderRadius: BorderRadius.circular(TshopMetrics.cardRadius),
-                boxShadow: focused
-                    ? tokens.focusRing(breath: breath.value)
-                    : const <BoxShadow>[],
+                boxShadow: focused ? tokens.focusRing(breath: breath.value) : const <BoxShadow>[],
               ),
               child: child,
             ),

@@ -61,5 +61,4 @@ class InMemoryCatalogCacheStore implements CatalogCacheStore {
 ///
 /// Uses local app-support storage on native platforms and an in-memory store on
 /// web.
-CatalogCacheStore createDefaultCatalogCacheStore() =>
-    cache_impl.createPlatformCatalogCacheStore();
+CatalogCacheStore createDefaultCatalogCacheStore() => cache_impl.createPlatformCatalogCacheStore();

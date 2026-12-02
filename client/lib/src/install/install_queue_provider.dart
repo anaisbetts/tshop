@@ -19,12 +19,9 @@ import 'package:tshop/src/platform/app_services.dart';
 const int maxConcurrentApkDownloads = 2;
 
 const String _defaultApkBasePath = '/apk';
-const String _installUnsupportedMessage =
-    'Installing apps is only supported on Android devices.';
-const String _installPermissionRequiredMessage =
-    'Allow "Install unknown apps" for tShop in Android Settings to continue.';
-const String _noCompatibleVariantMessage =
-    'No compatible APK variant is available for this device.';
+const String _installUnsupportedMessage = 'Installing apps is only supported on Android devices.';
+const String _installPermissionRequiredMessage = 'Allow "Install unknown apps" for tShop in Android Settings to continue.';
+const String _noCompatibleVariantMessage = 'No compatible APK variant is available for this device.';
 const Set<String> _selfPackageNames = <String>{
   'dev.anais.tshop',
   'dev.anais.tshop.staging',
@@ -55,11 +52,10 @@ final class InstallQueueState {
   final List<String> order;
 
   /// Tasks in stable FIFO display order.
-  List<InstallTask> get orderedTasks =>
-      List<InstallTask>.unmodifiable(<InstallTask>[
-        for (final packageName in order)
-          if (tasks.containsKey(packageName)) tasks[packageName]!,
-      ]);
+  List<InstallTask> get orderedTasks => List<InstallTask>.unmodifiable(<InstallTask>[
+    for (final packageName in order)
+      if (tasks.containsKey(packageName)) tasks[packageName]!,
+  ]);
 
   /// Returns the active or failed task for [packageName], or `null` if absent.
   InstallTask? taskFor(String packageName) => tasks[packageName];
@@ -88,10 +84,7 @@ final class InstallQueueState {
 
   @override
   bool operator ==(Object other) {
-    return identical(this, other) ||
-        other is InstallQueueState &&
-            mapEquals(other.tasks, tasks) &&
-            listEquals(other.order, order);
+    return identical(this, other) || other is InstallQueueState && mapEquals(other.tasks, tasks) && listEquals(other.order, order);
   }
 
   @override
@@ -108,8 +101,7 @@ final class InstallQueueState {
 /// downloads and one active installer handoff at a time.
 class InstallQueueNotifier extends Notifier<InstallQueueState> {
   StreamSubscription<InstallEvent>? _installEventsSub;
-  final Map<String, _DownloadRequest> _pendingRequests =
-      <String, _DownloadRequest>{};
+  final Map<String, _DownloadRequest> _pendingRequests = <String, _DownloadRequest>{};
   final Map<String, CancelToken> _cancelTokens = <String, CancelToken>{};
   final Set<String> _activeDownloads = <String>{};
   final Set<String> _enqueuing = <String>{};
@@ -126,9 +118,7 @@ class InstallQueueNotifier extends Notifier<InstallQueueState> {
     _installEventsSub = services.installEvents.listen(
       _handleInstallEvent,
       onError: (Object error, StackTrace stackTrace) {
-        ref
-            .read(talkerProvider)
-            .error('installEvents stream error', error, stackTrace);
+        ref.read(talkerProvider).error('installEvents stream error', error, stackTrace);
       },
     );
     ref.onDispose(_disposeResources);
@@ -147,15 +137,12 @@ class InstallQueueNotifier extends Notifier<InstallQueueState> {
   }) async {
     final packageName = entry.packageName;
     if (entry.rehostMode == RehostMode.landing) {
-      ref
-          .read(talkerProvider)
-          .warning('Skipped install for landing-page entry $packageName');
+      ref.read(talkerProvider).warning('Skipped install for landing-page entry $packageName');
       return;
     }
 
     final existing = state.taskFor(packageName);
-    if (_enqueuing.contains(packageName) ||
-        (existing != null && existing.stage != InstallTaskStage.failed)) {
+    if (_enqueuing.contains(packageName) || (existing != null && existing.stage != InstallTaskStage.failed)) {
       return;
     }
 
@@ -168,9 +155,7 @@ class InstallQueueNotifier extends Notifier<InstallQueueState> {
       }
 
       final release = entry.release;
-      final variant =
-          variantOverride ??
-          (release == null ? null : pickBestVariant(release, deviceInfo));
+      final variant = variantOverride ?? (release == null ? null : pickBestVariant(release, deviceInfo));
       if (variant == null) {
         if (release != null && release.variants.isNotEmpty) {
           _upsertTask(
@@ -185,9 +170,7 @@ class InstallQueueNotifier extends Notifier<InstallQueueState> {
             ),
           );
         } else {
-          ref
-              .read(talkerProvider)
-              .warning('No release variants available for $packageName');
+          ref.read(talkerProvider).warning('No release variants available for $packageName');
         }
         return;
       }
@@ -247,12 +230,9 @@ class InstallQueueNotifier extends Notifier<InstallQueueState> {
         }
       }
 
-      final effectivePrivacyMode =
-          privacyMode ?? ref.read<bool>(privacyModeProvider);
+      final effectivePrivacyMode = privacyMode ?? ref.read<bool>(privacyModeProvider);
       final config = ref.read(tshopConfigProvider);
-      final apkBaseUrl =
-          ref.read(catalogProvider).value?.catalog.apkBaseUrl ??
-          _defaultApkBasePath;
+      final apkBaseUrl = ref.read(catalogProvider).value?.catalog.apkBaseUrl ?? _defaultApkBasePath;
       final downloadUri = entry.apkDownloadUri(
         catalogBaseUrl: config.catalogBaseUrl,
         apkBaseUrl: apkBaseUrl,
@@ -322,13 +302,9 @@ class InstallQueueNotifier extends Notifier<InstallQueueState> {
 
     _removeTask(packageName);
 
-    if (existing != null &&
-        (existing.stage == InstallTaskStage.installing ||
-            existing.stage == InstallTaskStage.awaitingConfirm)) {
+    if (existing != null && (existing.stage == InstallTaskStage.installing || existing.stage == InstallTaskStage.awaitingConfirm)) {
       try {
-        await ref
-            .read(appServicesProvider)
-            .cancelPendingConfirmation(packageName: packageName);
+        await ref.read(appServicesProvider).cancelPendingConfirmation(packageName: packageName);
       } on Object catch (error, stackTrace) {
         ref
             .read(talkerProvider)
@@ -444,9 +420,7 @@ class InstallQueueNotifier extends Notifier<InstallQueueState> {
 
   /// Requests package uninstallation and refreshes [installedPackagesProvider].
   Future<void> uninstallApp(String packageName) async {
-    await ref
-        .read(appServicesProvider)
-        .enqueueUninstall(packageName: packageName);
+    await ref.read(appServicesProvider).enqueueUninstall(packageName: packageName);
     if (!_disposed) {
       await ref.read(installedPackagesProvider.notifier).refresh();
     }
@@ -516,16 +490,11 @@ class InstallQueueNotifier extends Notifier<InstallQueueState> {
             return;
           }
           final current = state.taskFor(packageName);
-          if (current == null ||
-              current.stage != InstallTaskStage.downloading) {
+          if (current == null || current.stage != InstallTaskStage.downloading) {
             return;
           }
-          final effectiveTotal = totalBytes > 0
-              ? totalBytes
-              : request.variant.sizeBytes;
-          final progress = effectiveTotal > 0
-              ? (bytesReceived / effectiveTotal).clamp(0.0, 1.0)
-              : 0.0;
+          final effectiveTotal = totalBytes > 0 ? totalBytes : request.variant.sizeBytes;
+          final progress = effectiveTotal > 0 ? (bytesReceived / effectiveTotal).clamp(0.0, 1.0) : 0.0;
           _upsertTask(
             current.copyWith(
               bytesReceived: bytesReceived,
@@ -546,9 +515,7 @@ class InstallQueueNotifier extends Notifier<InstallQueueState> {
             current.copyWith(
               stage: InstallTaskStage.verifying,
               progress: 1,
-              bytesReceived: current.totalBytes > 0
-                  ? current.totalBytes
-                  : request.variant.sizeBytes,
+              bytesReceived: current.totalBytes > 0 ? current.totalBytes : request.variant.sizeBytes,
             ),
           );
         },
@@ -569,9 +536,7 @@ class InstallQueueNotifier extends Notifier<InstallQueueState> {
         current.copyWith(
           stage: InstallTaskStage.verifying,
           progress: 1,
-          bytesReceived: current.totalBytes > 0
-              ? current.totalBytes
-              : request.variant.sizeBytes,
+          bytesReceived: current.totalBytes > 0 ? current.totalBytes : request.variant.sizeBytes,
           localApkPath: localPath,
         ),
       );
@@ -584,9 +549,7 @@ class InstallQueueNotifier extends Notifier<InstallQueueState> {
       if (_disposed || CancelToken.isCancel(error) || cancelToken.isCancelled) {
         return;
       }
-      ref
-          .read(talkerProvider)
-          .error('APK download failed for $packageName', error, stackTrace);
+      ref.read(talkerProvider).error('APK download failed for $packageName', error, stackTrace);
       _markTaskFailed(
         packageName,
         _formatErrorMessage(error, privacyMode: request.privacyMode),
@@ -679,9 +642,7 @@ class InstallQueueNotifier extends Notifier<InstallQueueState> {
       if (_disposed) {
         return;
       }
-      ref
-          .read(talkerProvider)
-          .error('installApkFile failed for $packageName', error, stackTrace);
+      ref.read(talkerProvider).error('installApkFile failed for $packageName', error, stackTrace);
       if (_activeInstallPackage == packageName) {
         _activeInstallPackage = null;
       }
@@ -735,9 +696,7 @@ class InstallQueueNotifier extends Notifier<InstallQueueState> {
           _activeInstallPackage = null;
         }
         _readyToInstall.remove(packageName);
-        final errorText = aborted
-            ? 'Installation was cancelled.'
-            : (message.trim().isNotEmpty ? message : 'Installation failed.');
+        final errorText = aborted ? 'Installation was cancelled.' : (message.trim().isNotEmpty ? message : 'Installation failed.');
         _markTaskFailed(packageName, errorText);
         _pumpInstalls();
         _pumpDownloads();
@@ -748,9 +707,7 @@ class InstallQueueNotifier extends Notifier<InstallQueueState> {
     try {
       await ref.read(apkDownloaderProvider).deleteCachedApk(sha256);
     } on Object catch (error, stackTrace) {
-      ref
-          .read(talkerProvider)
-          .debug('Failed to clean up cached APK ($sha256): $error', stackTrace);
+      ref.read(talkerProvider).debug('Failed to clean up cached APK ($sha256): $error', stackTrace);
     }
   }
 
@@ -800,8 +757,7 @@ class InstallQueueNotifier extends Notifier<InstallQueueState> {
     if (_disposed) {
       return;
     }
-    final nextTasks = Map<String, InstallTask>.of(state.tasks)
-      ..[task.packageName] = task;
+    final nextTasks = Map<String, InstallTask>.of(state.tasks)..[task.packageName] = task;
     final nextOrder = List<String>.of(state.order);
     if (!nextOrder.contains(task.packageName)) {
       nextOrder.add(task.packageName);
@@ -813,8 +769,7 @@ class InstallQueueNotifier extends Notifier<InstallQueueState> {
     if (_disposed || !state.tasks.containsKey(packageName)) {
       return;
     }
-    final nextTasks = Map<String, InstallTask>.of(state.tasks)
-      ..remove(packageName);
+    final nextTasks = Map<String, InstallTask>.of(state.tasks)..remove(packageName);
     final nextOrder = List<String>.of(state.order)..remove(packageName);
     state = InstallQueueState(tasks: nextTasks, order: nextOrder);
   }
@@ -839,8 +794,7 @@ class InstallQueueNotifier extends Notifier<InstallQueueState> {
 
 /// Scans installed Android packages on startup and exposes [refresh] after
 /// installs or uninstalls complete.
-class InstalledPackagesNotifier
-    extends AsyncNotifier<Map<String, InstalledPackage>> {
+class InstalledPackagesNotifier extends AsyncNotifier<Map<String, InstalledPackage>> {
   @override
   Future<Map<String, InstalledPackage>> build() async {
     final services = ref.watch(appServicesProvider);
@@ -864,9 +818,7 @@ class InstalledPackagesNotifier
         return;
       }
       if (previous != null) {
-        ref
-            .read(talkerProvider)
-            .error('Failed to refresh installed packages', error, stackTrace);
+        ref.read(talkerProvider).error('Failed to refresh installed packages', error, stackTrace);
         state = AsyncData<Map<String, InstalledPackage>>(previous);
       } else {
         state = AsyncError<Map<String, InstalledPackage>>(error, stackTrace);
@@ -916,19 +868,14 @@ final privacyModeProvider = NotifierProvider<PrivacyModeNotifier, bool>(
 );
 
 /// Installed packages indexed by Android package name.
-final installedPackagesProvider =
-    AsyncNotifierProvider<
-      InstalledPackagesNotifier,
-      Map<String, InstalledPackage>
-    >(
-      InstalledPackagesNotifier.new,
-    );
+final installedPackagesProvider = AsyncNotifierProvider<InstalledPackagesNotifier, Map<String, InstalledPackage>>(
+  InstalledPackagesNotifier.new,
+);
 
 /// Active APK download and installation queue.
-final installQueueProvider =
-    NotifierProvider<InstallQueueNotifier, InstallQueueState>(
-      InstallQueueNotifier.new,
-    );
+final installQueueProvider = NotifierProvider<InstallQueueNotifier, InstallQueueState>(
+  InstallQueueNotifier.new,
+);
 
 /// Synthesized Library-only [CatalogEntry] for an available tShop client
 /// self-update on the active channel, or `null` when up to date or disabled.
@@ -968,8 +915,7 @@ final libraryBadgeCountProvider = Provider<int>((ref) {
   );
 
   var count = queue.count;
-  if (selfUpdateEntry != null &&
-      !queue.tasks.containsKey(selfUpdateEntry.packageName)) {
+  if (selfUpdateEntry != null && !queue.tasks.containsKey(selfUpdateEntry.packageName)) {
     count++;
   }
   if (catalog == null) {
@@ -980,8 +926,7 @@ final libraryBadgeCountProvider = Provider<int>((ref) {
     if (queue.tasks.containsKey(entry.packageName)) {
       continue;
     }
-    if (selfUpdateEntry != null &&
-        entry.packageName == selfUpdateEntry.packageName) {
+    if (selfUpdateEntry != null && entry.packageName == selfUpdateEntry.packageName) {
       continue;
     }
     final status = computeAppCatalogStatus(
@@ -997,40 +942,41 @@ final libraryBadgeCountProvider = Provider<int>((ref) {
 
 /// Resolves full storefront, installed-package, variant, capability, and queue
 /// state for a single catalog entry by Android `packageName`.
-final ProviderFamily<ResolvedAppState?, String> resolvedAppStateProvider =
-    Provider.autoDispose.family<ResolvedAppState?, String>((ref, packageName) {
-      final entry = ref.watch(catalogEntryProvider(packageName));
-      if (entry == null) {
-        return null;
-      }
-      final installed = ref.watch(
-        installedPackagesProvider.select(
-          (asyncState) =>
-              asyncState.value ?? const <String, InstalledPackage>{},
-        ),
-      );
-      final activeTask = ref.watch(
-        installQueueProvider.select((queue) => queue.taskFor(packageName)),
-      );
-      final deviceInfo = ref.watch(
-        deviceInfoProvider.select(
-          (asyncState) => asyncState.value ?? _fallbackDeviceInfo,
-        ),
-      );
-      final metCapabilities = ref.watch(
-        metCapabilitiesProvider.select(
-          (asyncState) => asyncState.value ?? const <String>{},
-        ),
-      );
+final ProviderFamily<ResolvedAppState?, String> resolvedAppStateProvider = Provider.autoDispose.family<ResolvedAppState?, String>((
+  ref,
+  packageName,
+) {
+  final entry = ref.watch(catalogEntryProvider(packageName));
+  if (entry == null) {
+    return null;
+  }
+  final installed = ref.watch(
+    installedPackagesProvider.select(
+      (asyncState) => asyncState.value ?? const <String, InstalledPackage>{},
+    ),
+  );
+  final activeTask = ref.watch(
+    installQueueProvider.select((queue) => queue.taskFor(packageName)),
+  );
+  final deviceInfo = ref.watch(
+    deviceInfoProvider.select(
+      (asyncState) => asyncState.value ?? _fallbackDeviceInfo,
+    ),
+  );
+  final metCapabilities = ref.watch(
+    metCapabilitiesProvider.select(
+      (asyncState) => asyncState.value ?? const <String>{},
+    ),
+  );
 
-      return resolveAppInstallState(
-        entry: entry,
-        installedPackages: installed,
-        activeTask: activeTask,
-        metCapabilities: metCapabilities,
-        deviceInfo: deviceInfo,
-      );
-    });
+  return resolveAppInstallState(
+    entry: entry,
+    installedPackages: installed,
+    activeTask: activeTask,
+    metCapabilities: metCapabilities,
+    deviceInfo: deviceInfo,
+  );
+});
 
 final class _DownloadRequest {
   const _DownloadRequest({
@@ -1047,9 +993,7 @@ final class _DownloadRequest {
 }
 
 bool _isSelfPackage(String packageName, DeviceInfo deviceInfo) {
-  return _selfPackageNames.contains(packageName) ||
-      (deviceInfo.appPackageName.isNotEmpty &&
-          packageName == deviceInfo.appPackageName);
+  return _selfPackageNames.contains(packageName) || (deviceInfo.appPackageName.isNotEmpty && packageName == deviceInfo.appPackageName);
 }
 
 Map<String, InstalledPackage> _indexPackages(List<InstalledPackage> packages) {

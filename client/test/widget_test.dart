@@ -42,8 +42,7 @@ final class _FixedInstalledPackagesNotifier extends InstalledPackagesNotifier {
   Future<Map<String, InstalledPackage>> build() async => _packages;
 }
 
-final class _NoOpCacheManager extends Fake
-    implements CacheManager, ImageCacheManager {
+final class _NoOpCacheManager extends Fake implements CacheManager, ImageCacheManager {
   @override
   Future<void> dispose() async {}
 }

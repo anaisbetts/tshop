@@ -128,10 +128,7 @@ final class BrowseCategoryShelf {
   @override
   bool operator ==(Object other) {
     return identical(this, other) ||
-        other is BrowseCategoryShelf &&
-            other.id == id &&
-            other.label == label &&
-            listEquals(other.entries, entries);
+        other is BrowseCategoryShelf && other.id == id && other.label == label && listEquals(other.entries, entries);
   }
 
   @override
@@ -159,11 +156,7 @@ final class BrowseDownloadSummary {
 
   @override
   bool operator ==(Object other) {
-    return identical(this, other) ||
-        other is BrowseDownloadSummary &&
-            other.label == label &&
-            other.progress == progress &&
-            other.go == go;
+    return identical(this, other) || other is BrowseDownloadSummary && other.label == label && other.progress == progress && other.go == go;
   }
 
   @override
@@ -177,8 +170,7 @@ final class BrowseDownloadSummary {
 /// mode and headless widget tests while preserving disk/HTTP caching at
 /// runtime.
 @immutable
-final class ResilientTileIconProvider
-    extends ImageProvider<ResilientTileIconProvider> {
+final class ResilientTileIconProvider extends ImageProvider<ResilientTileIconProvider> {
   /// Creates a resilient tile icon provider for [url].
   const ResilientTileIconProvider(this.url, {this.cacheManager});
 
@@ -213,10 +205,7 @@ final class ResilientTileIconProvider
 
   @override
   bool operator ==(Object other) {
-    return identical(this, other) ||
-        other is ResilientTileIconProvider &&
-            other.url == url &&
-            other.cacheManager == cacheManager;
+    return identical(this, other) || other is ResilientTileIconProvider && other.url == url && other.cacheManager == cacheManager;
   }
 
   @override
@@ -293,13 +282,10 @@ List<BrowseCategoryShelf> buildBrowseShelves(
     if (!assigned.add(entry.packageName)) {
       continue;
     }
-    if (needle.isNotEmpty &&
-        !matchesBrowseQuery(entry, needle, locale: locale)) {
+    if (needle.isNotEmpty && !matchesBrowseQuery(entry, needle, locale: locale)) {
       continue;
     }
-    leftoversByCategory
-        .putIfAbsent(entry.category, () => <CatalogEntry>[])
-        .add(entry);
+    leftoversByCategory.putIfAbsent(entry.category, () => <CatalogEntry>[]).add(entry);
   }
   for (final group in leftoversByCategory.entries) {
     shelves.add(
@@ -341,8 +327,7 @@ bool matchesBrowseQuery(
 /// Maps [AppCatalogStatus] to the visual [TileStatus] used by `TshopTile`.
 TileStatus tileStatusForCatalogStatus(AppCatalogStatus status) {
   return switch (status) {
-    AppCatalogStatus.available ||
-    AppCatalogStatus.landing => TileStatus.available,
+    AppCatalogStatus.available || AppCatalogStatus.landing => TileStatus.available,
     AppCatalogStatus.installed => TileStatus.installed,
     AppCatalogStatus.updateAvailable => TileStatus.update,
     AppCatalogStatus.otherSource => TileStatus.otherSource,
@@ -362,9 +347,7 @@ double tileProgressForState(ResolvedAppState state) {
       0.0,
       1.0,
     ),
-    AppCatalogStatus.verifying ||
-    AppCatalogStatus.installing ||
-    AppCatalogStatus.awaitingConfirm => 1.0,
+    AppCatalogStatus.verifying || AppCatalogStatus.installing || AppCatalogStatus.awaitingConfirm => 1.0,
     AppCatalogStatus.available ||
     AppCatalogStatus.landing ||
     AppCatalogStatus.installed ||
@@ -424,9 +407,7 @@ BrowseDownloadSummary? buildDownloadSummary(
 }) {
   final active = <InstallTask>[
     for (final task in queue.orderedTasks)
-      if (task.stage.isInProgress ||
-          task.stage == InstallTaskStage.awaitingConfirm)
-        task,
+      if (task.stage.isInProgress || task.stage == InstallTaskStage.awaitingConfirm) task,
   ];
   if (active.isEmpty) {
     return null;
@@ -436,9 +417,7 @@ BrowseDownloadSummary? buildDownloadSummary(
   final progress = switch (lead.stage) {
     InstallTaskStage.queued => 0.0,
     InstallTaskStage.downloading => lead.progress.clamp(0.0, 1.0),
-    InstallTaskStage.verifying ||
-    InstallTaskStage.installing ||
-    InstallTaskStage.awaitingConfirm => 1.0,
+    InstallTaskStage.verifying || InstallTaskStage.installing || InstallTaskStage.awaitingConfirm => 1.0,
     InstallTaskStage.failed => 0.0,
   };
 
@@ -446,17 +425,14 @@ BrowseDownloadSummary? buildDownloadSummary(
       ? '${active.length} active'
       : switch (lead.stage) {
           InstallTaskStage.queued => '${lead.appName} Queued',
-          InstallTaskStage.downloading =>
-            '${lead.appName} ${(progress * 100).round()}%',
+          InstallTaskStage.downloading => '${lead.appName} ${(progress * 100).round()}%',
           InstallTaskStage.verifying => '${lead.appName} Verifying',
           InstallTaskStage.installing => '${lead.appName} Installing',
           InstallTaskStage.awaitingConfirm => '${lead.appName} Ready',
           InstallTaskStage.failed => '${lead.appName} Failed',
         };
 
-  final go = compact || active.length <= 1
-      ? 'Library'
-      : '+${active.length - 1} · Library';
+  final go = compact || active.length <= 1 ? 'Library' : '+${active.length - 1} · Library';
 
   return BrowseDownloadSummary(label: label, progress: progress, go: go);
 }
@@ -592,8 +568,7 @@ TshopChip? _buildStatusChip(
 }) {
   if (state.unmetCapabilities.isNotEmpty) {
     final labels = <String>[
-      for (final tag in state.unmetCapabilities)
-        _resolveCapabilityLabel(tag, catalog, locale: locale),
+      for (final tag in state.unmetCapabilities) _resolveCapabilityLabel(tag, catalog, locale: locale),
     ];
     return TshopChip('Needs ${labels.join(', ')}', tone: TshopChipTone.bad);
   }
@@ -641,9 +616,7 @@ TshopChip? _buildStatusChip(
 TshopChip? _buildSizeChip(ResolvedAppState state) {
   final variant =
       state.selectedVariant ??
-      (state.entry.release != null && state.entry.release!.variants.isNotEmpty
-          ? state.entry.release!.variants.first
-          : null);
+      (state.entry.release != null && state.entry.release!.variants.isNotEmpty ? state.entry.release!.variants.first : null);
   if (variant == null) {
     return null;
   }

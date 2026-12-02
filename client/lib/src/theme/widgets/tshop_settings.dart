@@ -32,9 +32,7 @@ class TshopSettingsPanel extends StatelessWidget {
                 height: 1,
                 indent: 14,
                 endIndent: 14,
-                color: rows[i].focused || rows[i - 1].focused
-                    ? Colors.transparent
-                    : tokens.hairline,
+                color: rows[i].focused || rows[i - 1].focused ? Colors.transparent : tokens.hairline,
               ),
             rows[i],
           ],

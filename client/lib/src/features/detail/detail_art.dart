@@ -140,10 +140,8 @@ class DetailBackdropWash extends StatelessWidget {
                           imageUrl: tile.iconUrl,
                           cacheManager: cacheManager,
                           fit: BoxFit.cover,
-                          placeholder: (context, url) =>
-                              const SizedBox.shrink(),
-                          errorWidget: (context, url, error) =>
-                              const SizedBox.shrink(),
+                          placeholder: (context, url) => const SizedBox.shrink(),
+                          errorWidget: (context, url, error) => const SizedBox.shrink(),
                         ),
                       ),
                     ),
@@ -207,8 +205,7 @@ String formatInstalledVersion(
   List<CatalogChangelog> changelogs,
 ) {
   for (final changelog in changelogs) {
-    if (changelog.versionCode == versionCode &&
-        changelog.versionName.isNotEmpty) {
+    if (changelog.versionCode == versionCode && changelog.versionName.isNotEmpty) {
       return changelog.versionName;
     }
   }

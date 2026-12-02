@@ -109,12 +109,8 @@ class TshopTile extends HookWidget {
   Widget build(BuildContext context) {
     final tokens = context.tshop;
     final breath = useFocusBreath(focused: focused);
-    final dim =
-        needsHardware ||
-        (this.context == TileContext.library &&
-            status == TileStatus.otherSource);
-    final busy =
-        status == TileStatus.downloading || status == TileStatus.confirm;
+    final dim = needsHardware || (this.context == TileContext.library && status == TileStatus.otherSource);
+    final busy = status == TileStatus.downloading || status == TileStatus.confirm;
     final borderRadius = BorderRadius.circular(radius);
 
     Widget art = Stack(
@@ -165,9 +161,7 @@ class TshopTile extends HookWidget {
                         decoration: BoxDecoration(
                           gradient: backdrop,
                           borderRadius: borderRadius,
-                          boxShadow: focused
-                              ? tokens.focusRing(breath: breath.value)
-                              : _tileShadow,
+                          boxShadow: focused ? tokens.focusRing(breath: breath.value) : _tileShadow,
                         ),
                         child: child,
                       ),
@@ -189,9 +183,7 @@ class TshopTile extends HookWidget {
       case TileStatus.available:
         return const [];
       case TileStatus.installed:
-        return context == TileContext.library
-            ? const []
-            : [_mark(tokens, _Mark.installed)];
+        return context == TileContext.library ? const [] : [_mark(tokens, _Mark.installed)];
       case TileStatus.update:
         return [_mark(tokens, _Mark.update)];
       case TileStatus.downloading:
@@ -201,9 +193,7 @@ class TshopTile extends HookWidget {
       case TileStatus.failed:
         return [_mark(tokens, _Mark.failed)];
       case TileStatus.otherSource:
-        return context == TileContext.library
-            ? const []
-            : [_mark(tokens, _Mark.foreign)];
+        return context == TileContext.library ? const [] : [_mark(tokens, _Mark.foreign)];
     }
   }
 
@@ -231,9 +221,7 @@ class TshopTile extends HookWidget {
       ),
       child: Icon(glyph, size: 14, color: Colors.white),
     );
-    return topRight
-        ? Positioned(top: -5, right: -5, child: badge)
-        : Positioned(bottom: -4, right: -4, child: badge);
+    return topRight ? Positioned(top: -5, right: -5, child: badge) : Positioned(bottom: -4, right: -4, child: badge);
   }
 }
 
@@ -287,9 +275,7 @@ class TshopActionTile extends HookWidget {
               decoration: BoxDecoration(
                 gradient: TshopBrand.accentGradient,
                 borderRadius: borderRadius,
-                boxShadow: focused
-                    ? tokens.focusRing(breath: breath.value)
-                    : _tileShadow,
+                boxShadow: focused ? tokens.focusRing(breath: breath.value) : _tileShadow,
               ),
               foregroundDecoration: BoxDecoration(
                 gradient: tileSheen,

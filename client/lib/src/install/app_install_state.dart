@@ -41,10 +41,7 @@ enum InstallTaskStage {
 
   /// Whether this task is actively running or waiting to run automatically.
   bool get isInProgress => switch (this) {
-    InstallTaskStage.queued ||
-    InstallTaskStage.downloading ||
-    InstallTaskStage.verifying ||
-    InstallTaskStage.installing => true,
+    InstallTaskStage.queued || InstallTaskStage.downloading || InstallTaskStage.verifying || InstallTaskStage.installing => true,
     InstallTaskStage.awaitingConfirm || InstallTaskStage.failed => false,
   };
 }
@@ -167,14 +164,9 @@ final class InstallTask {
       progress: progress ?? this.progress,
       bytesReceived: bytesReceived ?? this.bytesReceived,
       totalBytes: totalBytes ?? this.totalBytes,
-      errorMessage: clearErrorMessage
-          ? null
-          : (errorMessage ?? this.errorMessage),
-      needsInstallPermission:
-          needsInstallPermission ?? this.needsInstallPermission,
-      localApkPath: clearLocalApkPath
-          ? null
-          : (localApkPath ?? this.localApkPath),
+      errorMessage: clearErrorMessage ? null : (errorMessage ?? this.errorMessage),
+      needsInstallPermission: needsInstallPermission ?? this.needsInstallPermission,
+      localApkPath: clearLocalApkPath ? null : (localApkPath ?? this.localApkPath),
       sessionId: clearSessionId ? null : (sessionId ?? this.sessionId),
     );
   }
@@ -272,8 +264,7 @@ final class ResolvedAppState {
     if (installed == null || releaseCode == null) {
       return false;
     }
-    return matchesAllowedSigningCert(installed, entry.allowedSigningCerts) &&
-        installed.versionCode > releaseCode;
+    return matchesAllowedSigningCert(installed, entry.allowedSigningCerts) && installed.versionCode > releaseCode;
   }
 
   /// Whether the installed version cannot be compared because the catalog
@@ -283,8 +274,7 @@ final class ResolvedAppState {
     if (installed == null || entry.rehostMode == RehostMode.landing) {
       return false;
     }
-    return matchesAllowedSigningCert(installed, entry.allowedSigningCerts) &&
-        entry.release?.versionCode == null;
+    return matchesAllowedSigningCert(installed, entry.allowedSigningCerts) && entry.release?.versionCode == null;
   }
 
   @override
@@ -325,9 +315,7 @@ ResolvedAppState resolveAppInstallState({
 }) {
   final installed = installedPackages[entry.packageName];
   final release = entry.release;
-  final selection = release == null
-      ? null
-      : resolveVariantSelection(release, deviceInfo);
+  final selection = release == null ? null : resolveVariantSelection(release, deviceInfo);
   final unmet = <String>[
     for (final cap in entry.capabilities)
       if (!metCapabilities.contains(cap)) cap,
@@ -344,8 +332,7 @@ ResolvedAppState resolveAppInstallState({
     installedPackage: installed,
     activeTask: activeTask,
     selectedVariant: activeTask?.variant ?? selection?.bestVariant,
-    compatibleVariants:
-        selection?.compatibleVariants ?? const <CatalogVariant>[],
+    compatibleVariants: selection?.compatibleVariants ?? const <CatalogVariant>[],
     needsUserChoice: selection?.needsUserChoice ?? false,
     unmetCapabilities: unmet,
   );
@@ -372,8 +359,7 @@ AppCatalogStatus computeAppCatalogStatus({
   }
 
   final releaseVersionCode = entry.release?.versionCode;
-  if (releaseVersionCode != null &&
-      installedPackage.versionCode < releaseVersionCode) {
+  if (releaseVersionCode != null && installedPackage.versionCode < releaseVersionCode) {
     return AppCatalogStatus.updateAvailable;
   }
   return AppCatalogStatus.installed;

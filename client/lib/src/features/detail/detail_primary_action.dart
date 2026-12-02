@@ -7,12 +7,9 @@ import 'package:tshop/src/install/app_install_state.dart';
 import 'package:tshop/src/theme/tshop_tokens.dart';
 import 'package:tshop/src/theme/widgets/tshop_button.dart';
 
-const String _offlineExplainer =
-    "You're offline. Browsing still works from the saved catalog.";
-const String _installPermissionExplainer =
-    'Allow tShop to install unknown apps, then retry.';
-const String _otherSourceExplainer =
-    'Signed by someone else. Uninstall it so tShop can manage updates.';
+const String _offlineExplainer = "You're offline. Browsing still works from the saved catalog.";
+const String _installPermissionExplainer = 'Allow tShop to install unknown apps, then retry.';
+const String _otherSourceExplainer = 'Signed by someone else. Uninstall it so tShop can manage updates.';
 const double _wideMaxWidth = 300;
 const double _compactExpandedButtonMaxWidth = 260;
 const double _explainerCollapseCutoff = 0.45;
@@ -128,9 +125,7 @@ class DetailPrimaryAction extends StatelessWidget {
                         padding: const EdgeInsets.only(left: 12),
                         child: _ExplainerText(
                           text: explainer.text,
-                          color: explainer.isWarning
-                              ? tokens.badInk
-                              : tokens.ink2,
+                          color: explainer.isWarning ? tokens.badInk : tokens.ink2,
                           textAlign: TextAlign.left,
                         ),
                       ),
@@ -203,9 +198,7 @@ class DetailPrimaryAction extends StatelessWidget {
         }
         return TshopButton(
           label: 'Install',
-          sub: selectedVariant == null
-              ? null
-              : formatByteSize(selectedVariant.sizeBytes),
+          sub: selectedVariant == null ? null : formatByteSize(selectedVariant.sizeBytes),
           focused: focused,
           onPressed: onInstallOrUpdate,
         );
@@ -220,9 +213,7 @@ class DetailPrimaryAction extends StatelessWidget {
         final targetVersion = entry.release?.versionName;
         return TshopButton(
           label: 'Update',
-          sub: targetVersion == null || targetVersion.isEmpty
-              ? null
-              : 'to $targetVersion',
+          sub: targetVersion == null || targetVersion.isEmpty ? null : 'to $targetVersion',
           focused: focused,
           onPressed: onInstallOrUpdate,
         );

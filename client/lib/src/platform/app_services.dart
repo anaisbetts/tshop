@@ -174,9 +174,7 @@ final class InstallAwaitingConfirmation extends InstallEvent {
   @override
   bool operator ==(Object other) {
     return identical(this, other) ||
-        (other is InstallAwaitingConfirmation &&
-            packageName == other.packageName &&
-            sessionId == other.sessionId);
+        (other is InstallAwaitingConfirmation && packageName == other.packageName && sessionId == other.sessionId);
   }
 
   @override
@@ -198,18 +196,14 @@ final class InstallSucceeded extends InstallEvent {
 
   @override
   bool operator ==(Object other) {
-    return identical(this, other) ||
-        (other is InstallSucceeded &&
-            packageName == other.packageName &&
-            sessionId == other.sessionId);
+    return identical(this, other) || (other is InstallSucceeded && packageName == other.packageName && sessionId == other.sessionId);
   }
 
   @override
   int get hashCode => Object.hash(packageName, sessionId);
 
   @override
-  String toString() =>
-      'InstallSucceeded(packageName: $packageName, sessionId: $sessionId)';
+  String toString() => 'InstallSucceeded(packageName: $packageName, sessionId: $sessionId)';
 }
 
 /// The APK installation failed or was aborted by the user.
@@ -265,8 +259,7 @@ final class GamepadHatEvent {
 
   @override
   bool operator ==(Object other) {
-    return identical(this, other) ||
-        (other is GamepadHatEvent && x == other.x && y == other.y);
+    return identical(this, other) || (other is GamepadHatEvent && x == other.x && y == other.y);
   }
 
   @override
@@ -410,8 +403,7 @@ final class StubAppServices implements AppServices {
   Stream<InstallEvent> get installEvents => const Stream<InstallEvent>.empty();
 
   @override
-  Stream<GamepadHatEvent> get gamepadHatEvents =>
-      const Stream<GamepadHatEvent>.empty();
+  Stream<GamepadHatEvent> get gamepadHatEvents => const Stream<GamepadHatEvent>.empty();
 
   @override
   Future<void> enqueueInstall({

@@ -68,9 +68,7 @@ class ScreenshotViewerPage extends HookConsumerWidget {
     final shots = entry?.screenshots ?? const <CatalogScreenshot>[];
     final selectedIndex = useState<int?>(null);
 
-    final activeIndex = shots.isEmpty
-        ? 0
-        : (selectedIndex.value ?? initialIndex).clamp(0, shots.length - 1);
+    final activeIndex = shots.isEmpty ? 0 : (selectedIndex.value ?? initialIndex).clamp(0, shots.length - 1);
 
     void page(int step) {
       if (shots.isEmpty) {
@@ -111,9 +109,7 @@ class ScreenshotViewerPage extends HookConsumerWidget {
     final activeShot = shots.isEmpty ? null : shots[activeIndex];
     final canPrev = activeIndex > 0;
     final canNext = shots.isNotEmpty && activeIndex < shots.length - 1;
-    final countText = shots.isEmpty
-        ? '0 / 0'
-        : '${activeIndex + 1} / ${shots.length}';
+    final countText = shots.isEmpty ? '0 / 0' : '${activeIndex + 1} / ${shots.length}';
 
     return TshopGamepadScope(
       onAction: handleAction,
@@ -187,25 +183,23 @@ class ScreenshotViewerPage extends HookConsumerWidget {
                                 appName,
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
-                                style: Theme.of(context).textTheme.labelMedium
-                                    ?.copyWith(
-                                      fontSize: 13,
-                                      fontWeight: FontWeight.w800,
-                                      color: context.tshop.ink,
-                                    ),
+                                style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w800,
+                                  color: context.tshop.ink,
+                                ),
                               ),
                             ),
                             Text(
                               countText,
-                              style: Theme.of(context).textTheme.labelMedium
-                                  ?.copyWith(
-                                    fontSize: 13,
-                                    fontWeight: FontWeight.w800,
-                                    color: context.tshop.ink3,
-                                    fontFeatures: const <FontFeature>[
-                                      FontFeature.tabularFigures(),
-                                    ],
-                                  ),
+                              style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w800,
+                                color: context.tshop.ink3,
+                                fontFeatures: const <FontFeature>[
+                                  FontFeature.tabularFigures(),
+                                ],
+                              ),
                             ),
                           ],
                         ),
@@ -324,10 +318,8 @@ class _BlurredBackdrop extends StatelessWidget {
                 imageUrl: imageUrl,
                 cacheManager: cacheManager,
                 fit: BoxFit.cover,
-                placeholder: (context, url) =>
-                    const ColoredBox(color: _viewerBackground),
-                errorWidget: (context, url, error) =>
-                    const ColoredBox(color: _viewerBackground),
+                placeholder: (context, url) => const ColoredBox(color: _viewerBackground),
+                errorWidget: (context, url, error) => const ColoredBox(color: _viewerBackground),
               ),
             ),
           ),
@@ -350,9 +342,7 @@ class _ViewerFrostedPill extends StatelessWidget {
   Widget build(BuildContext context) {
     final tokens = context.tshop;
     final radius = BorderRadius.circular(TshopMetrics.pillRadius);
-    final background = tokens.brightness == Brightness.dark
-        ? _nightPillBackground
-        : _dayPillBackground;
+    final background = tokens.brightness == Brightness.dark ? _nightPillBackground : _dayPillBackground;
 
     return DecoratedBox(
       decoration: BoxDecoration(
@@ -489,9 +479,7 @@ class _ViewerDotPager extends StatelessWidget {
                 width: i == activeIndex ? 20 : 7,
                 height: 7,
                 decoration: BoxDecoration(
-                  color: i == activeIndex
-                      ? TshopBrand.accent
-                      : _dotInactiveColor,
+                  color: i == activeIndex ? TshopBrand.accent : _dotInactiveColor,
                   borderRadius: pillRadius,
                 ),
               ),
@@ -529,6 +517,5 @@ class _ViewerBatteryPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_ViewerBatteryPainter oldDelegate) =>
-      oldDelegate.ink != ink;
+  bool shouldRepaint(_ViewerBatteryPainter oldDelegate) => oldDelegate.ink != ink;
 }

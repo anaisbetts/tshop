@@ -839,13 +839,9 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        final collapsedTileHeight = tester
-            .getSize(find.byType(TshopTile))
-            .height;
+        final collapsedTileHeight = tester.getSize(find.byType(TshopTile)).height;
         final scrolledAboutTop = tester.getTopLeft(find.text('ABOUT')).dy;
-        final finalLineBottom = tester
-            .getBottomLeft(find.text('Final depth 50 chronicle.'))
-            .dy;
+        final finalLineBottom = tester.getBottomLeft(find.text('Final depth 50 chronicle.')).dy;
 
         expect(collapsedTileHeight, 40);
         expect(scrolledAboutTop, lessThan(initialAboutTop - 150));

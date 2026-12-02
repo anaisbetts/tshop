@@ -34,17 +34,14 @@ const String _settingsRoute = '/settings';
 const int _emptyGridColumns = 9;
 const double _minTileSize = 40;
 
-const String _confirmNoteText =
-    "Android asks to confirm each install while you're on Library";
+const String _confirmNoteText = "Android asks to confirm each install while you're on Library";
 const String _emptyTitle = 'Nothing from the catalog yet';
 const String _emptySummary =
     'Apps you install from Browse, and catalog apps already on this device, '
     'show up here.';
 const String _emptyGridMessage = 'Library fills in as you install.';
-const String _updateAllSummary =
-    'Downloads start now. The rest of the queue keeps going if one fails.';
-const String _unknownSourcesFallbackMessage =
-    'Allow "Install unknown apps" for tShop in Android Settings to continue.';
+const String _updateAllSummary = 'Downloads start now. The rest of the queue keeps going if one fails.';
+const String _unknownSourcesFallbackMessage = 'Allow "Install unknown apps" for tShop in Android Settings to continue.';
 const String _genericFailureMessage = 'Download or installation failed.';
 
 const DeviceInfo _fallbackDeviceInfo = DeviceInfo(
@@ -129,17 +126,12 @@ class LibraryPage extends HookConsumerWidget {
 
     final catalogState = catalogAsync.value;
     final catalog = catalogState?.catalog;
-    final isOnline = catalogState != null
-        ? !catalogState.isOffline
-        : !catalogAsync.hasError;
-    final locale =
-        Localizations.maybeLocaleOf(context)?.toLanguageTag() ??
-        defaultCatalogLocale;
+    final isOnline = catalogState != null ? !catalogState.isOffline : !catalogAsync.hasError;
+    final locale = Localizations.maybeLocaleOf(context)?.toLanguageTag() ?? defaultCatalogLocale;
 
     final viewModel = buildLibraryViewModel(
       catalog: catalog,
-      installedPackages:
-          installedAsync.value ?? const <String, InstalledPackage>{},
+      installedPackages: installedAsync.value ?? const <String, InstalledPackage>{},
       queue: queue,
       metCapabilities: metCapabilitiesAsync.value ?? const <String>{},
       deviceInfo: deviceInfoAsync.value ?? _fallbackDeviceInfo,
@@ -168,9 +160,7 @@ class LibraryPage extends HookConsumerWidget {
     }, const <Object?>[]);
 
     final appliedInitialFocus = useRef(
-      initialFocusedId == null ||
-          (sections.isNotEmpty &&
-              focusController.focusedId == initialFocusedId),
+      initialFocusedId == null || (sections.isNotEmpty && focusController.focusedId == initialFocusedId),
     );
 
     final sectionsSignature = _sectionsSignature(sections);
@@ -184,9 +174,7 @@ class LibraryPage extends HookConsumerWidget {
         }
         focusController.updateSections(sections);
         final initial = initialFocusedId;
-        if (!appliedInitialFocus.value &&
-            initial != null &&
-            sections.isNotEmpty) {
+        if (!appliedInitialFocus.value && initial != null && sections.isNotEmpty) {
           appliedInitialFocus.value = true;
           focusController.focus(initial);
         }
@@ -243,29 +231,22 @@ class LibraryPage extends HookConsumerWidget {
     // awaiting session while Library is the active route.
     final awaitingKeys = <String>{
       for (final task in queue.orderedTasks)
-        if (task.stage == InstallTaskStage.awaitingConfirm)
-          _confirmationKey(task),
+        if (task.stage == InstallTaskStage.awaitingConfirm) _confirmationKey(task),
     };
     final nextAwaiting = queue.nextAwaitingConfirmation;
-    final nextAwaitingKey = nextAwaiting == null
-        ? null
-        : _confirmationKey(nextAwaiting);
+    final nextAwaitingKey = nextAwaiting == null ? null : _confirmationKey(nextAwaiting);
     final routeIsCurrent = ModalRoute.of(context)?.isCurrent ?? true;
     final canPromptConfirm = routeIsCurrent && isActive;
     final promptedKeys = useRef<Set<String>>(<String>{});
 
     useEffect(() {
       promptedKeys.value.removeWhere((key) => !awaitingKeys.contains(key));
-      if (!canPromptConfirm ||
-          nextAwaiting == null ||
-          nextAwaitingKey == null) {
+      if (!canPromptConfirm || nextAwaiting == null || nextAwaitingKey == null) {
         return null;
       }
       if (promptedKeys.value.add(nextAwaitingKey)) {
         unawaited(
-          ref
-              .read(installQueueProvider.notifier)
-              .confirmPendingInstall(nextAwaiting.packageName),
+          ref.read(installQueueProvider.notifier).confirmPendingInstall(nextAwaiting.packageName),
         );
       }
       return null;
@@ -290,9 +271,7 @@ class LibraryPage extends HookConsumerWidget {
       if (viewModel.updateEntries.isEmpty) {
         return;
       }
-      await ref
-          .read(installQueueProvider.notifier)
-          .updateAll(viewModel.updateEntries);
+      await ref.read(installQueueProvider.notifier).updateAll(viewModel.updateEntries);
     }
 
     Future<void> activateItem(LibraryEntryItem item) async {
@@ -318,9 +297,7 @@ class LibraryPage extends HookConsumerWidget {
       }
 
       if (item.status == AppCatalogStatus.awaitingConfirm) {
-        final launched = await ref
-            .read(installQueueProvider.notifier)
-            .confirmPendingInstall(packageName);
+        final launched = await ref.read(installQueueProvider.notifier).confirmPendingInstall(packageName);
         if (!launched && context.mounted) {
           unawaited(context.push('/app/$packageName'));
         }
@@ -346,18 +323,14 @@ class LibraryPage extends HookConsumerWidget {
       }
       switch (item.status) {
         case AppCatalogStatus.failed:
-          ref
-              .read(installQueueProvider.notifier)
-              .dismissFailed(item.entry.packageName);
+          ref.read(installQueueProvider.notifier).dismissFailed(item.entry.packageName);
         case AppCatalogStatus.queued:
         case AppCatalogStatus.downloading:
         case AppCatalogStatus.verifying:
         case AppCatalogStatus.installing:
         case AppCatalogStatus.awaitingConfirm:
           unawaited(
-            ref
-                .read(installQueueProvider.notifier)
-                .cancelTask(item.entry.packageName),
+            ref.read(installQueueProvider.notifier).cancelTask(item.entry.packageName),
           );
         case AppCatalogStatus.available:
         case AppCatalogStatus.landing:
@@ -375,9 +348,7 @@ class LibraryPage extends HookConsumerWidget {
       }
       if (item.activeTask?.needsInstallPermission ?? false) {
         unawaited(
-          ref
-              .read(installQueueProvider.notifier)
-              .openInstallPermissionSettings(),
+          ref.read(installQueueProvider.notifier).openInstallPermissionSettings(),
         );
       } else {
         unawaited(
@@ -399,9 +370,7 @@ class LibraryPage extends HookConsumerWidget {
           if (!listEquals(focusController.sections, sections)) {
             focusController.updateSections(sections);
             final initial = initialFocusedId;
-            if (!appliedInitialFocus.value &&
-                initial != null &&
-                sections.isNotEmpty) {
+            if (!appliedInitialFocus.value && initial != null && sections.isNotEmpty) {
               appliedInitialFocus.value = true;
               focusController.focus(initial);
             }
@@ -434,8 +403,7 @@ class LibraryPage extends HookConsumerWidget {
       );
     }
 
-    final showConfirmNote =
-        queue.hasActiveWork || queue.hasAwaitingConfirmation;
+    final showConfirmNote = queue.hasActiveWork || queue.hasAwaitingConfirmation;
     final infoStrip = _buildInfoStrip(
       viewModel: viewModel,
       focusedId: focusedId,
@@ -680,9 +648,7 @@ class _EmptyLibraryFrame extends StatelessWidget {
   Widget build(BuildContext context) {
     final tokens = context.tshop;
     final text = Theme.of(context).textTheme;
-    final washColor = tokens.brightness == Brightness.dark
-        ? tokens.wallBottom
-        : tokens.wallTop;
+    final washColor = tokens.brightness == Brightness.dark ? tokens.wallBottom : tokens.wallTop;
 
     return Container(
       decoration: BoxDecoration(
@@ -924,9 +890,7 @@ TshopChip? _statusChipForItem(LibraryEntryItem item) {
       return const TshopChip('Installed', tone: TshopChipTone.good);
     case AppCatalogStatus.updateAvailable:
       final targetVersion = item.entry.release?.versionName;
-      final label = (targetVersion != null && targetVersion.isNotEmpty)
-          ? 'Update to $targetVersion'
-          : 'Update available';
+      final label = (targetVersion != null && targetVersion.isNotEmpty) ? 'Update to $targetVersion' : 'Update available';
       return TshopChip(label, tone: TshopChipTone.accent);
     case AppCatalogStatus.queued:
       return const TshopChip('Queued', tone: TshopChipTone.accent);
@@ -979,10 +943,7 @@ List<LegendItem> _legendForFocus({
       ? switch (focusedItem.status) {
           AppCatalogStatus.updateAvailable => 'Update',
           AppCatalogStatus.awaitingConfirm => 'Confirm',
-          AppCatalogStatus.failed =>
-            (focusedItem.activeTask?.needsInstallPermission ?? false)
-                ? 'Settings'
-                : 'Retry',
+          AppCatalogStatus.failed => (focusedItem.activeTask?.needsInstallPermission ?? false) ? 'Settings' : 'Retry',
           AppCatalogStatus.available ||
           AppCatalogStatus.landing ||
           AppCatalogStatus.installed ||
@@ -1009,8 +970,7 @@ List<LegendItem> _legendForFocus({
 
   switch (status) {
     case AppCatalogStatus.failed:
-      final needsPermission =
-          focusedItem?.activeTask?.needsInstallPermission ?? false;
+      final needsPermission = focusedItem?.activeTask?.needsInstallPermission ?? false;
       return <LegendItem>[
         ...base,
         LegendItem(
@@ -1073,14 +1033,8 @@ double _fitTileSize({
   if (!availableHeight.isFinite || availableHeight <= 0) {
     return metrics.tileSize;
   }
-  final maxForHeight =
-      (availableHeight -
-          TshopFrame.chromeHeight -
-          (metrics.rows - 1) * metrics.gap) /
-      metrics.rows;
-  return math
-      .min(metrics.tileSize, maxForHeight)
-      .clamp(_minTileSize, metrics.tileSize);
+  final maxForHeight = (availableHeight - TshopFrame.chromeHeight - (metrics.rows - 1) * metrics.gap) / metrics.rows;
+  return math.min(metrics.tileSize, maxForHeight).clamp(_minTileSize, metrics.tileSize);
 }
 
 LinearGradient _tileBackdropGradient(CatalogTile tile, TshopTokens tokens) {
@@ -1109,8 +1063,7 @@ Color? _parseHexColor(String raw) {
     value = value.substring(2);
   }
   if (value.length == 3) {
-    value =
-        '${value[0]}${value[0]}${value[1]}${value[1]}${value[2]}${value[2]}';
+    value = '${value[0]}${value[0]}${value[1]}${value[1]}${value[2]}${value[2]}';
   }
   if (value.length == 6) {
     value = 'FF$value';

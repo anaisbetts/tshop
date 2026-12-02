@@ -51,15 +51,11 @@ class PadLayoutScope extends InheritedWidget {
 
   /// Layout from the nearest scope, or Nintendo when absent.
   static PadButtonLayout of(BuildContext context) {
-    return context
-            .dependOnInheritedWidgetOfExactType<PadLayoutScope>()
-            ?.layout ??
-        PadButtonLayout.nintendo;
+    return context.dependOnInheritedWidgetOfExactType<PadLayoutScope>()?.layout ?? PadButtonLayout.nintendo;
   }
 
   @override
-  bool updateShouldNotify(PadLayoutScope oldWidget) =>
-      layout != oldWidget.layout;
+  bool updateShouldNotify(PadLayoutScope oldWidget) => layout != oldWidget.layout;
 }
 
 /// Coloured controller glyph used in legends, buttons and the top bar.
@@ -146,10 +142,7 @@ PadButton visualPadButton(PadButton button, PadButtonLayout layout) {
         PadButton.b => PadButton.a,
         PadButton.x => PadButton.y,
         PadButton.y => PadButton.x,
-        PadButton.l ||
-        PadButton.r ||
-        PadButton.plus ||
-        PadButton.dpad => button,
+        PadButton.l || PadButton.r || PadButton.plus || PadButton.dpad => button,
       };
   }
 }

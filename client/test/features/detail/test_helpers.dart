@@ -150,10 +150,8 @@ final class FakeAppServices implements AppServices {
   /// Count of calls to [openInstallPermissionSettings].
   int openInstallPermissionSettingsCount = 0;
 
-  final StreamController<InstallEvent> _installEventsController =
-      StreamController<InstallEvent>.broadcast();
-  final StreamController<GamepadHatEvent> _hatEventsController =
-      StreamController<GamepadHatEvent>.broadcast();
+  final StreamController<InstallEvent> _installEventsController = StreamController<InstallEvent>.broadcast();
+  final StreamController<GamepadHatEvent> _hatEventsController = StreamController<GamepadHatEvent>.broadcast();
 
   /// Emits an [InstallEvent] on [installEvents].
   void emitInstallEvent(InstallEvent event) {
@@ -238,8 +236,7 @@ final class FakeApkDownloader implements ApkDownloader {
   /// Creates a fake downloader using [onDownload].
   FakeApkDownloader({
     Future<String> Function(FakeDownloadRequest request)? onDownload,
-  }) : _onDownload =
-           onDownload ?? ((request) async => '/tmp/${request.expectedSha256}');
+  }) : _onDownload = onDownload ?? ((request) async => '/tmp/${request.expectedSha256}');
 
   final Future<String> Function(FakeDownloadRequest request) _onDownload;
 
@@ -554,8 +551,7 @@ final class _SeededInstallQueueNotifier extends InstallQueueNotifier {
   }
 }
 
-final class _NoTimerTestCacheManager extends Fake
-    implements CacheManager, ImageCacheManager {
+final class _NoTimerTestCacheManager extends Fake implements CacheManager, ImageCacheManager {
   final IOFileSystem _fileSystem = IOFileSystem('tshopDetailTestImages');
 
   @override
