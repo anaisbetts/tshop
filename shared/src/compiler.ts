@@ -1,6 +1,7 @@
+import { isValidCategoryId } from "./admin-api";
 import type { PublishBundle, VerifyApkSpec } from "./admin-api";
 import { rankPublishedApps } from "./ranking";
-import type { RankingResult } from "./ranking";
+import type { RankableCategory, RankingResult } from "./ranking";
 import {
   DEV_KEY_ID,
   DEV_PRIVATE_SEED_BASE64,
@@ -8,7 +9,6 @@ import {
   signPointer,
 } from "./signing";
 import type { UnsignedPointer } from "./signing";
-import { CATEGORY_ORDER } from "./types";
 import type {
   AssetKind,
   CapabilityTag,
@@ -65,6 +65,14 @@ ORDER BY
   editorial_pin ASC,
   seed_rank ASC,
   slug ASC`;
+
+const SELECT_CATEGORIES_SQL = `SELECT
+  id,
+  name_i18n,
+  description_i18n,
+  sort_order
+FROM categories
+ORDER BY sort_order ASC, id ASC`;
 
 const SELECT_ACTIVE_CERTS_SQL = `SELECT package_name, sha256_fingerprint
 FROM app_certs
@@ -199,6 +207,13 @@ export interface CompilerAppRow {
   approved_release_id: number | null;
 }
 
+export interface CompilerCategoryRow {
+  id: CategoryId;
+  name_i18n: string;
+  description_i18n: string | null;
+  sort_order: number;
+}
+
 export interface CompilerCertRow {
   package_name: string;
   sha256_fingerprint: string;
@@ -268,6 +283,7 @@ export async function compileCatalog(
 
   const [
     appRows,
+    categoryRows,
     certRows,
     capabilityTagRows,
     releaseRows,
@@ -276,6 +292,7 @@ export async function compileCatalog(
     clientReleaseRows,
   ] = await Promise.all([
     db.all<CompilerAppRow>(SELECT_PUBLISHED_APPS_SQL),
+    db.all<CompilerCategoryRow>(SELECT_CATEGORIES_SQL),
     db.all<CompilerCertRow>(SELECT_ACTIVE_CERTS_SQL),
     db.all<CompilerCapabilityTagRow>(SELECT_CAPABILITY_TAGS_SQL),
     db.all<CompilerReleaseRow>(SELECT_RELEASES_SQL),
@@ -284,6 +301,8 @@ export async function compileCatalog(
     db.all<CompilerClientReleaseRow>(SELECT_CURRENT_CLIENT_RELEASE_SQL),
   ]);
 
+  const categoryDefs = parseCategoryRows(categoryRows);
+  const validCategoryIds = new Set(categoryDefs.map((cat) => cat.id));
   const certsByPackage = groupCertsByPackage(certRows);
   const releasesByPackage = groupReleasesByPackage(releaseRows);
   const releasesById = indexReleasesById(releaseRows);
@@ -295,6 +314,7 @@ export async function compileCatalog(
     buildEntry(
       app,
       index + 1,
+      validCategoryIds,
       certsByPackage.get(app.package_name) ?? [],
       releasesById,
       releasesByPackage.get(app.package_name) ?? [],
@@ -308,7 +328,7 @@ export async function compileCatalog(
     label: parseJsonLocalized(row.label_i18n, `capability_tags.${row.tag}`),
   }));
 
-  const categories = buildCategoryFrames(entries);
+  const categories = buildCategoryFrames(entries, categoryDefs);
   const client = buildClientRelease(clientReleaseRows[0] ?? null);
 
   return {
@@ -334,6 +354,9 @@ export function compileCatalogFromBundle(
     DEFAULT_MIN_CLIENT_VERSION_CODE;
   const statsUrl = options.statsUrl ?? bundle.settings.statsUrl;
 
+  const categoryDefs = parseCategoryRows(bundle.categories);
+  const validCategoryIds = new Set(categoryDefs.map((cat) => cat.id));
+
   const releasesById = indexReleasesById(bundle.releases);
   const sha256ToPackage = new Map<string, string>();
   for (const variant of bundle.variants) {
@@ -347,11 +370,16 @@ export function compileCatalogFromBundle(
     apps: bundle.apps.map((app) => ({
       packageName: app.package_name,
       rehostMode: validateRehostMode(app.rehost_mode),
-      category: validateCategoryId(app.primary_category),
+      category: validateCategoryId(
+        app.primary_category,
+        validCategoryIds,
+        app.package_name,
+      ),
       seedRank: app.seed_rank,
       editorialPin: app.editorial_pin,
       publishedAt: app.created_at,
     })),
+    categories: categoryDefs,
     completions: bundle.completions,
     sha256ToPackage,
     asOfDate: generatedAt,
@@ -375,6 +403,7 @@ export function compileCatalogFromBundle(
       buildEntry(
         app,
         ranked.rank,
+        validCategoryIds,
         certsByPackage.get(app.package_name) ?? [],
         releasesById,
         releasesByPackage.get(app.package_name) ?? [],
@@ -504,6 +533,7 @@ function addArtUrl(target: Set<string>, url: string): void {
 function buildEntry(
   app: CompilerAppRow,
   rank: number,
+  validCategoryIds: ReadonlySet<CategoryId>,
   activeCerts: ReadonlyArray<string>,
   releasesById: ReadonlyMap<number, CompilerReleaseRow>,
   packageReleases: ReadonlyArray<CompilerReleaseRow>,
@@ -538,7 +568,11 @@ function buildEntry(
     rank,
     name: parseJsonLocalized(app.name_i18n, `${app.package_name}.name_i18n`),
     publisher: app.publisher,
-    category: validateCategoryId(app.primary_category),
+    category: validateCategoryId(
+      app.primary_category,
+      validCategoryIds,
+      app.package_name,
+    ),
     searchTags: parseJsonStringArray(
       app.search_tags,
       `${app.package_name}.search_tags`,
@@ -653,24 +687,55 @@ function buildChangelogs(
 
 function buildCategoryFrames(
   entries: ReadonlyArray<Entry>,
+  categories: ReadonlyArray<RankableCategory>,
 ): Array<CategoryFrame> {
+  const ordered = [...categories].sort((a, b) => {
+    if (a.sortOrder !== b.sortOrder) {
+      return a.sortOrder - b.sortOrder;
+    }
+    return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+  });
   const frames: Array<CategoryFrame> = [];
-  for (const categoryId of CATEGORY_ORDER) {
+  for (const category of ordered) {
     const matching: Array<string> = [];
     for (const entry of entries) {
-      if (entry.category === categoryId) {
+      if (entry.category === category.id) {
         matching.push(entry.packageName);
       }
     }
     if (matching.length > 0) {
       frames.push({
-        id: categoryId,
-        name: { en: categoryId },
+        id: category.id,
+        name: category.name,
         entries: matching,
       });
     }
   }
   return frames;
+}
+
+function parseCategoryRows(
+  rows: ReadonlyArray<CompilerCategoryRow>,
+): Array<RankableCategory> {
+  const seen = new Set<string>();
+  const categories: Array<RankableCategory> = [];
+  for (const row of rows) {
+    if (!isValidCategoryId(row.id)) {
+      throw new Error(
+        `Invalid category id "${row.id}": expected lowercase slug.`,
+      );
+    }
+    if (seen.has(row.id)) {
+      throw new Error(`Duplicate category id "${row.id}".`);
+    }
+    seen.add(row.id);
+    categories.push({
+      id: row.id,
+      name: parseJsonLocalized(row.name_i18n, `categories.${row.id}.name_i18n`),
+      sortOrder: row.sort_order,
+    });
+  }
+  return categories;
 }
 
 function buildClientRelease(
@@ -891,16 +956,17 @@ function parseBackdropColors(
   );
 }
 
-function validateCategoryId(value: CategoryId): CategoryId {
-  switch (value) {
-    case "Emulators":
-    case "Frontends":
-    case "Games":
-    case "Utilities":
-      return value;
-    default:
-      return assertNever(value);
+function validateCategoryId(
+  value: CategoryId,
+  validCategoryIds: ReadonlySet<CategoryId>,
+  packageName: string,
+): CategoryId {
+  if (!isValidCategoryId(value) || !validCategoryIds.has(value)) {
+    throw new Error(
+      `App "${packageName}" references unknown category "${value}".`,
+    );
   }
+  return value;
 }
 
 function validateRehostMode(value: RehostMode): RehostMode {

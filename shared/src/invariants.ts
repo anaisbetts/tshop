@@ -1,15 +1,14 @@
-import { isValidSha256 } from "./admin-api";
+import { isValidCategoryId, isValidSha256 } from "./admin-api";
 import type {
   PublishCapabilityTagRow,
+  PublishCategoryRow,
   PublishHistoryRecord,
   VerifyApkResult,
 } from "./admin-api";
-import { CATEGORY_ORDER } from "./types";
 import type { Catalog, CategoryId, Entry, JsonObject } from "./types";
 
 const MAX_ALLOWED_ENTRY_DROP_RATIO = 0.1;
 const MIN_ABSOLUTE_ENTRY_DROP_TO_BLOCK = 2;
-const VALID_CATEGORIES = new Set<string>(CATEGORY_ORDER);
 const ART_URL_PREFIX = "/art/";
 
 export type InvariantId =
@@ -30,6 +29,7 @@ export interface InvariantViolation {
 export interface PublishInvariantsInput {
   catalog: Catalog;
   minClientVersionCode: number;
+  categoryDefinitions: ReadonlyArray<PublishCategoryRow>;
   capabilityTagDefinitions: ReadonlyArray<PublishCapabilityTagRow>;
   verifiedApks: ReadonlyArray<VerifyApkResult>;
   previousPublish: PublishHistoryRecord | null;
@@ -61,7 +61,7 @@ export function checkPublishInvariants(
 ): PublishInvariantsResult {
   const violations: Array<InvariantViolation> = [];
 
-  checkCatalogSchema(input.catalog, violations);
+  checkCatalogSchema(input.catalog, input.categoryDefinitions, violations);
   checkApkExistence(input.catalog, input.verifiedApks, violations);
   checkEntryCountDrop(
     input.catalog,
@@ -93,8 +93,19 @@ export function assertPublishInvariants(input: PublishInvariantsInput): void {
 
 function checkCatalogSchema(
   catalog: Catalog,
+  categoryDefinitions: ReadonlyArray<PublishCategoryRow>,
   violations: Array<InvariantViolation>,
 ): void {
+  const categoryOrderRank = new Map<CategoryId, number>();
+  const sortedCategoryDefs = [...categoryDefinitions].sort((a, b) => {
+    if (a.sort_order !== b.sort_order) {
+      return a.sort_order - b.sort_order;
+    }
+    return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+  });
+  for (let index = 0; index < sortedCategoryDefs.length; index++) {
+    categoryOrderRank.set(sortedCategoryDefs[index].id, index);
+  }
   if (catalog.schemaVersion !== 1) {
     violations.push({
       invariant: "catalog_schema",
@@ -157,11 +168,14 @@ function checkCatalogSchema(
       seenSlugs.add(entry.slug);
     }
 
-    if (!VALID_CATEGORIES.has(entry.category)) {
+    if (
+      !isValidCategoryId(entry.category) ||
+      !categoryOrderRank.has(entry.category)
+    ) {
       violations.push({
         invariant: "catalog_schema",
         packageName: entry.packageName,
-        message: `Entry "${entry.packageName}" has invalid category "${String(entry.category)}".`,
+        message: `Entry "${entry.packageName}" has unknown or invalid category "${String(entry.category)}".`,
       });
     }
 
@@ -237,14 +251,31 @@ function checkCatalogSchema(
 
   const seenCategoryIds = new Set<CategoryId>();
   const framedPackages = new Set<string>();
+  let previousOrderRank = -1;
 
   for (const frame of catalog.categories) {
-    if (!VALID_CATEGORIES.has(frame.id)) {
+    const orderRank = categoryOrderRank.get(frame.id);
+    if (!isValidCategoryId(frame.id) || orderRank === undefined) {
       violations.push({
         invariant: "catalog_schema",
-        message: `Category frame has invalid id "${String(frame.id)}".`,
+        message: `Category frame has unknown or invalid id "${String(frame.id)}".`,
       });
       continue;
+    }
+
+    if (orderRank < previousOrderRank) {
+      violations.push({
+        invariant: "catalog_schema",
+        message: `Category frame "${frame.id}" is out of sort_order sequence.`,
+      });
+    }
+    previousOrderRank = orderRank;
+
+    if (frame.name.en.trim().length === 0) {
+      violations.push({
+        invariant: "catalog_schema",
+        message: `Category frame "${frame.id}" has empty name.en.`,
+      });
     }
 
     if (seenCategoryIds.has(frame.id)) {

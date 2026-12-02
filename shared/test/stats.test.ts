@@ -110,7 +110,7 @@ describe("stats suppression and static page generation", () => {
         packageName: "org.example.popular",
         slug: "popular",
         name: "Popular <App>",
-        category: "Emulators",
+        category: "emulators",
         rank: 1,
         installs7d: 20,
         updates7d: 10,
@@ -120,7 +120,7 @@ describe("stats suppression and static page generation", () => {
         packageName: "org.example.small",
         slug: "small",
         name: "Small Tool",
-        category: "Utilities",
+        category: "utilities",
         rank: 2,
         installs7d: "<5",
         updates7d: "<5",
@@ -206,6 +206,8 @@ describe("stats suppression and static page generation", () => {
     expect(artifacts.statsHtml).toContain("Publisher Only");
     expect(artifacts.statsHtml).toContain("Popular &lt;App&gt;");
     expect(artifacts.statsHtml).not.toContain("Popular <App>");
+    expect(artifacts.statsHtml).toContain('<td class="muted">Emulators</td>');
+    expect(artifacts.statsHtml).toContain('<td class="muted">Utilities</td>');
     expect(artifacts.statsHtml).toContain("width:100.00%");
     expect(artifacts.statsHtml).toContain("width:0.00%");
     expect(artifacts.statsHtml).toContain("&lt;5");
@@ -220,7 +222,7 @@ function createSampleCatalog(): Catalog {
     rank: 1,
     name: { en: "Popular <App>" },
     publisher: "Pub",
-    category: "Emulators",
+    category: "emulators",
     searchTags: [],
     summary: { en: "Summary" },
     description: { en: ["Desc"] },
@@ -248,7 +250,7 @@ function createSampleCatalog(): Catalog {
     slug: "small",
     rank: 2,
     name: { en: "Small Tool" },
-    category: "Utilities",
+    category: "utilities",
     tile: {
       iconUrl: `/art/${ICON_SHA}.webp`,
       backdropColors: ["#222222"],
@@ -263,7 +265,7 @@ function createSampleCatalog(): Catalog {
     slug: "landing",
     rank: 3,
     name: { en: "Publisher Only" },
-    category: "Utilities",
+    category: "utilities",
     rehostMode: "landing",
     landing: {
       reason: { en: "Hosted on publisher site" },
@@ -280,12 +282,12 @@ function createSampleCatalog(): Catalog {
     capabilityTags: [],
     categories: [
       {
-        id: "Emulators",
+        id: "emulators",
         name: { en: "Emulators" },
         entries: ["org.example.popular"],
       },
       {
-        id: "Utilities",
+        id: "utilities",
         name: { en: "Utilities" },
         entries: ["org.example.small", "org.example.landing"],
       },

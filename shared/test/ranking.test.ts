@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vite-plus/test";
-import type { PublishCompletionRow, RankableApp } from "../src/index";
+import type {
+  PublishCompletionRow,
+  RankableApp,
+  RankableCategory,
+} from "../src/index";
 import {
   ANOMALY_MIN_FLOOR,
   EWMA_ALPHA,
@@ -12,6 +16,13 @@ const SHA_A = "a".repeat(64);
 const SHA_B = "b".repeat(64);
 const SHA_C = "c".repeat(64);
 const SHA_D = "d".repeat(64);
+
+const DEFAULT_CATEGORIES: ReadonlyArray<RankableCategory> = [
+  { id: "emulators", name: { en: "Emulators" }, sortOrder: 10 },
+  { id: "frontends", name: { en: "Frontends" }, sortOrder: 20 },
+  { id: "games", name: { en: "Games" }, sortOrder: 30 },
+  { id: "utilities", name: { en: "Utilities" }, sortOrder: 40 },
+];
 
 describe("computeMedian", () => {
   it("computes median for empty, odd, and even arrays without mutating input", () => {
@@ -29,7 +40,7 @@ describe("rankPublishedApps", () => {
       {
         packageName: "org.example.spiky",
         rehostMode: "rehost",
-        category: "Utilities",
+        category: "utilities",
         seedRank: 1,
         editorialPin: null,
         publishedAt: "2026-10-01T00:00:00Z",
@@ -37,7 +48,7 @@ describe("rankPublishedApps", () => {
       {
         packageName: "org.example.steady",
         rehostMode: "rehost",
-        category: "Utilities",
+        category: "utilities",
         seedRank: 2,
         editorialPin: null,
         publishedAt: "2026-10-01T00:00:00Z",
@@ -66,6 +77,7 @@ describe("rankPublishedApps", () => {
 
     const result = rankPublishedApps({
       apps,
+      categories: DEFAULT_CATEGORIES,
       completions,
       sha256ToPackage: new Map([
         [SHA_A, "org.example.spiky"],
@@ -117,7 +129,7 @@ describe("rankPublishedApps", () => {
       {
         packageName: "org.example.updates_heavy",
         rehostMode: "rehost",
-        category: "Emulators",
+        category: "emulators",
         seedRank: 1,
         editorialPin: null,
         publishedAt: "2026-10-01T00:00:00Z",
@@ -125,7 +137,7 @@ describe("rankPublishedApps", () => {
       {
         packageName: "org.example.recent_installs",
         rehostMode: "rehost",
-        category: "Emulators",
+        category: "emulators",
         seedRank: 2,
         editorialPin: null,
         publishedAt: "2026-10-01T00:00:00Z",
@@ -146,6 +158,7 @@ describe("rankPublishedApps", () => {
 
     const result = rankPublishedApps({
       apps,
+      categories: DEFAULT_CATEGORIES,
       completions,
       sha256ToPackage: new Map([
         [SHA_A, "org.example.updates_heavy"],
@@ -178,7 +191,7 @@ describe("rankPublishedApps", () => {
       {
         packageName: "org.example.warm_top",
         rehostMode: "rehost",
-        category: "Emulators",
+        category: "emulators",
         seedRank: 20,
         editorialPin: null,
         publishedAt: "2026-10-01T00:00:00Z",
@@ -186,7 +199,7 @@ describe("rankPublishedApps", () => {
       {
         packageName: "org.example.warm_second",
         rehostMode: "rehost",
-        category: "Emulators",
+        category: "emulators",
         seedRank: 10,
         editorialPin: 1, // Pinned to #1 inside Emulators, must NOT change global rank!
         publishedAt: "2026-10-01T00:00:00Z",
@@ -194,7 +207,7 @@ describe("rankPublishedApps", () => {
       {
         packageName: "org.example.new_seeded",
         rehostMode: "rehost",
-        category: "Emulators",
+        category: "emulators",
         seedRank: 2, // Only 5 days old -> seeded, inserted at global position #2
         editorialPin: null,
         publishedAt: "2026-11-25T00:00:00Z",
@@ -202,7 +215,7 @@ describe("rankPublishedApps", () => {
       {
         packageName: "org.example.landing_seeded",
         rehostMode: "landing",
-        category: "Utilities",
+        category: "utilities",
         seedRank: 1, // Landing mode is always seeded, inserted at global position #1
         editorialPin: null,
         publishedAt: "2026-01-01T00:00:00Z",
@@ -218,6 +231,7 @@ describe("rankPublishedApps", () => {
 
     const result = rankPublishedApps({
       apps,
+      categories: DEFAULT_CATEGORIES,
       completions,
       sha256ToPackage: new Map([
         [SHA_A, "org.example.warm_top"],
@@ -249,7 +263,7 @@ describe("rankPublishedApps", () => {
     // while keeping its global rank = 4.
     expect(result.categoryFrames).toEqual([
       {
-        id: "Emulators",
+        id: "emulators",
         name: { en: "Emulators" },
         entries: [
           "org.example.warm_second",
@@ -258,9 +272,65 @@ describe("rankPublishedApps", () => {
         ],
       },
       {
-        id: "Utilities",
+        id: "utilities",
         name: { en: "Utilities" },
         entries: ["org.example.landing_seeded"],
+      },
+    ]);
+  });
+
+  it("orders custom category frames by sortOrder then id and preserves localized names", () => {
+    const result = rankPublishedApps({
+      apps: [
+        {
+          packageName: "org.example.b",
+          rehostMode: "rehost",
+          category: "streaming",
+          seedRank: 1,
+          editorialPin: null,
+          publishedAt: "2026-11-29T00:00:00Z",
+        },
+        {
+          packageName: "org.example.a",
+          rehostMode: "rehost",
+          category: "pc-emulation",
+          seedRank: 2,
+          editorialPin: null,
+          publishedAt: "2026-11-29T00:00:00Z",
+        },
+      ],
+      categories: [
+        {
+          id: "streaming",
+          name: { en: "Streaming", ja: "ストリーミング" },
+          sortOrder: 5,
+        },
+        {
+          id: "empty-cat",
+          name: { en: "Empty" },
+          sortOrder: 1,
+        },
+        {
+          id: "pc-emulation",
+          name: { en: "PC Emulation" },
+          sortOrder: 5,
+        },
+      ],
+      completions: [],
+      sha256ToPackage: new Map(),
+      asOfDate: "2026-11-30",
+    });
+
+    expect(result.categoryFrames).toEqual([
+      {
+        id: "pc-emulation",
+        name: { en: "PC Emulation" },
+        entries: ["org.example.a"],
+      },
+      {
+        id: "streaming",
+        name: { en: "Streaming", ja: "ストリーミング" },
+        entries: ["org.example.b"],
       },
     ]);
   });

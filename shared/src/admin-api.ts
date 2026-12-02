@@ -61,6 +61,10 @@ export const ADMIN_PATHS = {
   assetArt: (filename: string): string =>
     `/api/admin/assets/art/${encodeURIComponent(filename)}`,
 
+  CATEGORIES: "/api/admin/categories",
+  category: (id: string): string =>
+    `/api/admin/categories/${encodeURIComponent(id)}`,
+
   CAPABILITY_TAGS: "/api/admin/capability-tags",
   capabilityTag: (tag: string): string =>
     `/api/admin/capability-tags/${encodeURIComponent(tag)}`,
@@ -88,6 +92,7 @@ const SHA256_HEX_PATTERN = /^[a-f0-9]{64}$/;
 const PACKAGE_NAME_PATTERN =
   /^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)+$/;
 const SLUG_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+const CATEGORY_ID_MAX_LENGTH = 64;
 const ISO_DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 const ART_FILENAME_PATTERN = /^[a-f0-9]{64}\.(webp|png|jpg|jpeg)$/;
 const RAW_ASSET_KEY_PATTERN = /^raw\/[A-Za-z0-9._/-]{1,200}$/;
@@ -236,6 +241,15 @@ export interface AdminAppAsset {
   sourceUrl: string;
   rightsBasis: string;
   createdAt: string;
+}
+
+export interface AdminCategory {
+  id: CategoryId;
+  name: Localized;
+  description: Localized | null;
+  sortOrder: number;
+  createdAt: string;
+  updatedAt: string;
 }
 
 export interface AdminCapabilityTag {
@@ -535,6 +549,37 @@ export interface DeleteAssetResponse {
   assetId: number;
 }
 
+export interface ListCategoriesResponse {
+  categories: Array<AdminCategory>;
+}
+
+export interface GetCategoryResponse {
+  category: AdminCategory;
+}
+
+export interface CreateCategoryRequest {
+  id: CategoryId;
+  name: Localized;
+  description?: Localized | null;
+  sortOrder?: number;
+}
+
+export interface UpdateCategoryRequest {
+  name?: Localized;
+  description?: Localized | null;
+  sortOrder?: number;
+  reason?: string;
+}
+
+export interface MutateCategoryResponse {
+  category: AdminCategory;
+}
+
+export interface DeleteCategoryResponse {
+  deleted: true;
+  id: CategoryId;
+}
+
 export interface ListCapabilityTagsResponse {
   capabilityTags: Array<AdminCapabilityTag>;
 }
@@ -681,6 +726,13 @@ export interface PublishCertRow {
   sha256_fingerprint: string;
 }
 
+export interface PublishCategoryRow {
+  id: CategoryId;
+  name_i18n: string;
+  description_i18n: string | null;
+  sort_order: number;
+}
+
 export interface PublishCapabilityTagRow {
   tag: string;
   label_i18n: string;
@@ -755,6 +807,7 @@ export interface PublishBundle {
   activeApkBaseUrl: string;
   previousPublish: PublishHistoryRecord | null;
   apps: Array<PublishAppRow>;
+  categories: Array<PublishCategoryRow>;
   certs: Array<PublishCertRow>;
   capabilityTags: Array<PublishCapabilityTagRow>;
   releases: Array<PublishReleaseRow>;
@@ -855,6 +908,14 @@ export function isValidPackageName(value: string): boolean {
 
 export function isValidSlug(value: string): boolean {
   return SLUG_PATTERN.test(value);
+}
+
+export function isValidCategoryId(value: string): boolean {
+  return (
+    value.length >= 1 &&
+    value.length <= CATEGORY_ID_MAX_LENGTH &&
+    SLUG_PATTERN.test(value)
+  );
 }
 
 export function isValidIsoDate(value: string): boolean {

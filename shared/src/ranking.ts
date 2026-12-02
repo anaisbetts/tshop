@@ -1,6 +1,5 @@
 import type { PublishCompletionRow } from "./admin-api";
-import { CATEGORY_ORDER } from "./types";
-import type { CategoryFrame, CategoryId, RehostMode } from "./types";
+import type { CategoryFrame, CategoryId, Localized, RehostMode } from "./types";
 
 export const EWMA_HALF_LIFE_DAYS = 7;
 export const EWMA_ALPHA = 1 - Math.pow(0.5, 1 / EWMA_HALF_LIFE_DAYS);
@@ -22,8 +21,15 @@ export interface RankableApp {
   publishedAt: string;
 }
 
+export interface RankableCategory {
+  id: CategoryId;
+  name: Localized;
+  sortOrder: number;
+}
+
 export interface RankAppsInput {
   apps: ReadonlyArray<RankableApp>;
+  categories: ReadonlyArray<RankableCategory>;
   completions: ReadonlyArray<PublishCompletionRow>;
   sha256ToPackage: ReadonlyMap<string, string>;
   /** UTC day boundary (ISO timestamp or YYYY-MM-DD); days after this are excluded. */
@@ -144,7 +150,10 @@ export function rankPublishedApps(input: RankAppsInput): RankingResult {
     editorialPin: item.app.editorialPin,
   }));
 
-  const categoryFrames = buildRankedCategoryFrames(rankedApps);
+  const categoryFrames = buildRankedCategoryFrames(
+    rankedApps,
+    input.categories,
+  );
 
   return {
     rankedApps,
@@ -155,11 +164,18 @@ export function rankPublishedApps(input: RankAppsInput): RankingResult {
 
 export function buildRankedCategoryFrames(
   rankedApps: ReadonlyArray<RankedApp>,
+  categories: ReadonlyArray<RankableCategory>,
 ): Array<CategoryFrame> {
   const frames: Array<CategoryFrame> = [];
+  const orderedCategories = [...categories].sort((a, b) => {
+    if (a.sortOrder !== b.sortOrder) {
+      return a.sortOrder - b.sortOrder;
+    }
+    return compareAscii(a.id, b.id);
+  });
 
-  for (const categoryId of CATEGORY_ORDER) {
-    const inCategory = rankedApps.filter((app) => app.category === categoryId);
+  for (const category of orderedCategories) {
+    const inCategory = rankedApps.filter((app) => app.category === category.id);
     if (inCategory.length === 0) {
       continue;
     }
@@ -191,8 +207,8 @@ export function buildRankedCategoryFrames(
     }
 
     frames.push({
-      id: categoryId,
-      name: { en: categoryId },
+      id: category.id,
+      name: category.name,
       entries: ordered,
     });
   }

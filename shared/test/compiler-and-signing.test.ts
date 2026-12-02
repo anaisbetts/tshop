@@ -18,6 +18,7 @@ import type {
   CompilerAppRow,
   CompilerAssetRow,
   CompilerCapabilityTagRow,
+  CompilerCategoryRow,
   CompilerCertRow,
   CompilerClientReleaseRow,
   CompilerReleaseRow,
@@ -115,7 +116,7 @@ describe("compileCatalog and compileCatalogFromBundle", () => {
       makeCompilerApp({
         package_name: "org.example.beta",
         slug: "beta",
-        primary_category: "Utilities",
+        primary_category: "utilities",
         seed_rank: 2,
         editorial_pin: null,
         approved_release_id: 16,
@@ -126,11 +127,29 @@ describe("compileCatalog and compileCatalogFromBundle", () => {
         rehost_mode: "landing",
         landing_reason_i18n: JSON.stringify({ en: "Publisher hosts APKs." }),
         landing_url: "https://publisher.example/dl",
-        primary_category: "Emulators",
+        primary_category: "pc-emulation",
         seed_rank: 10,
         editorial_pin: 1,
         approved_release_id: null,
       }),
+    ];
+
+    const categoryRows: Array<CompilerCategoryRow> = [
+      {
+        id: "pc-emulation",
+        name_i18n: JSON.stringify({
+          en: "PC Emulation",
+          ja: "PCエミュレーション",
+        }),
+        description_i18n: JSON.stringify({ en: "x86 and Windows runners." }),
+        sort_order: 15,
+      },
+      {
+        id: "utilities",
+        name_i18n: JSON.stringify({ en: "Utilities" }),
+        description_i18n: null,
+        sort_order: 40,
+      },
     ];
 
     const certRows: Array<CompilerCertRow> = [
@@ -227,6 +246,9 @@ describe("compileCatalog and compileCatalogFromBundle", () => {
         if (sql.includes("FROM apps")) {
           return appRows as Array<T>;
         }
+        if (sql.includes("FROM categories")) {
+          return categoryRows as Array<T>;
+        }
         if (sql.includes("FROM app_certs")) {
           return certRows as Array<T>;
         }
@@ -256,6 +278,18 @@ describe("compileCatalog and compileCatalogFromBundle", () => {
 
     expect(catalog.apkBaseUrl).toBe("https://dl.tshop.example/apk");
     expect(catalog.client?.versionCode).toBe(5);
+    expect(catalog.categories).toEqual([
+      {
+        id: "pc-emulation",
+        name: { en: "PC Emulation", ja: "PCエミュレーション" },
+        entries: ["org.example.landing"],
+      },
+      {
+        id: "utilities",
+        name: { en: "Utilities" },
+        entries: ["org.example.beta"],
+      },
+    ]);
     expect(catalog.entries.map((entry) => entry.packageName)).toEqual([
       "org.example.landing",
       "org.example.beta",
@@ -299,7 +333,7 @@ describe("compileCatalog and compileCatalogFromBundle", () => {
           ...makeCompilerApp({
             package_name: "org.example.hot",
             slug: "hot",
-            primary_category: "Emulators",
+            primary_category: "emulators",
             seed_rank: 5,
             editorial_pin: null,
             approved_release_id: 1,
@@ -310,12 +344,20 @@ describe("compileCatalog and compileCatalogFromBundle", () => {
           ...makeCompilerApp({
             package_name: "org.example.warm",
             slug: "warm",
-            primary_category: "Emulators",
+            primary_category: "emulators",
             seed_rank: 1,
             editorial_pin: 1,
             approved_release_id: 2,
           }),
           created_at: "2026-10-01T00:00:00Z",
+        },
+      ],
+      categories: [
+        {
+          id: "emulators",
+          name_i18n: JSON.stringify({ en: "Emulators" }),
+          description_i18n: null,
+          sort_order: 10,
         },
       ],
       certs: [
@@ -422,7 +464,7 @@ describe("compileCatalog and compileCatalogFromBundle", () => {
     ]);
     expect(compiled.catalog.categories).toEqual([
       {
-        id: "Emulators",
+        id: "emulators",
         name: { en: "Emulators" },
         entries: ["org.example.warm", "org.example.hot"],
       },
@@ -471,7 +513,7 @@ function makeCompilerApp(
     compat_notes_i18n: overrides.compat_notes_i18n ?? null,
     publisher: overrides.publisher ?? "Publisher",
     homepage_url: overrides.homepage_url ?? "https://example.org",
-    primary_category: overrides.primary_category ?? "Utilities",
+    primary_category: overrides.primary_category ?? "utilities",
     search_tags: overrides.search_tags ?? "[]",
     capabilities: overrides.capabilities ?? "[]",
     backdrop_colors: overrides.backdrop_colors ?? JSON.stringify(["#112233"]),

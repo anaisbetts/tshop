@@ -1,10 +1,3 @@
-export const CATEGORY_ORDER: ReadonlyArray<CategoryId> = [
-  "Emulators",
-  "Frontends",
-  "Games",
-  "Utilities",
-];
-
 /** `en` is required; other keys are BCP-47 tags. */
 export type Localized<T = string> = { en: T } & Record<string, T>;
 
@@ -15,7 +8,8 @@ export interface JsonObject {
   [key: string]: JsonValue;
 }
 
-export type CategoryId = "Emulators" | "Frontends" | "Games" | "Utilities";
+/** Slug identifier for a store category (e.g. "emulators", "pc-emulation"). */
+export type CategoryId = string;
 
 export type RehostMode = "rehost" | "landing";
 
@@ -82,7 +76,7 @@ export interface Catalog {
   client: ClientRelease | null;
   /** Labels for every tag used by any entry. */
   capabilityTags: Array<CapabilityTag>;
-  /** Browse frames in fixed curator order; empty categories are omitted. */
+  /** Browse frames in curator sort order; empty categories are omitted. */
   categories: Array<CategoryFrame>;
   /** Every published entry, in global popularity order (rank 1 first). */
   entries: Array<Entry>;

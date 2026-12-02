@@ -3,6 +3,7 @@ import type {
   Catalog,
   Entry,
   PublishCapabilityTagRow,
+  PublishCategoryRow,
   PublishHistoryRecord,
   PublishInvariantsInput,
   VerifyApkResult,
@@ -53,7 +54,7 @@ describe("publish invariants", () => {
       ],
       categories: [
         {
-          id: "Emulators",
+          id: "emulators",
           name: { en: "Emulators" },
           entries: ["org.example.unknown"],
         },
@@ -267,6 +268,37 @@ describe("publish invariants", () => {
       completeness.some((v) => v.message.includes("missing landing.reason.en")),
     ).toBe(true);
   });
+
+  it("rejects out-of-order category frames and categories missing from categoryDefinitions", () => {
+    const input = createValidInvariantsInput();
+
+    const outOfOrder = checkPublishInvariants({
+      ...input,
+      catalog: {
+        ...input.catalog,
+        categories: [...input.catalog.categories].reverse(),
+      },
+    });
+    expect(outOfOrder.ok).toBe(false);
+    expect(
+      outOfOrder.violations.some((v) =>
+        v.message.includes("out of sort_order sequence"),
+      ),
+    ).toBe(true);
+
+    const unknownCategory = checkPublishInvariants({
+      ...input,
+      categoryDefinitions: input.categoryDefinitions.filter(
+        (cat) => cat.id !== "utilities",
+      ),
+    });
+    expect(unknownCategory.ok).toBe(false);
+    expect(
+      unknownCategory.violations.some((v) =>
+        v.message.includes('unknown or invalid category "utilities"'),
+      ),
+    ).toBe(true);
+  });
 });
 
 function createValidInvariantsInput(): PublishInvariantsInput {
@@ -276,7 +308,7 @@ function createValidInvariantsInput(): PublishInvariantsInput {
     rank: 1,
     name: { en: "Emu" },
     publisher: "Emu Team",
-    category: "Emulators",
+    category: "emulators",
     searchTags: ["retro"],
     summary: { en: "Fast emulator" },
     description: { en: ["Paragraph 1."] },
@@ -321,7 +353,7 @@ function createValidInvariantsInput(): PublishInvariantsInput {
     slug: "landing",
     rank: 2,
     name: { en: "Landing App" },
-    category: "Utilities",
+    category: "utilities",
     rehostMode: "landing",
     landing: {
       reason: { en: "Publisher prefers direct distribution." },
@@ -349,12 +381,12 @@ function createValidInvariantsInput(): PublishInvariantsInput {
     capabilityTags: [{ tag: "vulkan:1.1", label: { en: "Vulkan 1.1" } }],
     categories: [
       {
-        id: "Emulators",
+        id: "emulators",
         name: { en: "Emulators" },
         entries: ["org.example.emu"],
       },
       {
-        id: "Utilities",
+        id: "utilities",
         name: { en: "Utilities" },
         entries: ["org.example.landing"],
       },
@@ -376,6 +408,21 @@ function createValidInvariantsInput(): PublishInvariantsInput {
       sizeBytes: 500_000,
       expectedSizeBytes: 500_000,
       sizeMatches: true,
+    },
+  ];
+
+  const categoryDefinitions: Array<PublishCategoryRow> = [
+    {
+      id: "emulators",
+      name_i18n: JSON.stringify({ en: "Emulators" }),
+      description_i18n: null,
+      sort_order: 10,
+    },
+    {
+      id: "utilities",
+      name_i18n: JSON.stringify({ en: "Utilities" }),
+      description_i18n: null,
+      sort_order: 40,
     },
   ];
 
@@ -404,6 +451,7 @@ function createValidInvariantsInput(): PublishInvariantsInput {
   return {
     catalog,
     minClientVersionCode: 5,
+    categoryDefinitions,
     capabilityTagDefinitions,
     verifiedApks,
     previousPublish,

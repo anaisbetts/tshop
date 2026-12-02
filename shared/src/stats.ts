@@ -578,6 +578,10 @@ export function renderStatsHtml(doc: StatsDocument, catalog: Catalog): string {
   for (const entry of catalog.entries) {
     entryByPackage.set(entry.packageName, entry);
   }
+  const categoryNameById = new Map<CategoryId, string>();
+  for (const category of catalog.categories) {
+    categoryNameById.set(category.id, category.name.en);
+  }
 
   let peakInstalls = 0;
   for (const row of doc.rows) {
@@ -595,6 +599,8 @@ export function renderStatsHtml(doc: StatsDocument, catalog: Catalog): string {
       : doc.rows
           .map((row) => {
             const entry = entryByPackage.get(row.packageName);
+            const categoryLabel =
+              categoryNameById.get(row.category) ?? row.category;
             const shownInstalls = shownNumericValue(row.installs7d);
             const barWidthPct =
               peakInstalls > 0 ? (shownInstalls / peakInstalls) * 100 : 0;
@@ -602,7 +608,7 @@ export function renderStatsHtml(doc: StatsDocument, catalog: Catalog): string {
             return `<tr>
   <td class="rank">${row.rank}</td>
   <td><span class="ts-web__app">${tileHtml}${escapeHtml(row.name)}</span></td>
-  <td class="muted">${escapeHtml(row.category)}</td>
+  <td class="muted">${escapeHtml(categoryLabel)}</td>
   <td class="num"><span class="ts-web__bar"><span style="width:${barWidthPct.toFixed(2)}%"></span></span>${formatStatCountHtml(row.installs7d)}</td>
   <td class="num muted">${formatStatCountHtml(row.updates7d)}</td>
   <td class="num">${formatStatCountHtml(row.allTime)}</td>
