@@ -19,6 +19,22 @@ export const DEFAULT_NORMAL_APK_BASE_URL = "/apk";
 export const DEFAULT_DEGRADE_APK_BASE_URL = "https://cdn.tshop.local";
 export const DEFAULT_STORE_STATS_URL = "https://stats.tshop.local/";
 
+export const DUMP_FORMAT_VERSION = 1 as const;
+
+export const DUMP_CATALOG_TABLES = [
+  "categories",
+  "apps",
+  "app_certs",
+  "capability_tags",
+  "releases",
+  "release_variants",
+  "app_assets",
+  "client_releases",
+  "store_settings",
+] as const;
+
+export const DUMP_ANALYTICS_TABLES = ["completions"] as const;
+
 export const ADMIN_PATHS = {
   AUTH_CLI: "/auth/cli",
   AUTH_EXCHANGE: "/api/auth/exchange",
@@ -86,6 +102,13 @@ export const ADMIN_PATHS = {
   publishBackup: (date: string): string =>
     `/api/admin/publish/backup/${encodeURIComponent(date)}`,
   PUBLISH_RECEIPT: "/api/admin/publish/receipt",
+
+  DUMP: "/api/admin/dump",
+  dumpApk: (sha256: string): string =>
+    `/api/admin/dump/apk/${encodeURIComponent(sha256)}`,
+  DUMP_ASSET: "/api/admin/dump/asset",
+  RESTORE_CHECK_BLOBS: "/api/admin/restore/check-blobs",
+  RESTORE: "/api/admin/restore",
 } as const;
 
 const SHA256_HEX_PATTERN = /^[a-f0-9]{64}$/;
@@ -896,6 +919,122 @@ export interface PublishReceiptResponse {
   publishHistory: PublishHistoryRecord;
   alertsCreated: number;
   jobUpdated: boolean;
+}
+
+export type DumpCatalogTableName = (typeof DUMP_CATALOG_TABLES)[number];
+export type DumpAnalyticsTableName = (typeof DUMP_ANALYTICS_TABLES)[number];
+export type DumpBlobKind = "apk" | "art" | "raw";
+
+export interface DumpBlobEntry {
+  kind: DumpBlobKind;
+  r2Key: string;
+  localPath: string;
+  sha256: string | null;
+  sizeBytes: number | null;
+  exists: boolean;
+  contentType: string | null;
+}
+
+export interface CatalogDumpResponse {
+  formatVersion: 1;
+  dumpedAt: string;
+  catalogTables: Record<DumpCatalogTableName, Array<JsonObject>>;
+  analyticsTables: Record<DumpAnalyticsTableName, Array<JsonObject>>;
+  blobs: Array<DumpBlobEntry>;
+}
+
+export interface CatalogDumpManifest {
+  formatVersion: 1;
+  dumpedAt: string;
+  sourceUrl: string;
+  tableCounts: Record<string, number>;
+  blobs: Array<DumpBlobEntry>;
+}
+
+export interface RestoreBlobCheckSpec {
+  kind: DumpBlobKind;
+  r2Key: string;
+  expectedSizeBytes: number;
+}
+
+export interface RestoreCheckBlobsRequest {
+  blobs: Array<RestoreBlobCheckSpec>;
+}
+
+export interface RestoreBlobCheckResult {
+  kind: DumpBlobKind;
+  r2Key: string;
+  exists: boolean;
+  sizeBytes: number | null;
+  expectedSizeBytes: number;
+  sizeMatches: boolean;
+}
+
+export interface RestoreCheckBlobsResponse {
+  results: Array<RestoreBlobCheckResult>;
+  missingCount: number;
+}
+
+export interface CatalogRestoreRequest {
+  formatVersion: 1;
+  force?: boolean;
+  includeSettings?: boolean;
+  reason?: string;
+  catalogTables: Partial<Record<DumpCatalogTableName, Array<JsonObject>>>;
+  analyticsTables: Partial<Record<DumpAnalyticsTableName, Array<JsonObject>>>;
+}
+
+export interface CatalogRestoreResponse {
+  ok: true;
+  restoredAt: string;
+  replacedExisting: boolean;
+  settingsRestored: boolean;
+  tableCounts: Record<string, number>;
+  currentClientSynced: boolean;
+}
+
+export function dumpBlobLocalPath(kind: DumpBlobKind, r2Key: string): string {
+  switch (kind) {
+    case "apk":
+      return `blobs/apks/${r2Key}`;
+    case "art": {
+      const filename = r2Key.startsWith("public/art/")
+        ? r2Key.slice("public/art/".length)
+        : r2Key;
+      return `blobs/art/${filename}`;
+    }
+    case "raw": {
+      const suffix = r2Key.startsWith("raw/")
+        ? r2Key.slice("raw/".length)
+        : r2Key;
+      return `blobs/raw/${suffix}`;
+    }
+    default: {
+      const exhaustive: never = kind;
+      throw new Error(`Unsupported dump blob kind: ${String(exhaustive)}`);
+    }
+  }
+}
+
+export function isValidDumpBlobKey(kind: DumpBlobKind, r2Key: string): boolean {
+  if (r2Key.includes("..") || r2Key.startsWith("/") || r2Key.includes("\\")) {
+    return false;
+  }
+  switch (kind) {
+    case "apk":
+      return r2Key.endsWith(".apk") && isValidSha256(r2Key.slice(0, -4));
+    case "art":
+      return (
+        r2Key.startsWith("public/art/") &&
+        isValidArtFilename(r2Key.slice("public/art/".length))
+      );
+    case "raw":
+      return RAW_ASSET_KEY_PATTERN.test(r2Key);
+    default: {
+      const exhaustive: never = kind;
+      throw new Error(`Unsupported dump blob kind: ${String(exhaustive)}`);
+    }
+  }
 }
 
 export function isValidSha256(value: string): boolean {
