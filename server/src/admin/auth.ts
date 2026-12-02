@@ -111,6 +111,20 @@ export type AuthResult =
   | { ok: true; auth: AuthContext }
   | { ok: false; response: Response };
 
+export type CfAccessEnv = Pick<
+  AdminEnv,
+  "CF_ACCESS_TEAM_DOMAIN" | "CF_ACCESS_AUD" | "DEV_AUTH_MODE"
+>;
+
+export type CfAccessPageAuthResult =
+  | {
+      ok: true;
+      actor: string;
+      authKind: "cf_access" | "dev";
+      expiresAt: string | null;
+    }
+  | { ok: false; response: Response };
+
 interface AuthCodeRow {
   actor: string;
   redirect_uri: string;
@@ -543,10 +557,10 @@ async function authenticateBearerToken(
   };
 }
 
-async function resolveCliLoginActor(
+export async function authenticateCfAccessPageRequest(
   request: Request,
-  env: AdminEnv,
-): Promise<{ ok: true; actor: string } | { ok: false; response: Response }> {
+  env: CfAccessEnv,
+): Promise<CfAccessPageAuthResult> {
   if (hasCfAccessConfigured(env)) {
     const jwt = extractCfAccessJwt(request);
     if (jwt === null) {
@@ -564,11 +578,21 @@ async function resolveCliLoginActor(
     if (!verified.ok) {
       return verified;
     }
-    return { ok: true, actor: verified.auth.actor };
+    return {
+      ok: true,
+      actor: verified.auth.actor,
+      authKind: "cf_access",
+      expiresAt: verified.auth.expiresAt,
+    };
   }
 
   if (isDevAuthEnabled(env)) {
-    return { ok: true, actor: DEV_ACTOR };
+    return {
+      ok: true,
+      actor: DEV_ACTOR,
+      authKind: "dev",
+      expiresAt: null,
+    };
   }
 
   return {
@@ -581,9 +605,20 @@ async function resolveCliLoginActor(
   };
 }
 
+async function resolveCliLoginActor(
+  request: Request,
+  env: AdminEnv,
+): Promise<{ ok: true; actor: string } | { ok: false; response: Response }> {
+  const result = await authenticateCfAccessPageRequest(request, env);
+  if (!result.ok) {
+    return result;
+  }
+  return { ok: true, actor: result.actor };
+}
+
 async function authenticateCfAccessJwt(
   jwt: string,
-  env: AdminEnv,
+  env: CfAccessEnv,
 ): Promise<AuthResult> {
   const teamDomain = normalizeTeamDomain(env.CF_ACCESS_TEAM_DOMAIN);
   const audience = env.CF_ACCESS_AUD?.trim() ?? "";
@@ -753,8 +788,8 @@ async function fetchJwksKeys(
 async function verifySignatureWithJwk(
   jwk: CfAccessJwk,
   alg: SupportedJwtAlg,
-  signingInput: Uint8Array,
-  signature: Uint8Array,
+  signingInput: Uint8Array<ArrayBuffer>,
+  signature: Uint8Array<ArrayBuffer>,
 ): Promise<boolean> {
   try {
     const key = await importVerificationKey(jwk, alg);
@@ -817,14 +852,14 @@ async function importVerificationKey(
   }
 }
 
-function hasCfAccessConfigured(env: AdminEnv): boolean {
+function hasCfAccessConfigured(env: CfAccessEnv): boolean {
   return (
     (env.CF_ACCESS_AUD?.trim().length ?? 0) > 0 ||
     (env.CF_ACCESS_TEAM_DOMAIN?.trim().length ?? 0) > 0
   );
 }
 
-function isDevAuthEnabled(env: AdminEnv): boolean {
+function isDevAuthEnabled(env: CfAccessEnv): boolean {
   const raw = env.DEV_AUTH_MODE?.trim().toLowerCase();
   return raw === "1" || raw === "true";
 }
@@ -976,7 +1011,7 @@ function encodeBase64Url(bytes: Uint8Array): string {
     .replace(/=+$/, "");
 }
 
-function decodeBase64Url(encoded: string): Uint8Array | null {
+function decodeBase64Url(encoded: string): Uint8Array<ArrayBuffer> | null {
   if (encoded.length === 0 || !/^[A-Za-z0-9_-]+$/.test(encoded)) {
     return null;
   }

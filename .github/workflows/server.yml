@@ -41,7 +41,7 @@ jobs:
       - name: Install dependencies
         run: bun install --frozen-lockfile
 
-      - name: Generate Void types
+      - name: Generate Void and Fate types
         run: bun run --cwd server prepare:void
 
       - name: Format, lint, and check
@@ -52,3 +52,6 @@ jobs:
 
       - name: Test
         run: bun run test
+
+      - name: Build server
+        run: bun run --cwd server build

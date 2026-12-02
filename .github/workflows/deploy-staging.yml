@@ -145,11 +145,16 @@ jobs:
           ./flutterw build web --no-wasm-dry-run --base-href /demo/ "${defines[@]}"
           rm -f build/web/.last_build_id
 
+      - name: Build staging server and assemble assets
+        run: |
+          bun run --cwd server build
+          bun run --cwd server scripts/assemble-staging-assets.ts --require-demo
+
       - name: Deploy staging Worker
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        run: bun run --cwd server deploy:staging
+        run: bun run --cwd server -- wrangler deploy --config wrangler.staging.jsonc
 
       - name: Smoke check staging.tshop.dev
         run: |
@@ -164,6 +169,32 @@ jobs:
               exit 1
             fi
             echo "Attempt $attempt failed (body: $body); retrying..."
+            sleep 3
+          done
+          for attempt in 1 2 3 4 5; do
+            root_html="$(curl -fsS https://staging.tshop.dev/ || true)"
+            if [[ "$root_html" == *'<div id="app">'* && "$root_html" == *'/assets/pages-client-'* ]]; then
+              echo "Staging root React page check passed"
+              break
+            fi
+            if [[ "$attempt" -eq 5 ]]; then
+              echo "::error::Staging root React page check failed"
+              exit 1
+            fi
+            echo "Root attempt $attempt failed; retrying..."
+            sleep 3
+          done
+          for attempt in 1 2 3 4 5; do
+            admin_status="$(curl -s -o /dev/null -w '%{http_code}' https://staging.tshop.dev/admin || true)"
+            if [[ "$admin_status" == "401" || "$admin_status" == "302" ]]; then
+              echo "Staging /admin Cloudflare Access gate check passed (HTTP $admin_status)"
+              break
+            fi
+            if [[ "$attempt" -eq 5 ]]; then
+              echo "::error::Staging /admin gate check failed (expected 302 or 401, got $admin_status)"
+              exit 1
+            fi
+            echo "Admin gate attempt $attempt got HTTP $admin_status; retrying..."
             sleep 3
           done
           for attempt in 1 2 3 4 5; do

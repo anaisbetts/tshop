@@ -574,11 +574,8 @@ async function generateTestJwtKey(
           ["sign", "verify"],
         );
 
-  const keyPair = generated as CryptoKeyPair;
-  const exported = (await crypto.subtle.exportKey(
-    "jwk",
-    keyPair.publicKey,
-  )) as JsonWebKey;
+  const keyPair = generated;
+  const exported = await crypto.subtle.exportKey("jwk", keyPair.publicKey);
   return {
     kid,
     alg,
