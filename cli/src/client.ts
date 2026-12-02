@@ -13,6 +13,9 @@ import type {
   AuthExchangeResponse,
   AuthLogoutResponse,
   AuthWhoamiResponse,
+  CatalogDumpResponse,
+  CatalogRestoreRequest,
+  CatalogRestoreResponse,
   CreateAppRequest,
   CreateAssetRequest,
   CreateAssetResponse,
@@ -55,6 +58,8 @@ import type {
   PublishBundleRequest,
   PublishReceiptRequest,
   PublishReceiptResponse,
+  RestoreCheckBlobsRequest,
+  RestoreCheckBlobsResponse,
   RevokeCertRequest,
   RevokeCertResponse,
   RollbackAppRequest,
@@ -624,6 +629,38 @@ export class AdminClient {
     );
   }
 
+  fetchCatalogDump(): Promise<CatalogDumpResponse> {
+    return this.requestJson("GET", ADMIN_PATHS.DUMP, isCatalogDumpResponse);
+  }
+
+  downloadDumpApkResponse(sha256: string): Promise<Response> {
+    return this.requestStream("GET", ADMIN_PATHS.dumpApk(sha256));
+  }
+
+  downloadDumpAssetResponse(key: string): Promise<Response> {
+    return this.requestStream("GET", ADMIN_PATHS.DUMP_ASSET, { key });
+  }
+
+  checkRestoreBlobs(
+    body: RestoreCheckBlobsRequest,
+  ): Promise<RestoreCheckBlobsResponse> {
+    return this.requestJson(
+      "POST",
+      ADMIN_PATHS.RESTORE_CHECK_BLOBS,
+      isRestoreCheckBlobsResponse,
+      body,
+    );
+  }
+
+  restoreCatalog(body: CatalogRestoreRequest): Promise<CatalogRestoreResponse> {
+    return this.requestJson(
+      "POST",
+      ADMIN_PATHS.RESTORE,
+      isCatalogRestoreResponse,
+      body,
+    );
+  }
+
   private async requestJson<T>(
     method: string,
     path: string,
@@ -687,6 +724,15 @@ export class AdminClient {
     path: string,
     query?: Record<string, string | undefined>,
   ): Promise<Uint8Array> {
+    const response = await this.requestStream(method, path, query);
+    return new Uint8Array(await response.arrayBuffer());
+  }
+
+  private async requestStream(
+    method: string,
+    path: string,
+    query?: Record<string, string | undefined>,
+  ): Promise<Response> {
     const headers = this.buildHeaders();
     const response = await this.fetchFn(this.buildUrl(path, query), {
       method,
@@ -695,7 +741,7 @@ export class AdminClient {
     if (!response.ok) {
       throw await parseErrorResponse(response);
     }
-    return new Uint8Array(await response.arrayBuffer());
+    return response;
   }
 
   private buildHeaders(): Headers {
@@ -1077,5 +1123,40 @@ function isPublishReceiptResponse(
     isUnknownJsonObject(value.publishHistory) &&
     typeof value.alertsCreated === "number" &&
     typeof value.jobUpdated === "boolean"
+  );
+}
+
+function isCatalogDumpResponse(value: unknown): value is CatalogDumpResponse {
+  return (
+    isUnknownJsonObject(value) &&
+    value.formatVersion === 1 &&
+    typeof value.dumpedAt === "string" &&
+    isUnknownJsonObject(value.catalogTables) &&
+    isUnknownJsonObject(value.analyticsTables) &&
+    Array.isArray(value.blobs)
+  );
+}
+
+function isRestoreCheckBlobsResponse(
+  value: unknown,
+): value is RestoreCheckBlobsResponse {
+  return (
+    isUnknownJsonObject(value) &&
+    Array.isArray(value.results) &&
+    typeof value.missingCount === "number"
+  );
+}
+
+function isCatalogRestoreResponse(
+  value: unknown,
+): value is CatalogRestoreResponse {
+  return (
+    isUnknownJsonObject(value) &&
+    value.ok === true &&
+    typeof value.restoredAt === "string" &&
+    typeof value.replacedExisting === "boolean" &&
+    typeof value.settingsRestored === "boolean" &&
+    isUnknownJsonObject(value.tableCounts) &&
+    typeof value.currentClientSynced === "boolean"
   );
 }
