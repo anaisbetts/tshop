@@ -10,6 +10,10 @@
       "pattern": "staging.tshop.dev",
       "custom_domain": true,
     },
+    {
+      "pattern": "admin.staging.tshop.dev",
+      "custom_domain": true,
+    },
   ],
   "vars": {
     "CF_ACCESS_TEAM_DOMAIN": "anaisbetts.cloudflareaccess.com",

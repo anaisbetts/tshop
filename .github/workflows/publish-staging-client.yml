@@ -66,7 +66,7 @@ jobs:
 
       - name: Register staging client APK
         env:
-          TSHOP_URL: https://staging.tshop.dev
+          TSHOP_URL: https://admin.staging.tshop.dev
           TSHOP_TOKEN: ${{ secrets.TSHOP_STAGING_CI_TOKEN }}
         run: |
           apk_path="dist-apk/app-release.apk"
@@ -80,7 +80,7 @@ jobs:
 
       - name: Publish staging catalog
         env:
-          TSHOP_URL: https://staging.tshop.dev
+          TSHOP_URL: https://admin.staging.tshop.dev
           TSHOP_TOKEN: ${{ secrets.TSHOP_STAGING_CI_TOKEN }}
           TSHOP_SIGNING_KEY_ID: ${{ secrets.TSHOP_STAGING_SIGNING_KEY_ID }}
           TSHOP_SIGNING_PRIVATE_KEY: ${{ secrets.TSHOP_STAGING_SIGNING_PRIVATE_KEY }}

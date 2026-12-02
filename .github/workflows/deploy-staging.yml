@@ -195,17 +195,45 @@ jobs:
             echo "Root attempt $attempt failed; retrying..."
             sleep 3
           done
+          for blocked_path in /admin /auth/cli /api/auth/whoami; do
+            for attempt in 1 2 3 4 5; do
+              blocked_status="$(curl -s -o /dev/null -w '%{http_code}' "https://staging.tshop.dev${blocked_path}" || true)"
+              if [[ "$blocked_status" == "404" ]]; then
+                echo "Staging public host blocks ${blocked_path} (HTTP 404)"
+                break
+              fi
+              if [[ "$attempt" -eq 5 ]]; then
+                echo "::error::Staging public host ${blocked_path} check failed (expected 404, got $blocked_status)"
+                exit 1
+              fi
+              echo "Blocked ${blocked_path} attempt $attempt got HTTP $blocked_status; retrying..."
+              sleep 3
+            done
+          done
           for attempt in 1 2 3 4 5; do
-            admin_status="$(curl -s -o /dev/null -w '%{http_code}' https://staging.tshop.dev/admin || true)"
+            admin_status="$(curl -s -o /dev/null -w '%{http_code}' https://admin.staging.tshop.dev/ || true)"
             if [[ "$admin_status" == "401" || "$admin_status" == "302" ]]; then
-              echo "Staging /admin Cloudflare Access gate check passed (HTTP $admin_status)"
+              echo "Admin subdomain Cloudflare Access gate check passed (HTTP $admin_status)"
               break
             fi
             if [[ "$attempt" -eq 5 ]]; then
-              echo "::error::Staging /admin gate check failed (expected 302 or 401, got $admin_status)"
+              echo "::error::Admin subdomain gate check failed (expected 302 or 401, got $admin_status)"
               exit 1
             fi
-            echo "Admin gate attempt $attempt got HTTP $admin_status; retrying..."
+            echo "Admin subdomain gate attempt $attempt got HTTP $admin_status; retrying..."
+            sleep 3
+          done
+          for attempt in 1 2 3 4 5; do
+            admin_api_status="$(curl -s -o /dev/null -w '%{http_code}' https://admin.staging.tshop.dev/api/auth/whoami || true)"
+            if [[ "$admin_api_status" == "401" ]]; then
+              echo "Admin subdomain /api/* bypass check passed (HTTP 401 from Worker)"
+              break
+            fi
+            if [[ "$attempt" -eq 5 ]]; then
+              echo "::error::Admin subdomain /api/auth/whoami check failed (expected 401 from Worker, got $admin_api_status)"
+              exit 1
+            fi
+            echo "Admin API attempt $attempt got HTTP $admin_api_status; retrying..."
             sleep 3
           done
           for attempt in 1 2 3 4 5; do
