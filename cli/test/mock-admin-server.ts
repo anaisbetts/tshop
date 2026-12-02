@@ -2,6 +2,10 @@ import {
   DEFAULT_DEGRADE_APK_BASE_URL,
   DEFAULT_NORMAL_APK_BASE_URL,
   DEFAULT_STORE_STATS_URL,
+  DUMP_FORMAT_VERSION,
+  dumpBlobLocalPath,
+  isValidArtFilename,
+  isValidSha256,
   sha256Hex,
 } from "@tshop/shared";
 import type {
@@ -13,11 +17,18 @@ import type {
   AdminClientRelease,
   AdminReleaseWithVariants,
   AuditLogRecord,
+  CatalogDumpResponse,
+  CatalogRestoreRequest,
+  CatalogRestoreResponse,
+  DumpBlobEntry,
+  DumpBlobKind,
   JsonObject,
   OpsAlertRecord,
   PublishBundle,
   PublishCompletionRow,
   PublishHistoryRecord,
+  RestoreCheckBlobsRequest,
+  RestoreCheckBlobsResponse,
   StoreRuntimeSettings,
   VerifyApkResult,
 } from "@tshop/shared";
@@ -846,6 +857,94 @@ async function handleMockRequest(
     return okJson({ alert });
   }
 
+  if (path === "/api/admin/dump" && method === "GET") {
+    return okJson(buildCatalogDump(state));
+  }
+
+  if (path.startsWith("/api/admin/dump/apk/") && method === "GET") {
+    const sha256 = decodeURIComponent(
+      path.slice("/api/admin/dump/apk/".length),
+    ).toLowerCase();
+    const bytes = state.apks.get(`${sha256}.apk`);
+    if (!bytes) {
+      return errJson("not_found", `APK ${sha256}.apk not found`, 404);
+    }
+    return new Response(new Uint8Array(bytes), {
+      status: 200,
+      headers: {
+        "Content-Type": "application/vnd.android.package-archive",
+        "Content-Length": String(bytes.byteLength),
+      },
+    });
+  }
+
+  if (path === "/api/admin/dump/asset" && method === "GET") {
+    const key = url.searchParams.get("key") ?? "";
+    const asset = state.assetObjects.get(key);
+    if (!asset) {
+      return errJson("not_found", `Asset ${key} not found`, 404);
+    }
+    return new Response(new Uint8Array(asset.bytes), {
+      status: 200,
+      headers: {
+        "Content-Type": asset.contentType,
+        "Content-Length": String(asset.bytes.byteLength),
+      },
+    });
+  }
+
+  if (path === "/api/admin/restore/check-blobs" && method === "POST") {
+    const body = (await request.json()) as RestoreCheckBlobsRequest;
+    const results = body.blobs.map((spec) => {
+      const bytes =
+        spec.kind === "apk"
+          ? state.apks.get(spec.r2Key)
+          : state.assetObjects.get(spec.r2Key)?.bytes;
+      if (!bytes) {
+        return {
+          kind: spec.kind,
+          r2Key: spec.r2Key,
+          exists: false,
+          sizeBytes: null,
+          expectedSizeBytes: spec.expectedSizeBytes,
+          sizeMatches: false,
+        };
+      }
+      return {
+        kind: spec.kind,
+        r2Key: spec.r2Key,
+        exists: true,
+        sizeBytes: bytes.byteLength,
+        expectedSizeBytes: spec.expectedSizeBytes,
+        sizeMatches: bytes.byteLength === spec.expectedSizeBytes,
+      };
+    });
+    const payload: RestoreCheckBlobsResponse = {
+      results,
+      missingCount: results.filter((r) => !r.exists || !r.sizeMatches).length,
+    };
+    return okJson(payload);
+  }
+
+  if (path === "/api/admin/restore" && method === "POST") {
+    const body = (await request.json()) as CatalogRestoreRequest;
+    const hasExisting =
+      state.apps.size > 0 ||
+      state.clientReleases.size > 0 ||
+      state.capabilityTags.size > 0 ||
+      state.completions.length > 0;
+    if (hasExisting && body.force !== true) {
+      return errJson(
+        "conflict",
+        "Target catalog already contains data. Pass --force to replace it.",
+        409,
+      );
+    }
+
+    const restored = applyMockRestore(state, actor, body, hasExisting);
+    return okJson(restored);
+  }
+
   return errJson("not_found", `Unhandled mock route: ${method} ${path}`, 404);
 }
 
@@ -1283,6 +1382,554 @@ function buildPublishBundle(
   }
 
   return bundle;
+}
+
+function buildCatalogDump(state: MockAdminState): CatalogDumpResponse {
+  const categories: Array<JsonObject> = [...state.categories.values()].map(
+    (c) => ({
+      id: c.id,
+      name_i18n: JSON.stringify(c.name),
+      description_i18n: c.description ? JSON.stringify(c.description) : null,
+      sort_order: c.sortOrder,
+      created_at: c.createdAt,
+      updated_at: c.updatedAt,
+    }),
+  );
+
+  const apps: Array<JsonObject> = [...state.apps.values()].map((a) => ({
+    package_name: a.packageName,
+    slug: a.slug,
+    status: a.status,
+    rehost_mode: a.rehostMode,
+    landing_reason_i18n: a.landingReason
+      ? JSON.stringify(a.landingReason)
+      : null,
+    landing_url: a.landingUrl,
+    name_i18n: JSON.stringify(a.name),
+    summary_i18n: JSON.stringify(a.summary),
+    description_i18n: JSON.stringify(a.description),
+    compat_notes_i18n: a.compatNotes ? JSON.stringify(a.compatNotes) : null,
+    publisher: a.publisher,
+    homepage_url: a.homepageUrl,
+    primary_category: a.primaryCategory,
+    search_tags: JSON.stringify(a.searchTags),
+    capabilities: JSON.stringify(a.capabilities),
+    backdrop_colors: JSON.stringify(a.backdropColors),
+    backdrop_angle: a.backdropAngle,
+    icon_scale: a.iconScale,
+    seed_rank: a.seedRank,
+    editorial_pin: a.editorialPin,
+    source_type: a.sourceType,
+    source_config: JSON.stringify(a.sourceConfig),
+    license_spdx: a.licenseSpdx,
+    license_notes: a.licenseNotes,
+    approved_release_id: a.approvedReleaseId,
+    previous_release_id: a.previousReleaseId,
+    created_at: a.createdAt,
+    updated_at: a.updatedAt,
+  }));
+
+  const app_certs: Array<JsonObject> = [...state.certs.values()]
+    .flat()
+    .map((c) => ({
+      id: c.id,
+      package_name: c.packageName,
+      sha256_fingerprint: c.sha256Fingerprint,
+      label: c.label,
+      active: c.active ? 1 : 0,
+      added_reason: c.addedReason,
+      added_by: c.addedBy,
+      created_at: c.createdAt,
+      revoked_at: c.revokedAt,
+      revoked_reason: c.revokedReason,
+    }));
+
+  const capability_tags: Array<JsonObject> = [
+    ...state.capabilityTags.values(),
+  ].map((t) => ({
+    tag: t.tag,
+    label_i18n: JSON.stringify(t.label),
+    min_client_version_code: t.minClientVersionCode,
+    created_at: t.createdAt,
+  }));
+
+  const allReleases = [...state.releases.values()].flat();
+  const releases: Array<JsonObject> = allReleases.map((r) => ({
+    id: r.id,
+    package_name: r.packageName,
+    version_code: r.versionCode,
+    version_name: r.versionName,
+    released_at: r.releasedAt,
+    changelog_i18n: r.changelog ? JSON.stringify(r.changelog) : null,
+    state: r.state,
+    variants_are_user_choice: r.variantsAreUserChoice ? 1 : 0,
+    validation_report: JSON.stringify(r.validationReport),
+    quarantine_reasons: r.quarantineReasons
+      ? JSON.stringify(r.quarantineReasons)
+      : null,
+    promoted_by: r.promotedBy,
+    superseded_at: r.supersededAt,
+    created_at: r.createdAt,
+  }));
+
+  const release_variants: Array<JsonObject> = allReleases
+    .flatMap((r) => r.variants)
+    .map((v) => ({
+      id: v.id,
+      release_id: v.releaseId,
+      sha256: v.sha256,
+      size_bytes: v.sizeBytes,
+      abis: JSON.stringify(v.abis),
+      min_sdk: v.minSdk,
+      target_sdk: v.targetSdk,
+      label_i18n: v.label ? JSON.stringify(v.label) : null,
+      note_i18n: v.note ? JSON.stringify(v.note) : null,
+      upstream_url: v.upstreamUrl,
+      r2_key: v.r2Key,
+      r2_present: v.r2Present ? 1 : 0,
+      r2_gc_after: v.r2GcAfter,
+    }));
+
+  const app_assets: Array<JsonObject> = [...state.assets.values()]
+    .flat()
+    .map((a) => ({
+      id: a.id,
+      package_name: a.packageName,
+      kind: a.kind,
+      sort_order: a.sortOrder,
+      raw_r2_key: a.rawR2Key,
+      webp_sha256: a.webpSha256,
+      thumb_webp_sha256: a.thumbWebpSha256,
+      width: a.width,
+      height: a.height,
+      source_url: a.sourceUrl,
+      rights_basis: a.rightsBasis,
+      created_at: a.createdAt,
+    }));
+
+  const client_releases: Array<JsonObject> = [
+    ...state.clientReleases.values(),
+  ].map((c) => ({
+    id: c.id,
+    version_code: c.versionCode,
+    version_name: c.versionName,
+    released_at: c.releasedAt,
+    changelog_i18n: JSON.stringify(c.changelog),
+    sha256: c.sha256,
+    size_bytes: c.sizeBytes,
+    min_sdk: c.minSdk,
+    upstream_url: c.upstreamUrl,
+    r2_key: c.r2Key,
+    is_current: c.isCurrent ? 1 : 0,
+    min_supported_version_code: c.minSupportedVersionCode,
+  }));
+
+  const store_settings: Array<JsonObject> = [
+    {
+      key: "runtime",
+      value_json: JSON.stringify({
+        mode: state.settings.mode,
+        normalApkBaseUrl: state.settings.normalApkBaseUrl,
+        degradeApkBaseUrl: state.settings.degradeApkBaseUrl,
+        statsUrl: state.settings.statsUrl,
+        pagesProject: state.settings.pagesProject,
+      }),
+      updated_by: state.settings.updatedBy ?? "system",
+      updated_at: state.settings.updatedAt ?? "2026-01-01T00:00:00.000Z",
+    },
+  ];
+
+  const completions: Array<JsonObject> = state.completions.map((c) => ({
+    sha256: c.sha256,
+    utc_day: c.utc_day,
+    intent: c.intent,
+    n: c.n,
+  }));
+
+  const blobMap = new Map<string, DumpBlobEntry>();
+  const addBlob = (
+    kind: DumpBlobKind,
+    r2Key: string,
+    sha256: string | null,
+  ): void => {
+    const mapKey = `${kind}:${r2Key}`;
+    if (blobMap.has(mapKey)) {
+      return;
+    }
+    const apkBytes = kind === "apk" ? state.apks.get(r2Key) : undefined;
+    const assetObj = kind !== "apk" ? state.assetObjects.get(r2Key) : undefined;
+    const sizeBytes =
+      kind === "apk"
+        ? (apkBytes?.byteLength ?? null)
+        : (assetObj?.bytes.byteLength ?? null);
+    const exists = sizeBytes !== null;
+    const contentType =
+      kind === "apk"
+        ? exists
+          ? "application/vnd.android.package-archive"
+          : null
+        : (assetObj?.contentType ?? null);
+    blobMap.set(mapKey, {
+      kind,
+      r2Key,
+      localPath: dumpBlobLocalPath(kind, r2Key),
+      sha256,
+      sizeBytes,
+      exists,
+      contentType,
+    });
+  };
+
+  for (const variant of allReleases.flatMap((r) => r.variants)) {
+    if (variant.r2Present) {
+      addBlob("apk", `${variant.sha256.toLowerCase()}.apk`, variant.sha256);
+    }
+  }
+  for (const clientRel of state.clientReleases.values()) {
+    addBlob("apk", `${clientRel.sha256.toLowerCase()}.apk`, clientRel.sha256);
+  }
+  for (const asset of [...state.assets.values()].flat()) {
+    const webpKey = isValidArtFilename(asset.webpSha256)
+      ? `public/art/${asset.webpSha256}`
+      : `public/art/${asset.webpSha256}.webp`;
+    const webpSha = isValidSha256(asset.webpSha256)
+      ? asset.webpSha256
+      : asset.webpSha256.slice(0, 64);
+    addBlob("art", webpKey, webpSha);
+    if (asset.thumbWebpSha256) {
+      const thumbKey = isValidArtFilename(asset.thumbWebpSha256)
+        ? `public/art/${asset.thumbWebpSha256}`
+        : `public/art/${asset.thumbWebpSha256}.webp`;
+      const thumbSha = isValidSha256(asset.thumbWebpSha256)
+        ? asset.thumbWebpSha256
+        : asset.thumbWebpSha256.slice(0, 64);
+      addBlob("art", thumbKey, thumbSha);
+    }
+    if (asset.rawR2Key.startsWith("raw/")) {
+      addBlob("raw", asset.rawR2Key, null);
+    }
+  }
+
+  const blobs = [...blobMap.values()].sort((a, b) => {
+    if (a.kind !== b.kind) {
+      return a.kind.localeCompare(b.kind);
+    }
+    return a.r2Key.localeCompare(b.r2Key);
+  });
+
+  return {
+    formatVersion: DUMP_FORMAT_VERSION,
+    dumpedAt: new Date().toISOString(),
+    catalogTables: {
+      categories,
+      apps,
+      app_certs,
+      capability_tags,
+      releases,
+      release_variants,
+      app_assets,
+      client_releases,
+      store_settings,
+    },
+    analyticsTables: {
+      completions,
+    },
+    blobs,
+  };
+}
+
+function applyMockRestore(
+  state: MockAdminState,
+  actor: string,
+  body: CatalogRestoreRequest,
+  replacedExisting: boolean,
+): CatalogRestoreResponse {
+  state.categories.clear();
+  for (const row of body.catalogTables.categories ?? []) {
+    const id = String(row.id);
+    state.categories.set(id, {
+      id,
+      name: JSON.parse(String(row.name_i18n)) as AdminCategory["name"],
+      description: row.description_i18n
+        ? (JSON.parse(
+            String(row.description_i18n),
+          ) as AdminCategory["description"])
+        : null,
+      sortOrder: Number(row.sort_order ?? 0),
+      createdAt: String(row.created_at),
+      updatedAt: String(row.updated_at),
+    });
+  }
+
+  state.capabilityTags.clear();
+  for (const row of body.catalogTables.capability_tags ?? []) {
+    const tag = String(row.tag);
+    state.capabilityTags.set(tag, {
+      tag,
+      label: JSON.parse(String(row.label_i18n)) as AdminCapabilityTag["label"],
+      minClientVersionCode: Number(row.min_client_version_code),
+      createdAt: String(row.created_at),
+    });
+  }
+
+  state.apps.clear();
+  for (const row of body.catalogTables.apps ?? []) {
+    const packageName = String(row.package_name);
+    state.apps.set(packageName, {
+      packageName,
+      slug: String(row.slug),
+      status: String(row.status) as AdminApp["status"],
+      rehostMode: String(row.rehost_mode) as AdminApp["rehostMode"],
+      landingReason: row.landing_reason_i18n
+        ? (JSON.parse(
+            String(row.landing_reason_i18n),
+          ) as AdminApp["landingReason"])
+        : null,
+      landingUrl: row.landing_url ? String(row.landing_url) : null,
+      name: JSON.parse(String(row.name_i18n)) as AdminApp["name"],
+      summary: JSON.parse(String(row.summary_i18n)) as AdminApp["summary"],
+      description: JSON.parse(
+        String(row.description_i18n),
+      ) as AdminApp["description"],
+      compatNotes: row.compat_notes_i18n
+        ? (JSON.parse(String(row.compat_notes_i18n)) as AdminApp["compatNotes"])
+        : null,
+      publisher: String(row.publisher),
+      homepageUrl: String(row.homepage_url),
+      primaryCategory: String(row.primary_category),
+      searchTags: JSON.parse(String(row.search_tags)) as Array<string>,
+      capabilities: JSON.parse(String(row.capabilities)) as Array<string>,
+      backdropColors: JSON.parse(
+        String(row.backdrop_colors),
+      ) as AdminApp["backdropColors"],
+      backdropAngle: Number(row.backdrop_angle),
+      iconScale: Number(row.icon_scale),
+      seedRank: Number(row.seed_rank),
+      editorialPin:
+        row.editorial_pin === null || row.editorial_pin === undefined
+          ? null
+          : Number(row.editorial_pin),
+      sourceType: String(row.source_type) as AdminApp["sourceType"],
+      sourceConfig: JSON.parse(String(row.source_config)) as JsonObject,
+      licenseSpdx: String(row.license_spdx),
+      licenseNotes: row.license_notes ? String(row.license_notes) : null,
+      approvedReleaseId:
+        row.approved_release_id === null ||
+        row.approved_release_id === undefined
+          ? null
+          : Number(row.approved_release_id),
+      previousReleaseId:
+        row.previous_release_id === null ||
+        row.previous_release_id === undefined
+          ? null
+          : Number(row.previous_release_id),
+      createdAt: String(row.created_at),
+      updatedAt: String(row.updated_at),
+    });
+  }
+
+  state.certs.clear();
+  for (const row of body.catalogTables.app_certs ?? []) {
+    const pkg = String(row.package_name);
+    const list = state.certs.get(pkg) ?? [];
+    list.push({
+      id: Number(row.id),
+      packageName: pkg,
+      sha256Fingerprint: String(row.sha256_fingerprint),
+      label: String(row.label),
+      active: Number(row.active) === 1,
+      addedReason: String(row.added_reason),
+      addedBy: String(row.added_by),
+      createdAt: String(row.created_at),
+      revokedAt: row.revoked_at ? String(row.revoked_at) : null,
+      revokedReason: row.revoked_reason ? String(row.revoked_reason) : null,
+    });
+    state.certs.set(pkg, list);
+  }
+
+  const variantsByRelease = new Map<
+    number,
+    AdminReleaseWithVariants["variants"]
+  >();
+  for (const row of body.catalogTables.release_variants ?? []) {
+    const releaseId = Number(row.release_id);
+    const list = variantsByRelease.get(releaseId) ?? [];
+    list.push({
+      id: Number(row.id),
+      releaseId,
+      sha256: String(row.sha256),
+      sizeBytes: Number(row.size_bytes),
+      abis: JSON.parse(String(row.abis)) as Array<string>,
+      minSdk: Number(row.min_sdk),
+      targetSdk: Number(row.target_sdk),
+      label: row.label_i18n
+        ? (JSON.parse(
+            String(row.label_i18n),
+          ) as AdminReleaseWithVariants["variants"][number]["label"])
+        : null,
+      note: row.note_i18n
+        ? (JSON.parse(
+            String(row.note_i18n),
+          ) as AdminReleaseWithVariants["variants"][number]["note"])
+        : null,
+      upstreamUrl: String(row.upstream_url),
+      r2Key: String(row.r2_key),
+      r2Present: Number(row.r2_present) === 1,
+      r2GcAfter: row.r2_gc_after ? String(row.r2_gc_after) : null,
+    });
+    variantsByRelease.set(releaseId, list);
+  }
+
+  state.releases.clear();
+  for (const row of body.catalogTables.releases ?? []) {
+    const pkg = String(row.package_name);
+    const id = Number(row.id);
+    const list = state.releases.get(pkg) ?? [];
+    list.push({
+      id,
+      packageName: pkg,
+      versionCode:
+        row.version_code === null || row.version_code === undefined
+          ? null
+          : Number(row.version_code),
+      versionName: String(row.version_name),
+      releasedAt: String(row.released_at),
+      changelog: row.changelog_i18n
+        ? (JSON.parse(
+            String(row.changelog_i18n),
+          ) as AdminReleaseWithVariants["changelog"])
+        : null,
+      state: String(row.state) as AdminReleaseWithVariants["state"],
+      variantsAreUserChoice: Number(row.variants_are_user_choice) === 1,
+      validationReport: JSON.parse(
+        String(row.validation_report ?? "{}"),
+      ) as JsonObject,
+      quarantineReasons: row.quarantine_reasons
+        ? (JSON.parse(String(row.quarantine_reasons)) as Array<string>)
+        : null,
+      promotedBy: row.promoted_by ? String(row.promoted_by) : null,
+      supersededAt: row.superseded_at ? String(row.superseded_at) : null,
+      createdAt: String(row.created_at),
+      variants: variantsByRelease.get(id) ?? [],
+    });
+    state.releases.set(pkg, list);
+  }
+
+  state.assets.clear();
+  for (const row of body.catalogTables.app_assets ?? []) {
+    const pkg = String(row.package_name);
+    const list = state.assets.get(pkg) ?? [];
+    list.push({
+      id: Number(row.id),
+      packageName: pkg,
+      kind: String(row.kind) as AdminAppAsset["kind"],
+      sortOrder: Number(row.sort_order),
+      rawR2Key: String(row.raw_r2_key),
+      webpSha256: String(row.webp_sha256),
+      thumbWebpSha256: row.thumb_webp_sha256
+        ? String(row.thumb_webp_sha256)
+        : null,
+      width: Number(row.width),
+      height: Number(row.height),
+      sourceUrl: String(row.source_url),
+      rightsBasis: String(row.rights_basis),
+      createdAt: String(row.created_at),
+    });
+    state.assets.set(pkg, list);
+  }
+
+  state.clientReleases.clear();
+  let currentClientSynced = false;
+  for (const row of body.catalogTables.client_releases ?? []) {
+    const versionCode = Number(row.version_code);
+    const isCurrent = Number(row.is_current) === 1;
+    if (isCurrent) {
+      currentClientSynced = true;
+    }
+    state.clientReleases.set(versionCode, {
+      id: Number(row.id),
+      versionCode,
+      versionName: String(row.version_name),
+      releasedAt: String(row.released_at),
+      changelog: JSON.parse(
+        String(row.changelog_i18n),
+      ) as AdminClientRelease["changelog"],
+      sha256: String(row.sha256),
+      sizeBytes: Number(row.size_bytes),
+      minSdk: Number(row.min_sdk),
+      upstreamUrl: String(row.upstream_url),
+      r2Key: String(row.r2_key),
+      isCurrent,
+      minSupportedVersionCode: Number(row.min_supported_version_code),
+    });
+  }
+
+  const settingsRestored = body.includeSettings === true;
+  if (settingsRestored) {
+    const runtimeRow = (body.catalogTables.store_settings ?? []).find(
+      (row) => row.key === "runtime",
+    );
+    if (runtimeRow && typeof runtimeRow.value_json === "string") {
+      const parsed = JSON.parse(
+        runtimeRow.value_json,
+      ) as Partial<StoreRuntimeSettings>;
+      state.settings = {
+        ...state.settings,
+        mode: parsed.mode ?? state.settings.mode,
+        normalApkBaseUrl:
+          parsed.normalApkBaseUrl ?? state.settings.normalApkBaseUrl,
+        degradeApkBaseUrl:
+          parsed.degradeApkBaseUrl ?? state.settings.degradeApkBaseUrl,
+        statsUrl: parsed.statsUrl ?? state.settings.statsUrl,
+        pagesProject:
+          parsed.pagesProject !== undefined
+            ? parsed.pagesProject
+            : state.settings.pagesProject,
+      };
+    }
+  }
+
+  state.completions = (body.analyticsTables.completions ?? []).map((row) => ({
+    sha256: String(row.sha256),
+    utc_day: String(row.utc_day),
+    intent: String(row.intent) as PublishCompletionRow["intent"],
+    n: Number(row.n),
+  }));
+
+  pushAudit(
+    state,
+    actor,
+    "store.restore",
+    "catalog",
+    "full",
+    body.reason ?? null,
+  );
+
+  const tableCounts: CatalogRestoreResponse["tableCounts"] = {
+    categories: (body.catalogTables.categories ?? []).length,
+    apps: (body.catalogTables.apps ?? []).length,
+    app_certs: (body.catalogTables.app_certs ?? []).length,
+    capability_tags: (body.catalogTables.capability_tags ?? []).length,
+    releases: (body.catalogTables.releases ?? []).length,
+    release_variants: (body.catalogTables.release_variants ?? []).length,
+    app_assets: (body.catalogTables.app_assets ?? []).length,
+    client_releases: (body.catalogTables.client_releases ?? []).length,
+    completions: (body.analyticsTables.completions ?? []).length,
+  };
+  if (settingsRestored) {
+    tableCounts.store_settings = (
+      body.catalogTables.store_settings ?? []
+    ).length;
+  }
+
+  return {
+    ok: true,
+    restoredAt: new Date().toISOString(),
+    replacedExisting,
+    settingsRestored,
+    currentClientSynced,
+    tableCounts,
+  };
 }
 
 function pushAudit(
