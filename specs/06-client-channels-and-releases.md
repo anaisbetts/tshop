@@ -180,10 +180,11 @@ client self-updates are managed separately from catalog apps in D1's
 
 ### Scoped CI authentication (`CI_CLIENT_RELEASE_TOKEN`)
 
-`staging.tshop.dev/api/admin/*` runs directly on the Cloudflare Worker (Access
-protects `/auth/cli` for human login). Interactive `cli_tokens` expire after 30
-days, and `job_tokens` are publish-only (blocked on APK uploads and
-`client_releases`).
+`admin.staging.tshop.dev/api/admin/*` runs directly on the Cloudflare Worker
+(Cloudflare Access protects `admin.staging.tshop.dev`, with a Bypass policy on
+`admin.staging.tshop.dev/api/*` so Bearer tokens reach the Worker). Interactive
+`cli_tokens` expire after 30 days, and `job_tokens` are publish-only (blocked on
+APK uploads and `client_releases`).
 
 To support unattended, least-privilege CI releases:
 
@@ -261,7 +262,7 @@ flowchart LR
    - Downloads the staging APK, computes its SHA-256, and registers it:
      ```bash
      bun run cli/src/bin.ts \
-       --url https://staging.tshop.dev \
+       --url https://admin.staging.tshop.dev \
        --token "$TSHOP_STAGING_CI_TOKEN" \
        store client add "$APK_PATH" \
        --upstream-url "https://staging.tshop.dev/apk/${APK_SHA256}.apk" \
@@ -272,7 +273,7 @@ flowchart LR
    - Publishes the updated staging catalog and signed `pointer.json` to R2:
      ```bash
      bun run cli/src/bin.ts \
-       --url https://staging.tshop.dev \
+       --url https://admin.staging.tshop.dev \
        --token "$TSHOP_STAGING_CI_TOKEN" \
        publish \
        --target admin-r2 \

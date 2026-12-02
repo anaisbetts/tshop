@@ -299,9 +299,6 @@ export async function findOpSigningKeyForUrl(
   env: Record<string, string | undefined>,
 ): Promise<ResolvedOpSigningKey> {
   const normalizedTarget = normalizeBaseUrl(targetUrl);
-  const targetHost = new URL(normalizedTarget).host.toLowerCase();
-  const expectedTitle =
-    defaultOpItemTitleForUrl(normalizedTarget).toLowerCase();
 
   const listCmd = [
     "op",
@@ -317,22 +314,13 @@ export async function findOpSigningKeyForUrl(
   const stdout = await runOpCommand(listCmd, runCommand, env);
   const items = parseOpItemListJson(stdout, "op item list");
 
-  const exactUrlMatches = items.filter((item) =>
-    item.urls.some((href) => safeNormalizeUrl(href) === normalizedTarget),
-  );
-  const titleMatches = items.filter(
-    (item) => item.title.trim().toLowerCase() === expectedTitle,
-  );
-  const hostMatches = items.filter((item) =>
-    item.urls.some((href) => safeExtractHost(href) === targetHost),
-  );
-
-  const matches =
-    exactUrlMatches.length > 0
-      ? exactUrlMatches
-      : titleMatches.length > 0
-        ? titleMatches
-        : hostMatches;
+  let matches = matchOpSigningKeyItems(items, normalizedTarget);
+  if (matches.length === 0) {
+    const fallbackTarget = deriveBaseHostFallbackUrl(normalizedTarget);
+    if (fallbackTarget !== null) {
+      matches = matchOpSigningKeyItems(items, fallbackTarget);
+    }
+  }
 
   if (matches.length === 0) {
     throw new OpCliError(
@@ -545,6 +533,47 @@ function deriveSiblingKeyIdReference(reference: string): string | null {
     return null;
   }
   return `${OP_REFERENCE_PREFIX}${parts[0]}/${parts[1]}/key_id`;
+}
+
+function matchOpSigningKeyItems(
+  items: ReadonlyArray<OpItemSummary>,
+  normalizedTarget: string,
+): Array<OpItemSummary> {
+  const targetHost = new URL(normalizedTarget).host.toLowerCase();
+  const expectedTitle =
+    defaultOpItemTitleForUrl(normalizedTarget).toLowerCase();
+
+  const exactUrlMatches = items.filter((item) =>
+    item.urls.some((href) => safeNormalizeUrl(href) === normalizedTarget),
+  );
+  if (exactUrlMatches.length > 0) {
+    return exactUrlMatches;
+  }
+
+  const titleMatches = items.filter(
+    (item) => item.title.trim().toLowerCase() === expectedTitle,
+  );
+  if (titleMatches.length > 0) {
+    return titleMatches;
+  }
+
+  return items.filter((item) =>
+    item.urls.some((href) => safeExtractHost(href) === targetHost),
+  );
+}
+
+function deriveBaseHostFallbackUrl(normalizedTarget: string): string | null {
+  try {
+    const parsed = new URL(normalizedTarget);
+    const lowerHostname = parsed.hostname.toLowerCase();
+    if (!lowerHostname.startsWith("admin.") || lowerHostname.length <= 6) {
+      return null;
+    }
+    parsed.hostname = lowerHostname.slice("admin.".length);
+    return normalizeBaseUrl(parsed.toString());
+  } catch {
+    return null;
+  }
 }
 
 function safeNormalizeUrl(raw: string): string | null {

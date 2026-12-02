@@ -14,8 +14,8 @@ End-to-end playbook for researching an Android app and adding it cleanly to a tS
    bun tshop --url <ADMIN_URL> <command>
    ```
    Target URLs:
-   - Staging: `https://staging.tshop.dev`
-   - Local dev: `http://127.0.0.1:8787`
+   - Staging: `https://admin.staging.tshop.dev`
+   - Local dev: `http://127.0.0.1:8787` (or `http://admin.localhost:8787`)
    - Always check `bun tshop --help`, `bun tshop apps --help`, or `bun tshop publish --help` if unsure of flags.
 
 2. **Verify auth and current catalog state first:**
@@ -264,9 +264,9 @@ If `inspect` returns unexpected `null` or empty fields on a valid APK, verify di
    (Omit `--op` on localhost `http://127.0.0.1:8787`, which uses the built-in dev key.)
 
 3. **Publish the signed catalog snapshot:**
-   - **Staging (`https://staging.tshop.dev`)** — must use `--target admin-r2`:
+   - **Staging (`https://admin.staging.tshop.dev`)** — must use `--target admin-r2`:
      ```bash
-     bun tshop --url https://staging.tshop.dev publish --target admin-r2 --op
+     bun tshop --url https://admin.staging.tshop.dev publish --target admin-r2 --op
      ```
    - **Local dev** — uses `--target admin-r2` with the dev key:
      ```bash
@@ -295,6 +295,6 @@ If `inspect` returns unexpected `null` or empty fields on a valid APK, verify di
 | `build_tools_error` on `inspect` or `releases add` | Prefix with `ANDROID_HOME=$HOME/Android/Sdk` (requires build-tools >= 30, != 33.x) |
 | Untrusted cert quarantine on v3.1 key-rotated APK | Register **all** certs shown by `apps releases inspect` via `apps certs add` before `apps releases add` |
 | `capability_tags` invariant failure on `publish` | Only use tags returned by `store tags list`; otherwise use `"capabilities": []` |
-| Staging `publish` fails with missing Pages project | Pass `--target admin-r2` for `https://staging.tshop.dev` |
+| Staging `publish` fails with missing Pages project | Pass `--target admin-r2` for `https://admin.staging.tshop.dev` |
 | Play Store scraper grabs unrelated app icons | Filter strictly for `alt="Screenshot image"`, use `=s0` for full-res, and visually inspect every downloaded file |
 | `1Password authorization timeout` during `publish --op` | Stop and hand the exact `publish` command to the user so they can approve the 1Password prompt |

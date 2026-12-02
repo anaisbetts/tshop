@@ -7,7 +7,13 @@ export const CREDENTIALS_FILENAME = "credentials.json";
 
 const CONFIG_DIR_MODE = 0o700;
 const CREDENTIALS_FILE_MODE = 0o600;
-const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "::1", "[::1]"]);
+const LOOPBACK_HOSTS = new Set([
+  "localhost",
+  "admin.localhost",
+  "127.0.0.1",
+  "::1",
+  "[::1]",
+]);
 
 export type AuthSource = "job-token" | "token" | "credentials" | "none";
 
