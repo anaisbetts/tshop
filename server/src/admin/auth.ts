@@ -621,9 +621,9 @@ async function authenticateCfAccessJwt(
   env: CfAccessEnv,
 ): Promise<AuthResult> {
   const teamDomain = normalizeTeamDomain(env.CF_ACCESS_TEAM_DOMAIN);
-  const audience = env.CF_ACCESS_AUD?.trim() ?? "";
+  const expectedAudiences = parseCfAccessAudiences(env.CF_ACCESS_AUD);
 
-  if (teamDomain.length === 0 || audience.length === 0) {
+  if (teamDomain.length === 0 || expectedAudiences.length === 0) {
     return {
       ok: false,
       response: adminError(
@@ -634,7 +634,7 @@ async function authenticateCfAccessJwt(
     };
   }
 
-  const verified = await verifyCfAccessJwt(jwt, teamDomain, audience);
+  const verified = await verifyCfAccessJwt(jwt, teamDomain, expectedAudiences);
   if (verified === null) {
     return {
       ok: false,
@@ -659,7 +659,7 @@ async function authenticateCfAccessJwt(
 async function verifyCfAccessJwt(
   token: string,
   teamDomain: string,
-  expectedAudience: string,
+  expectedAudiences: ReadonlyArray<string>,
 ): Promise<VerifiedCfAccessIdentity | null> {
   const parts = token.split(".");
   if (parts.length !== 3) {
@@ -696,7 +696,7 @@ async function verifyCfAccessJwt(
   }
 
   const audiences = Array.isArray(payload.aud) ? payload.aud : [payload.aud];
-  if (!audiences.includes(expectedAudience)) {
+  if (!audiences.some((aud) => expectedAudiences.includes(aud))) {
     return null;
   }
 
@@ -872,6 +872,16 @@ function normalizeTeamDomain(raw: string | undefined): string {
     .trim()
     .replace(/^https?:\/\//i, "")
     .replace(/\/+$/, "");
+}
+
+function parseCfAccessAudiences(raw: string | undefined): Array<string> {
+  if (raw === undefined) {
+    return [];
+  }
+  return raw
+    .split(",")
+    .map((entry) => entry.trim())
+    .filter((entry) => entry.length > 0);
 }
 
 function extractBearerToken(request: Request): string | null {
