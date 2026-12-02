@@ -23,7 +23,7 @@ android {
         minSdk = flutter.minSdkVersion
         targetSdk = flutter.targetSdkVersion
         versionCode = gitCommitCount()
-        versionName = serverPackageVersion()
+        versionName = rootPackageVersion()
         manifestPlaceholders["appLabel"] = "tShop"
     }
 
@@ -90,12 +90,12 @@ fun gitCommitCount(): Int =
     providers.exec { commandLine("git", "rev-list", "--count", "HEAD") }
         .standardOutput.asText.get().trim().toInt()
 
-fun serverPackageVersion(): String {
+fun rootPackageVersion(): String {
     val json = JsonSlurper().parseText(
-        rootProject.file("../../server/package.json").readText()
+        rootProject.file("../../package.json").readText()
     ) as Map<*, *>
     return (json["version"] as? String)?.takeIf { it.isNotBlank() }
-        ?: error("No \"version\" field in server/package.json")
+        ?: error("No \"version\" field in package.json")
 }
 
 fun resolveTshopChannel(): String? {

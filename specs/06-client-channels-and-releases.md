@@ -44,7 +44,7 @@ self-updated across three isolated channels.
 | Android `applicationId` | `dev.anais.tshop.dev` | `dev.anais.tshop.staging` | `dev.anais.tshop` |
 | Android launcher label | `tShop Dev` | `tShop Staging` | `tShop` |
 | `versionCode` | `git rev-list --count HEAD` | `git rev-list --count HEAD` | `git rev-list --count HEAD` |
-| `versionName` | `<server/package.json>` | `<server/package.json>-staging` | `<server/package.json>` |
+| `versionName` | `<package.json>` | `<package.json>-staging` | `<package.json>` |
 | Default catalog origin | `http://tisiphone.snowy-sole.ts.net:8787` (Android)<br>`http://127.0.0.1:8787` (web/desktop) | `https://staging.tshop.dev` | `https://tshop.dev` |
 | Catalog origin override | `--dart-define=TSHOP_CATALOG_BASE_URL=...` | `--dart-define=TSHOP_CATALOG_BASE_URL=...` | `--dart-define=TSHOP_CATALOG_BASE_URL=...` |
 | Trusted Ed25519 key(s) | `tshop-dev-1` (`DEV_PUBLIC_KEY_BASE64`) | `tshop-2026-11-30` (`iG11H92PIst5XqlMPa6zhWwmS6esMtZ8yKKGE59FBOo=`) | Production key(s) TBD (isolated from dev & staging) |
