@@ -562,6 +562,59 @@ void main() {
     });
 
     test(
+      'matches search queries against localized category display names',
+      () {
+        final sample = _buildSampleCatalog();
+        final wayfinder = sample.entryByPackageName('app.wayfinder')!;
+        final customEntry = CatalogEntry(
+          packageName: wayfinder.packageName,
+          slug: wayfinder.slug,
+          rank: wayfinder.rank,
+          name: wayfinder.name,
+          publisher: wayfinder.publisher,
+          category: 'pc-emulation',
+          searchTags: const <String>[],
+          summary: wayfinder.summary,
+          description: wayfinder.description,
+          compatNotes: wayfinder.compatNotes,
+          homepageUrl: wayfinder.homepageUrl,
+          rehostMode: wayfinder.rehostMode,
+          landing: wayfinder.landing,
+          allowedSigningCerts: wayfinder.allowedSigningCerts,
+          capabilities: wayfinder.capabilities,
+          tile: wayfinder.tile,
+          featureUrl: wayfinder.featureUrl,
+          screenshots: wayfinder.screenshots,
+          release: wayfinder.release,
+          changelogs: wayfinder.changelogs,
+        );
+        final customCatalog = CatalogDocument(
+          schemaVersion: sample.schemaVersion,
+          generatedAt: sample.generatedAt,
+          apkBaseUrl: sample.apkBaseUrl,
+          capabilityTags: sample.capabilityTags,
+          categories: <CatalogCategoryFrame>[
+            CatalogCategoryFrame(
+              id: 'pc-emulation',
+              name: LocalizedText(const <String, String>{'en': 'PC Emulation'}),
+              entries: <String>[customEntry.packageName],
+            ),
+          ],
+          entries: <CatalogEntry>[customEntry],
+        );
+
+        final shelves = buildBrowseShelves(
+          customCatalog,
+          query: 'PC Emulation',
+        );
+        expect(shelves.length, 1);
+        expect(shelves.first.id, 'pc-emulation');
+        expect(shelves.first.label, 'PC Emulation');
+        expect(shelves.first.entries, <CatalogEntry>[customEntry]);
+      },
+    );
+
+    test(
       'builds info chips for unmet, landing, otherSource, confirm, failed',
       () {
         final catalog = _buildSampleCatalog();

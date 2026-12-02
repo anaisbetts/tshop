@@ -403,6 +403,7 @@ Future<DetailTestHarness> pumpDetailApp(
   InstallQueueState? initialQueueState,
   bool isOffline = false,
   List<CatalogCapabilityTag> capabilityTags = const <CatalogCapabilityTag>[],
+  List<CatalogCategoryFrame>? categories,
   Brightness brightness = Brightness.light,
   Size surfaceSize = thorTestSize,
 }) async {
@@ -420,13 +421,15 @@ Future<DetailTestHarness> pumpDetailApp(
     generatedAt: DateTime.utc(2026, 11, 27),
     apkBaseUrl: '/apk',
     capabilityTags: capabilityTags,
-    categories: <CatalogCategoryFrame>[
-      CatalogCategoryFrame(
-        id: 'Games',
-        name: LocalizedText(const <String, String>{'en': 'Games'}),
-        entries: entries.map((e) => e.packageName).toList(),
-      ),
-    ],
+    categories:
+        categories ??
+        <CatalogCategoryFrame>[
+          CatalogCategoryFrame(
+            id: 'Games',
+            name: LocalizedText(const <String, String>{'en': 'Games'}),
+            entries: entries.map((e) => e.packageName).toList(),
+          ),
+        ],
     entries: entries,
   );
 

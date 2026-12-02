@@ -67,6 +67,29 @@ void main() {
     );
 
     testWidgets(
+      'displays localized category name from catalog categories instead of raw slug',
+      (tester) async {
+        final entry = buildWayfinderEntry(category: 'pc-emulation');
+        await pumpDetailApp(
+          tester,
+          entries: <CatalogEntry>[entry],
+          categories: <CatalogCategoryFrame>[
+            CatalogCategoryFrame(
+              id: 'pc-emulation',
+              name: LocalizedText(const <String, String>{'en': 'PC Emulation'}),
+              entries: <String>[entry.packageName],
+            ),
+          ],
+          initialLocation: '/app/${entry.packageName}',
+        );
+
+        expect(find.text('PC Emulation'), findsOneWidget);
+        expect(find.text('pc-emulation'), findsNothing);
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
       'pressing [A] on Install enqueues download',
       (tester) async {
         final downloadCompleter = Completer<String>();

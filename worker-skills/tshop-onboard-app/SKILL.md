@@ -22,8 +22,10 @@ End-to-end playbook for researching an Android app and adding it cleanly to a tS
    ```bash
    bun tshop --url <ADMIN_URL> whoami
    bun tshop --url <ADMIN_URL> apps list
+   bun tshop --url <ADMIN_URL> store categories list
    bun tshop --url <ADMIN_URL> store tags list
    ```
+   - `primaryCategory` must match an existing category slug from `store categories list` (add new categories first with `store categories add <slug> --name "<Name>"`).
    - Never assign a `capabilities` tag that is not returned by `store tags list` — publish invariant #5 (`capability_tags`) rejects unknown tags. Use `[]` when no matching capability tags exist.
 
 3. **Android build-tools** (`aapt2` + `apksigner` >= 30, excluding `33.x`) are required for `apps releases inspect` and rehost `apps releases add` (not needed for `--landing` or metadata/asset commands).
@@ -132,7 +134,7 @@ If `inspect` returns unexpected `null` or empty fields on a valid APK, verify di
 ## Step 4: Author Metadata & Onboard via CLI
 
 ### Category & Writing Guidelines
-- `primaryCategory`: strictly one of `Emulators` | `Frontends` | `Games` | `Utilities`. (PC compatibility layers / runners such as Winlator and GameNative belong in `Emulators`.)
+- `primaryCategory`: lowercase category slug ID from `store categories list` (default seeded IDs: `emulators`, `frontends`, `games`, `utilities`; create new categories with `store categories add <slug> --name "<Name>"`). (PC compatibility layers / runners such as Winlator and GameNative belong in `emulators` unless a dedicated category exists.)
 - `summary`: crisp one-liner describing what the app does on an Android handheld.
 - `description`: 2–3 clear, factual paragraphs (plain text only — no Markdown or HTML).
 - `compatNotes`: 2–4 concise bullets covering minimum Android version (`minSdk`), GPU/driver expectations, and controller/handheld UX.
@@ -164,7 +166,7 @@ If `inspect` returns unexpected `null` or empty fields on a valid APK, verify di
   },
   "publisher": "Example Team",
   "homepageUrl": "https://example.org",
-  "primaryCategory": "Emulators",
+  "primaryCategory": "emulators",
   "searchTags": ["emulator", "retro", "example"],
   "capabilities": [],
   "backdropColors": ["#D74EE9", "#49D0EE"],

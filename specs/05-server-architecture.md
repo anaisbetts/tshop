@@ -121,6 +121,19 @@ with `"en"` required as the fallback (e.g., `{"en": "..."}`), matching
 array of plain-text strings per language (e.g., `{"en": ["First paragraph.",
 "Second paragraph."]}`) so the client never parses markup.
 
+#### `categories`
+
+Data-driven Browse shelf categories. Seeded with `emulators` (`10`), `frontends` (`20`), `games` (`30`), and `utilities` (`40`), and editable via the Admin API (`/api/admin/categories`) and CLI (`tshop store categories`).
+
+| Column | Type | Notes |
+|---|---|---|
+| `id` | `TEXT PRIMARY KEY` | Lowercase URL-safe slug (e.g., `emulators`, `pc-emulation`). |
+| `name_i18n` | `TEXT NOT NULL` | Localized shelf heading (`{"en": "..."}`). |
+| `description_i18n` | `TEXT` | Optional localized description. |
+| `sort_order` | `INTEGER NOT NULL` | Ascending shelf order (ties break by `id ASC`). |
+| `created_at` | `TEXT NOT NULL` | ISO-8601 UTC timestamp. |
+| `updated_at` | `TEXT NOT NULL` | ISO-8601 UTC timestamp. |
+
 #### `apps`
 
 One row per curated catalog entry.
@@ -139,7 +152,7 @@ One row per curated catalog entry.
 | `compat_notes_i18n` | `TEXT` | Optional handheld setup / compatibility notes. |
 | `publisher` | `TEXT NOT NULL` | Upstream author or project name. |
 | `homepage_url` | `TEXT NOT NULL` | Upstream project URL (distinct from download source). |
-| `primary_category` | `TEXT NOT NULL` | Exactly one: `Emulators` \| `Frontends` \| `Games` \| `Utilities`. |
+| `primary_category` | `TEXT NOT NULL` | FK → `categories.id` (lowercase slug; seeded defaults: `emulators`, `frontends`, `games`, `utilities`). |
 | `search_tags` | `TEXT NOT NULL` | JSON string array; search match material only (resolves [99-spec-critique.md](99-spec-critique.md) §11). |
 | `capabilities` | `TEXT NOT NULL` | JSON array of required capability tags (e.g., `["vulkan:1.1"]`). Every tag must exist in `capability_tags`; the pipeline rejects unknown tags. |
 | `backdrop_colors` | `TEXT NOT NULL` | JSON array of 1–2 hex colors for in-app tile gradient compositing. |
@@ -396,7 +409,8 @@ type Catalog = {
   entries: Entry[]
 }
 
-type CategoryId = 'Emulators' | 'Frontends' | 'Games' | 'Utilities'
+/** Lowercase slug referencing a row in the `categories` table (e.g., `emulators`, `frontends`, `games`, `utilities`). */
+type CategoryId = string
 
 type CategoryFrame = {
   id: CategoryId
@@ -664,8 +678,10 @@ Computed daily during publish from `tshop-analytics` joined to `tshop-catalog`:
 5. **Category frames:** Each frame's order is the global order filtered to
    that category. Then any `editorial_pin` moves its app to that 1-based
    position within the frame (pins never change `rank`). The frames
-   themselves always appear in the fixed order Emulators, Frontends, Games,
-   Utilities, so the Browse layout stays put from day to day.
+   themselves appear in curator-defined `categories.sort_order ASC, id ASC`
+   order (seeded as Emulators, Frontends, Games, Utilities), so the Browse
+   layout stays stable from day to day while allowing new or reordered
+   categories without code changes.
 
 ---
 

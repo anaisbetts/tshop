@@ -333,7 +333,7 @@ class CatalogEntry {
   /// Publisher name.
   final String publisher;
 
-  /// Category identifier (e.g. `Emulators`, `Frontends`, `Games`, `Utilities`).
+  /// Category identifier slug (e.g. `emulators`, `frontends`, `games`, `utilities`).
   final String category;
 
   /// Additional search keywords.

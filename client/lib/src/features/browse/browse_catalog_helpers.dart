@@ -241,6 +241,7 @@ List<BrowseCategoryShelf> buildBrowseShelves(
   final shelves = <BrowseCategoryShelf>[];
 
   for (final frame in catalog.categories) {
+    final frameLabel = frame.name.resolve(locale);
     final matched = <CatalogEntry>[];
     if (frame.entries.isNotEmpty) {
       for (final packageName in frame.entries) {
@@ -249,7 +250,12 @@ List<BrowseCategoryShelf> buildBrowseShelves(
           continue;
         }
         if (needle.isEmpty ||
-            matchesBrowseQuery(entry, needle, locale: locale)) {
+            matchesBrowseQuery(
+              entry,
+              needle,
+              locale: locale,
+              categoryLabel: frameLabel,
+            )) {
           matched.add(entry);
         }
       }
@@ -259,7 +265,12 @@ List<BrowseCategoryShelf> buildBrowseShelves(
           continue;
         }
         if (needle.isEmpty ||
-            matchesBrowseQuery(entry, needle, locale: locale)) {
+            matchesBrowseQuery(
+              entry,
+              needle,
+              locale: locale,
+              categoryLabel: frameLabel,
+            )) {
           matched.add(entry);
         }
       }
@@ -269,7 +280,7 @@ List<BrowseCategoryShelf> buildBrowseShelves(
       shelves.add(
         BrowseCategoryShelf(
           id: frame.id,
-          label: frame.name.resolve(locale),
+          label: frameLabel,
           entries: matched,
         ),
       );
@@ -308,6 +319,7 @@ bool matchesBrowseQuery(
   CatalogEntry entry,
   String query, {
   String locale = defaultCatalogLocale,
+  String? categoryLabel,
 }) {
   final needle = query.trim().toLowerCase();
   if (needle.isEmpty) {
@@ -320,6 +332,7 @@ bool matchesBrowseQuery(
     ...entry.searchTags,
     entry.publisher,
     entry.category,
+    if (categoryLabel != null) categoryLabel,
     entry.packageName,
   ].join(' ').toLowerCase();
   return haystack.contains(needle);

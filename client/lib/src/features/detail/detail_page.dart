@@ -256,6 +256,10 @@ class DetailPage extends HookConsumerWidget {
 
     final entry = appState.entry;
     final appName = entry.name.resolve();
+    final categoryLabel = _resolveCategoryLabel(
+      entry.category,
+      catalogState?.catalog.categories ?? const <CatalogCategoryFrame>[],
+    );
     final capabilityDefs =
         catalogState?.catalog.capabilityTags ?? const <CatalogCapabilityTag>[];
     final unmetCapabilityLabels = resolveCapabilityLabels(
@@ -486,6 +490,7 @@ class DetailPage extends HookConsumerWidget {
                             delegate: _DetailHeaderSliverDelegate(
                               appState: appState,
                               appName: appName,
+                              categoryLabel: categoryLabel,
                               online: online,
                               compact: compact,
                               actionFocused:
@@ -604,6 +609,7 @@ class _DetailHeaderSliverDelegate extends SliverPersistentHeaderDelegate {
   const _DetailHeaderSliverDelegate({
     required this.appState,
     required this.appName,
+    required this.categoryLabel,
     required this.online,
     required this.compact,
     required this.actionFocused,
@@ -620,6 +626,7 @@ class _DetailHeaderSliverDelegate extends SliverPersistentHeaderDelegate {
 
   final ResolvedAppState appState;
   final String appName;
+  final String categoryLabel;
   final bool online;
   final bool compact;
   final bool actionFocused;
@@ -779,7 +786,7 @@ class _DetailHeaderSliverDelegate extends SliverPersistentHeaderDelegate {
               children: [
                 Text(entry.publisher, style: metaStyle),
                 Text('•', style: dotStyle),
-                Text(entry.category, style: metaStyle),
+                Text(categoryLabel, style: metaStyle),
                 if (versionText != null) ...[
                   Text('•', style: dotStyle),
                   Text(versionText, style: metaStyle),
@@ -987,6 +994,7 @@ class _DetailHeaderSliverDelegate extends SliverPersistentHeaderDelegate {
   bool shouldRebuild(covariant _DetailHeaderSliverDelegate oldDelegate) {
     return appState != oldDelegate.appState ||
         appName != oldDelegate.appName ||
+        categoryLabel != oldDelegate.categoryLabel ||
         online != oldDelegate.online ||
         compact != oldDelegate.compact ||
         actionFocused != oldDelegate.actionFocused ||
@@ -1638,6 +1646,18 @@ bool _isInstalledStatus(AppCatalogStatus status) {
     AppCatalogStatus.awaitingConfirm ||
     AppCatalogStatus.failed => false,
   };
+}
+
+String _resolveCategoryLabel(
+  String categoryId,
+  List<CatalogCategoryFrame> categories,
+) {
+  for (final frame in categories) {
+    if (frame.id == categoryId) {
+      return frame.name.resolve();
+    }
+  }
+  return categoryId;
 }
 
 String _formatVersionTag(String versionName) {
