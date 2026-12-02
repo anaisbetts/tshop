@@ -9,13 +9,17 @@ import type {
   CreateCapabilityTagResponse,
   CreateClientReleaseResponse,
   CreateReleaseResponse,
+  DeleteCategoryResponse,
   GetAppResponse,
+  GetCategoryResponse,
   GetDegradeSettingsResponse,
   ListAlertsResponse,
   ListAppsResponse,
   ListAuditLogResponse,
+  ListCategoriesResponse,
   ListPublishHistoryResponse,
   MutateAppResponse,
+  MutateCategoryResponse,
   PromoteReleaseResponse,
   PublishBundle,
   PublishReceiptResponse,
@@ -67,7 +71,7 @@ describe("Admin Worker API: apps, certs, releases, uploads, assets", () => {
         description: ["Paragraph one."],
         publisher: "Retro Team",
         homepageUrl: "https://retro.example",
-        primaryCategory: "Emulators",
+        primaryCategory: "emulators",
         searchTags: ["snes", "nes"],
         capabilities: [],
         backdropColors: ["#112233", "#445566"],
@@ -83,7 +87,7 @@ describe("Admin Worker API: apps, certs, releases, uploads, assets", () => {
     const listDrafts = await apiJson<ListAppsResponse>(
       harness,
       "GET",
-      "/api/admin/apps?status=draft&category=Emulators",
+      "/api/admin/apps?status=draft&category=emulators",
     );
     expect(listDrafts.status).toBe(200);
     expect(listDrafts.body.apps).toHaveLength(1);
@@ -853,6 +857,206 @@ describe("Admin Worker API: store-wide ops and 5 publish endpoints", () => {
     expect(resolved.body.alert.status).toBe("resolved");
     expect(resolved.body.alert.resolvedAt).not.toBeNull();
   });
+
+  it("supports data-driven categories CRUD, app category validation, delete protection, and publish bundle inclusion", async () => {
+    const harness = createAuthedHarness();
+
+    // Migration seeds the 4 default categories in sort_order sequence.
+    const initialList = await apiJson<ListCategoriesResponse>(
+      harness,
+      "GET",
+      "/api/admin/categories",
+    );
+    expect(initialList.status).toBe(200);
+    expect(initialList.body.categories.map((c) => c.id)).toEqual([
+      "emulators",
+      "frontends",
+      "games",
+      "utilities",
+    ]);
+
+    // Rejects invalid category ID slug.
+    const invalidId = await apiJson<{ error: string }>(
+      harness,
+      "POST",
+      "/api/admin/categories",
+      { id: "PC Emulation", name: "PC Emulation" },
+    );
+    expect(invalidId.status).toBe(400);
+
+    // Creates a custom category (default sortOrder appends after current max + 10).
+    const created = await apiJson<MutateCategoryResponse>(
+      harness,
+      "POST",
+      "/api/admin/categories",
+      {
+        id: "pc-emulation",
+        name: { en: "PC Emulation", ja: "PCエミュレーション" },
+        description: "x86 and Windows game runners",
+      },
+    );
+    expect(created.status).toBe(201);
+    expect(created.body.category.id).toBe("pc-emulation");
+    expect(created.body.category.name).toEqual({
+      en: "PC Emulation",
+      ja: "PCエミュレーション",
+    });
+    expect(created.body.category.description).toEqual({
+      en: "x86 and Windows game runners",
+    });
+    expect(created.body.category.sortOrder).toBe(50);
+
+    // Rejects duplicate category ID.
+    const duplicate = await apiJson<{ error: string }>(
+      harness,
+      "POST",
+      "/api/admin/categories",
+      { id: "pc-emulation", name: "Duplicate" },
+    );
+    expect(duplicate.status).toBe(409);
+    expect(duplicate.body.error).toBe("conflict");
+
+    // Get single category.
+    const fetched = await apiJson<GetCategoryResponse>(
+      harness,
+      "GET",
+      "/api/admin/categories/pc-emulation",
+    );
+    expect(fetched.status).toBe(200);
+    expect(fetched.body.category.id).toBe("pc-emulation");
+
+    // Update name, sortOrder, and clear description.
+    const updated = await apiJson<MutateCategoryResponse>(
+      harness,
+      "PATCH",
+      "/api/admin/categories/pc-emulation",
+      {
+        name: "PC & Windows",
+        description: null,
+        sortOrder: 15,
+        reason: "Promote PC emulation higher in browse",
+      },
+    );
+    expect(updated.status).toBe(200);
+    expect(updated.body.category.name).toEqual({ en: "PC & Windows" });
+    expect(updated.body.category.description).toBeNull();
+    expect(updated.body.category.sortOrder).toBe(15);
+
+    // List now reflects updated sortOrder (between emulators=10 and frontends=20).
+    const reorderedList = await apiJson<ListCategoriesResponse>(
+      harness,
+      "GET",
+      "/api/admin/categories",
+    );
+    expect(reorderedList.body.categories.map((c) => c.id)).toEqual([
+      "emulators",
+      "pc-emulation",
+      "frontends",
+      "games",
+      "utilities",
+    ]);
+
+    // Rejects creating an app with an unknown category.
+    const unknownCatApp = await apiJson<{ error: string }>(
+      harness,
+      "POST",
+      "/api/admin/apps",
+      {
+        packageName: "org.example.badcat",
+        slug: "badcat",
+        rehostMode: "rehost",
+        name: "Bad Cat",
+        summary: "Summary",
+        description: ["Desc"],
+        publisher: "Pub",
+        homepageUrl: "https://example.org",
+        primaryCategory: "non-existent",
+        backdropColors: ["#112233"],
+        seedRank: 1,
+        licenseSpdx: "MIT",
+      },
+    );
+    expect(unknownCatApp.status).toBe(400);
+    expect(unknownCatApp.body.error).toBe("validation_failed");
+
+    // Creates an app in the custom category.
+    const customCatApp = await apiJson<MutateAppResponse>(
+      harness,
+      "POST",
+      "/api/admin/apps",
+      {
+        packageName: "org.example.winlator",
+        slug: "winlator",
+        rehostMode: "rehost",
+        name: "Winlator",
+        summary: "Run Windows apps",
+        description: ["Runs x86 apps."],
+        publisher: "Winlator Team",
+        homepageUrl: "https://example.org/winlator",
+        primaryCategory: "pc-emulation",
+        backdropColors: ["#112233"],
+        seedRank: 1,
+        licenseSpdx: "MIT",
+      },
+    );
+    expect(customCatApp.status).toBe(201);
+    expect(customCatApp.body.app.primaryCategory).toBe("pc-emulation");
+
+    // Rejects updating an app to an unknown category.
+    const badPatch = await apiJson<{ error: string }>(
+      harness,
+      "PATCH",
+      "/api/admin/apps/org.example.winlator",
+      { primaryCategory: "does-not-exist" },
+    );
+    expect(badPatch.status).toBe(400);
+    expect(badPatch.body.error).toBe("validation_failed");
+
+    // Rejects deleting a category still referenced by an app.
+    const blockedDelete = await apiJson<{
+      error: string;
+      details?: { referencingApps?: Array<string> };
+    }>(harness, "DELETE", "/api/admin/categories/pc-emulation");
+    expect(blockedDelete.status).toBe(409);
+    expect(blockedDelete.body.error).toBe("conflict");
+    expect(blockedDelete.body.details?.referencingApps).toEqual([
+      "org.example.winlator",
+    ]);
+
+    // Publish bundle includes categories and backup snapshot includes categories table.
+    const bundleRes = await apiJson<PublishBundle>(
+      harness,
+      "POST",
+      "/api/admin/publish/bundle",
+      { includeBackup: true },
+    );
+    expect(bundleRes.status).toBe(200);
+    expect(bundleRes.body.categories.map((c) => c.id)).toEqual([
+      "emulators",
+      "pc-emulation",
+      "frontends",
+      "games",
+      "utilities",
+    ]);
+    expect(bundleRes.body.backup?.catalogTables.categories).toHaveLength(5);
+
+    // Move app to emulators, then deleting pc-emulation succeeds.
+    const moveRes = await apiJson<MutateAppResponse>(
+      harness,
+      "PATCH",
+      "/api/admin/apps/org.example.winlator",
+      { primaryCategory: "emulators" },
+    );
+    expect(moveRes.status).toBe(200);
+
+    const deleted = await apiJson<DeleteCategoryResponse>(
+      harness,
+      "DELETE",
+      "/api/admin/categories/pc-emulation",
+    );
+    expect(deleted.status).toBe(200);
+    expect(deleted.body).toEqual({ deleted: true, id: "pc-emulation" });
+  });
 });
 
 function createAuthedHarness(): TestHarness {
@@ -916,7 +1120,7 @@ async function seedApp(
       description: ["Description"],
       publisher: "Publisher",
       homepageUrl: "https://example.org",
-      primaryCategory: "Utilities",
+      primaryCategory: "utilities",
       capabilities,
       backdropColors: ["#112233"],
       seedRank: 1,

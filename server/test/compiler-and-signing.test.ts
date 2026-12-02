@@ -1,6 +1,6 @@
 import { generateKeyPairSync } from "node:crypto";
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { readdirSync, readFileSync } from "node:fs";
+import { join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { SQLInputValue } from "node:sqlite";
 import {
@@ -18,11 +18,15 @@ import {
 import type { CatalogQueryDb, SqlParam, UnsignedPointer } from "@tshop/shared";
 import { describe, expect, it } from "vite-plus/test";
 
-const CATALOG_MIGRATION_PATH = resolve(
+const CATALOG_MIGRATIONS_DIR = resolve(
   import.meta.dirname,
-  "../migrations/catalog/0001_init.sql",
+  "../migrations/catalog",
 );
-const CATALOG_SCHEMA_SQL = readFileSync(CATALOG_MIGRATION_PATH, "utf8");
+const CATALOG_SCHEMA_SQL = readdirSync(CATALOG_MIGRATIONS_DIR)
+  .filter((name) => name.endsWith(".sql"))
+  .sort()
+  .map((name) => readFileSync(join(CATALOG_MIGRATIONS_DIR, name), "utf8"))
+  .join("\n");
 
 const SAMPLE_CATALOG_SHA =
   "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
@@ -147,7 +151,7 @@ describe("compiler.ts", () => {
     expect(catalog.capabilityTags).toEqual([]);
     expect(catalog.categories).toEqual([
       {
-        id: "Utilities",
+        id: "utilities",
         name: { en: "Utilities" },
         entries: ["app.wayfinder"],
       },
@@ -161,7 +165,7 @@ describe("compiler.ts", () => {
       rank: 1,
       name: { en: "Wayfinder" },
       publisher: "Thor-Wayfinder",
-      category: "Utilities",
+      category: "utilities",
       searchTags: ["thor", "ayn", "dual-screen"],
       summary: {
         en: "Two screens, one controller — move apps, per-game controls, and quick panel for the AYN Thor.",
@@ -264,7 +268,7 @@ describe("compiler.ts", () => {
     db.close();
   });
 
-  it("sorts entries by editorial_pin then seed_rank then slug, filters draft apps, and keeps fixed category order", async () => {
+  it("sorts entries by editorial_pin then seed_rank then slug, filters draft apps, and orders categories by sort_order", async () => {
     const db = createCatalogDb();
     const now = "2026-11-27T23:00:00Z";
 
@@ -276,7 +280,7 @@ describe("compiler.ts", () => {
       packageName: "org.example.util",
       slug: "util-b",
       status: "published",
-      category: "Utilities",
+      category: "utilities",
       seedRank: 1,
       editorialPin: null,
       rehostMode: "rehost",
@@ -285,7 +289,7 @@ describe("compiler.ts", () => {
       packageName: "org.example.emu",
       slug: "emu-pinned",
       status: "published",
-      category: "Emulators",
+      category: "emulators",
       seedRank: 5,
       editorialPin: 1,
       rehostMode: "landing",
@@ -294,7 +298,7 @@ describe("compiler.ts", () => {
       packageName: "org.example.alpha",
       slug: "alpha",
       status: "published",
-      category: "Utilities",
+      category: "utilities",
       seedRank: 1,
       editorialPin: null,
       rehostMode: "rehost",
@@ -303,7 +307,7 @@ describe("compiler.ts", () => {
       packageName: "org.example.draft",
       slug: "draft-app",
       status: "draft",
-      category: "Games",
+      category: "games",
       seedRank: 1,
       editorialPin: 1,
       rehostMode: "rehost",
@@ -322,8 +326,8 @@ describe("compiler.ts", () => {
       [3, "util-b"],
     ]);
     expect(catalog.categories.map((c) => c.id)).toEqual([
-      "Emulators",
-      "Utilities",
+      "emulators",
+      "utilities",
     ]);
     expect(catalog.categories[1]?.entries).toEqual([
       "org.example.alpha",
@@ -371,7 +375,7 @@ function seedWayfinder(
       editorial_pin, source_type, source_config, license_spdx, created_at, updated_at
     ) VALUES (
       'app.wayfinder', 'wayfinder', 'published', 'rehost', ?, ?, ?, 'Thor-Wayfinder',
-      'https://github.com/Thor-Wayfinder/thor-wayfinder', 'Utilities', ?, '[]',
+      'https://github.com/Thor-Wayfinder/thor-wayfinder', 'utilities', ?, '[]',
       ?, 155, 1.0, 1, NULL, 'github_release', '{}', 'PolyForm-Strict-1.0.0', ?, ?
     )`,
   ).run(
@@ -477,7 +481,7 @@ function insertMinimalApp(
     packageName: string;
     slug: string;
     status: "draft" | "published" | "delisted";
-    category: "Emulators" | "Frontends" | "Games" | "Utilities";
+    category: string;
     seedRank: number;
     editorialPin: number | null;
     rehostMode: "rehost" | "landing";

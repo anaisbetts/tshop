@@ -7,6 +7,7 @@ import type {
   PublishBackupSnapshot,
   PublishBundle,
   PublishCapabilityTagRow,
+  PublishCategoryRow,
   PublishCertRow,
   PublishClientReleaseRow,
   PublishCompletionRow,
@@ -59,6 +60,7 @@ const POINTER_CACHE_CONTROL = "public, max-age=60";
 const STATS_CACHE_CONTROL = "public, max-age=300";
 
 const BACKUP_CATALOG_TABLES: ReadonlyArray<string> = [
+  "categories",
   "apps",
   "app_certs",
   "capability_tags",
@@ -106,6 +108,14 @@ const SELECT_PUBLISHED_APPS_SQL = `SELECT
 FROM apps
 WHERE status = 'published'
 ORDER BY seed_rank ASC, slug ASC`;
+
+const SELECT_CATEGORIES_SQL = `SELECT
+  id,
+  name_i18n,
+  description_i18n,
+  sort_order
+FROM categories
+ORDER BY sort_order ASC, id ASC`;
 
 const SELECT_ACTIVE_CERTS_SQL = `SELECT package_name, sha256_fingerprint
 FROM app_certs
@@ -237,6 +247,7 @@ export async function handlePublishBundle(
     settings,
     latestPublishRow,
     apps,
+    categories,
     certs,
     capabilityTags,
     releases,
@@ -249,6 +260,7 @@ export async function handlePublishBundle(
     loadStoreRuntimeSettings(env.CATALOG_DB),
     queryOne<PublishHistoryDbRow>(env.CATALOG_DB, SELECT_LATEST_PUBLISH_SQL),
     queryAll<PublishAppRow>(env.CATALOG_DB, SELECT_PUBLISHED_APPS_SQL),
+    queryAll<PublishCategoryRow>(env.CATALOG_DB, SELECT_CATEGORIES_SQL),
     queryAll<PublishCertRow>(env.CATALOG_DB, SELECT_ACTIVE_CERTS_SQL),
     queryAll<PublishCapabilityTagRow>(
       env.CATALOG_DB,
@@ -277,6 +289,7 @@ export async function handlePublishBundle(
     previousPublish:
       latestPublishRow === null ? null : mapPublishHistoryRow(latestPublishRow),
     apps,
+    categories,
     certs,
     capabilityTags,
     releases,

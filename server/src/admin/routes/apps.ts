@@ -41,6 +41,7 @@ import {
 import type { ParseResult } from "../http";
 import {
   getAppRow,
+  getCategoryRow,
   loadReleasesWithVariants,
   mapAppAssetRow,
   mapAppCertRow,
@@ -484,11 +485,12 @@ async function createApp(
     return licenseNotesResult.response;
   }
 
-  const [existingPkg, existingSlug] = await Promise.all([
+  const [existingPkg, existingSlug, existingCategory] = await Promise.all([
     getAppRow(env.CATALOG_DB, packageNameResult.value),
     queryOne<{ package_name: string }>(env.CATALOG_DB, SELECT_APP_BY_SLUG_SQL, [
       slugResult.value,
     ]),
+    getCategoryRow(env.CATALOG_DB, categoryResult.value),
   ]);
 
   if (existingPkg !== null) {
@@ -503,6 +505,13 @@ async function createApp(
       "conflict",
       `App with slug "${slugResult.value}" already exists.`,
       409,
+    );
+  }
+  if (existingCategory === null) {
+    return adminError(
+      "validation_failed",
+      `Unknown category "${categoryResult.value}". Create it first via POST /api/admin/categories.`,
+      400,
     );
   }
 
@@ -723,6 +732,14 @@ async function updateApp(
     const parsed = readCategoryId(body.primaryCategory);
     if (!parsed.ok) {
       return parsed.response;
+    }
+    const existingCategory = await getCategoryRow(env.CATALOG_DB, parsed.value);
+    if (existingCategory === null) {
+      return adminError(
+        "validation_failed",
+        `Unknown category "${parsed.value}". Create it first via POST /api/admin/categories.`,
+        400,
+      );
     }
     assignments.push("primary_category = ?");
     params.push(parsed.value);

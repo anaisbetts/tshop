@@ -3,6 +3,7 @@ import type {
   AdminAppAsset,
   AdminAppCert,
   AdminCapabilityTag,
+  AdminCategory,
   AdminClientRelease,
   AdminRelease,
   AdminReleaseVariant,
@@ -42,6 +43,11 @@ export const STORE_RUNTIME_SETTINGS_KEY = "runtime";
 const SELECT_APP_BY_PACKAGE_SQL = `SELECT *
 FROM apps
 WHERE package_name = ?
+LIMIT 1`;
+
+const SELECT_CATEGORY_BY_ID_SQL = `SELECT *
+FROM categories
+WHERE id = ?
 LIMIT 1`;
 
 const SELECT_STORE_SETTINGS_SQL = `SELECT value_json, updated_by, updated_at
@@ -160,6 +166,15 @@ export interface AppAssetDbRow {
   created_at: string;
 }
 
+export interface CategoryDbRow {
+  id: CategoryId;
+  name_i18n: string;
+  description_i18n: string | null;
+  sort_order: number;
+  created_at: string;
+  updated_at: string;
+}
+
 export interface CapabilityTagDbRow {
   tag: string;
   label_i18n: string;
@@ -231,6 +246,13 @@ export async function getAppRow(
   packageName: string,
 ): Promise<AppDbRow | null> {
   return queryOne<AppDbRow>(db, SELECT_APP_BY_PACKAGE_SQL, [packageName]);
+}
+
+export async function getCategoryRow(
+  db: D1Database,
+  id: CategoryId,
+): Promise<CategoryDbRow | null> {
+  return queryOne<CategoryDbRow>(db, SELECT_CATEGORY_BY_ID_SQL, [id]);
 }
 
 export async function loadReleasesWithVariants(
@@ -466,6 +488,20 @@ export function mapAppAssetRow(row: AppAssetDbRow): AdminAppAsset {
     sourceUrl: row.source_url,
     rightsBasis: row.rights_basis,
     createdAt: row.created_at,
+  };
+}
+
+export function mapCategoryRow(row: CategoryDbRow): AdminCategory {
+  return {
+    id: row.id,
+    name: parseLocalized(row.name_i18n),
+    description:
+      row.description_i18n === null
+        ? null
+        : parseLocalized(row.description_i18n),
+    sortOrder: Number(row.sort_order),
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
   };
 }
 

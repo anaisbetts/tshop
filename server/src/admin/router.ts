@@ -20,6 +20,10 @@ import {
   handleDeleteAppAsset,
   handleStreamAdminArt,
 } from "./routes/assets";
+import {
+  handleCategoriesCollection,
+  handleCategoryItem,
+} from "./routes/categories";
 import { handleAppCertsCollection, handleRevokeAppCert } from "./routes/certs";
 import {
   handleAlertItem,
@@ -58,6 +62,7 @@ const ADMIN_API_PREFIX = "/api/admin/";
 const APPS_PREFIX = "/api/admin/apps/";
 const UPLOAD_APK_PREFIX = "/api/admin/uploads/apk/";
 const ASSET_ART_PREFIX = "/api/admin/assets/art/";
+const CATEGORIES_PREFIX = "/api/admin/categories/";
 const CAPABILITY_TAGS_PREFIX = "/api/admin/capability-tags/";
 const CLIENT_RELEASES_PREFIX = "/api/admin/client-releases/";
 const ALERTS_PREFIX = "/api/admin/alerts/";
@@ -244,6 +249,21 @@ async function dispatchAdminRoute(
 
   if (pathname === ADMIN_PATHS.UPLOAD_ASSET) {
     return handleUploadAsset(request, env);
+  }
+
+  if (pathname === ADMIN_PATHS.CATEGORIES) {
+    return handleCategoriesCollection(request, env, auth);
+  }
+
+  if (pathname.startsWith(CATEGORIES_PREFIX)) {
+    const rawId = pathname.slice(CATEGORIES_PREFIX.length);
+    if (!rawId.includes("/")) {
+      const categoryId = decodePathSegment(rawId);
+      if (categoryId === null || categoryId.length === 0) {
+        return adminError("bad_request", "Malformed category id.", 400);
+      }
+      return handleCategoryItem(request, env, auth, categoryId);
+    }
   }
 
   if (pathname === ADMIN_PATHS.CAPABILITY_TAGS) {

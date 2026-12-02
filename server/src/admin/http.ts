@@ -1,21 +1,20 @@
 import type {
   AdminApiErrorBody,
   AdminErrorCode,
+  CategoryId,
   JsonObject,
   JsonValue,
   Localized,
 } from "@tshop/shared";
 import {
-  CATEGORY_ORDER,
+  isValidCategoryId,
   normalizeLocalizedString,
   normalizeLocalizedStringArray,
 } from "@tshop/shared";
-import type { CategoryId } from "@tshop/shared";
 import { jsonResponse } from "../http";
 
 const NO_STORE_HEADERS = { "Cache-Control": "no-store" };
 const POSITIVE_INT_PATTERN = /^\d+$/;
-const VALID_CATEGORIES = new Set<string>(CATEGORY_ORDER);
 
 export type ParseResult<T> =
   | { ok: true; value: T }
@@ -278,6 +277,32 @@ export function readRequiredInt(
   return { ok: true, value };
 }
 
+export function readOptionalInt(
+  obj: JsonObject,
+  field: string,
+  min?: number,
+): ParseResult<number | undefined> {
+  const value = obj[field];
+  if (value === undefined) {
+    return { ok: true, value: undefined };
+  }
+  if (
+    typeof value !== "number" ||
+    !Number.isInteger(value) ||
+    (min !== undefined && value < min)
+  ) {
+    return {
+      ok: false,
+      response: adminError(
+        "bad_request",
+        `Field "${field}" must be an integer${min !== undefined ? ` >= ${min}` : ""}.`,
+        400,
+      ),
+    };
+  }
+  return { ok: true, value };
+}
+
 export function readOptionalNumber(
   obj: JsonObject,
   field: string,
@@ -490,14 +515,17 @@ export function readCategoryId(
   value: unknown,
   field = "primaryCategory",
 ): ParseResult<CategoryId> {
-  if (typeof value === "string" && VALID_CATEGORIES.has(value)) {
-    return { ok: true, value: parseCategoryId(value) };
+  if (typeof value === "string") {
+    const trimmed = value.trim();
+    if (isValidCategoryId(trimmed)) {
+      return { ok: true, value: trimmed };
+    }
   }
   return {
     ok: false,
     response: adminError(
       "bad_request",
-      `Field "${field}" must be one of: ${CATEGORY_ORDER.join(", ")}.`,
+      `Field "${field}" must be a lowercase slug category ID (e.g. "emulators", "pc-emulation").`,
       400,
     ),
   };
@@ -591,16 +619,4 @@ function parseJsonObjectText(rawText: string): ParseResult<JsonObject> {
   }
 
   return { ok: true, value: parsed };
-}
-
-function parseCategoryId(raw: string): CategoryId {
-  switch (raw) {
-    case "Emulators":
-    case "Frontends":
-    case "Games":
-    case "Utilities":
-      return raw;
-    default:
-      throw new Error(`Invalid category: ${raw}`);
-  }
 }
