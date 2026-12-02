@@ -332,7 +332,7 @@ bool matchesBrowseQuery(
     ...entry.searchTags,
     entry.publisher,
     entry.category,
-    if (categoryLabel != null) categoryLabel,
+    ?categoryLabel,
     entry.packageName,
   ].join(' ').toLowerCase();
   return haystack.contains(needle);

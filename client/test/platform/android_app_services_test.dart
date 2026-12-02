@@ -39,7 +39,9 @@ void main() {
     'deviceInfo parses ABIs, sdkInt, PServiceBridge, and running app metadata',
     () async {
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-          .setMockMethodCallHandler(_methodChannel, (call) async {
+          .setMockMethodCallHandler(_methodChannel, (
+            call,
+          ) async {
             recordedCalls.add(call);
             if (call.method == 'deviceInfo') {
               return <String, Object?>{
@@ -72,7 +74,9 @@ void main() {
 
   test('scanInstalled parses packages and skips malformed entries', () async {
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(_methodChannel, (call) async {
+        .setMockMethodCallHandler(_methodChannel, (
+          call,
+        ) async {
           recordedCalls.add(call);
           if (call.method == 'scanInstalled') {
             return <Object?>[
@@ -112,7 +116,9 @@ void main() {
 
   test('canRequestPackageInstalls and openInstallPermissionSettings', () async {
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(_methodChannel, (call) async {
+        .setMockMethodCallHandler(_methodChannel, (
+          call,
+        ) async {
           recordedCalls.add(call);
           if (call.method == 'canRequestPackageInstalls') {
             return true;
@@ -131,7 +137,9 @@ void main() {
 
   test('installApkFile, confirmation controls, open, and uninstall', () async {
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(_methodChannel, (call) async {
+        .setMockMethodCallHandler(_methodChannel, (
+          call,
+        ) async {
           recordedCalls.add(call);
           switch (call.method) {
             case 'launchPendingConfirmation':
@@ -176,7 +184,9 @@ void main() {
 
   test('enqueueInstall accepts file URIs and rejects remote URIs', () async {
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(_methodChannel, (call) async {
+        .setMockMethodCallHandler(_methodChannel, (
+          call,
+        ) async {
           recordedCalls.add(call);
           return null;
         });

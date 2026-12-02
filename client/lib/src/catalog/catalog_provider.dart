@@ -206,7 +206,10 @@ final catalogProvider = AsyncNotifierProvider<CatalogNotifier, CatalogState>(
 /// catalog.
 final ProviderFamily<CatalogEntry?, String> catalogEntryProvider = Provider
     .autoDispose
-    .family<CatalogEntry?, String>((ref, packageName) {
+    .family<CatalogEntry?, String>((
+      ref,
+      packageName,
+    ) {
       final catalog = ref.watch(
         catalogProvider.select((asyncState) => asyncState.value?.catalog),
       );
