@@ -1,7 +1,7 @@
 {
   "$schema": "./node_modules/wrangler/config-schema.json",
   "name": "tshop-staging",
-  "main": ".cloudflare/output/v1/workers/default/bundle/index.js",
+  "main": ".staging-bundle/index.js",
   "compatibility_date": "2026-11-27",
   "compatibility_flags": ["nodejs_compat"],
   "workers_dev": false,

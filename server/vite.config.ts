@@ -25,6 +25,7 @@ export default defineConfig({
       ".wrangler/**",
       ".cloudflare/**",
       ".seed-cache/**",
+      ".staging-bundle/**",
       ".staging-assets/**",
       ".void-wrangler.jsonc",
       "bun.lock",
@@ -48,6 +49,7 @@ export default defineConfig({
       "**/.wrangler/**",
       "**/.cloudflare/**",
       "**/.seed-cache/**",
+      "**/.staging-bundle/**",
       "**/.staging-assets/**",
     ],
     options: {
