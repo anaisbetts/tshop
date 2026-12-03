@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { ADMIN_PATHS } from "@tshop/shared";
+import { ADMIN_PATHS, AdminClient } from "@tshop/shared";
 import { parseCommandArgs, parsePositiveIntegerValue } from "../args";
 import type {
   CliContext,
@@ -27,6 +27,59 @@ const LOGIN_SUCCESS_HTML = `<!doctype html>
   <p>You can close this browser tab and return to your terminal.</p>
 </body>
 </html>`;
+
+export function buildLoopbackLoginUrl(
+  targetUrl: string,
+  redirectUri: string,
+  state: string,
+): string {
+  const loginUrl = new URL(
+    `${normalizeBaseUrl(targetUrl)}${ADMIN_PATHS.AUTH_CLI}`,
+  );
+  loginUrl.searchParams.set("state", state);
+  loginUrl.searchParams.set("redirect_uri", redirectUri);
+  return loginUrl.toString();
+}
+
+export async function exchangeAndSaveCliAuthCode(options: {
+  targetUrl: string;
+  code: string;
+  state: string;
+  configDir: string;
+  fetchFn?: typeof fetch;
+}): Promise<{
+  url: string;
+  actor: string;
+  tokenId: string;
+  expiresAt: string;
+  credentialsPath: string;
+}> {
+  const normalizedUrl = normalizeBaseUrl(options.targetUrl);
+  const client = new AdminClient({
+    baseUrl: normalizedUrl,
+    token: null,
+    fetchFn: options.fetchFn,
+  });
+  const exchanged = await client.exchangeAuthCode({
+    code: options.code,
+    state: options.state,
+  });
+
+  const credentialsPath = await saveCredentials(options.configDir, {
+    url: normalizedUrl,
+    token: exchanged.token,
+    actor: exchanged.actor,
+    expiresAt: exchanged.expiresAt,
+  });
+
+  return {
+    url: normalizedUrl,
+    actor: exchanged.actor,
+    tokenId: exchanged.tokenId,
+    expiresAt: exchanged.expiresAt,
+    credentialsPath,
+  };
+}
 
 export async function handleLogin(
   ctx: CliContext,
@@ -86,10 +139,7 @@ export async function handleLogin(
 
   try {
     const redirectUri = `http://127.0.0.1:${server.port}${CALLBACK_PATH}`;
-    const loginUrl = new URL(`${targetUrl}${ADMIN_PATHS.AUTH_CLI}`);
-    loginUrl.searchParams.set("state", state);
-    loginUrl.searchParams.set("redirect_uri", redirectUri);
-    const loginUrlText = loginUrl.toString();
+    const loginUrlText = buildLoopbackLoginUrl(targetUrl, redirectUri, state);
 
     const promptWriter = ctx.output.json
       ? ctx.output.stderr
@@ -119,28 +169,17 @@ export async function handleLogin(
       throw new Error("Authentication callback did not include an auth code.");
     }
 
-    const client = await ctx.getClient({ url: targetUrl, token: null });
-    const exchanged = await client.exchangeAuthCode({
+    const saved = await exchangeAndSaveCliAuthCode({
+      targetUrl,
       code: callback.code,
       state,
-    });
-
-    const credentialsPath = await saveCredentials(ctx.configDir, {
-      url: targetUrl,
-      token: exchanged.token,
-      actor: exchanged.actor,
-      expiresAt: exchanged.expiresAt,
+      configDir: ctx.configDir,
+      fetchFn: ctx.fetchFn,
     });
 
     printResult(
       ctx.output,
-      {
-        url: targetUrl,
-        actor: exchanged.actor,
-        tokenId: exchanged.tokenId,
-        expiresAt: exchanged.expiresAt,
-        credentialsPath,
-      },
+      saved,
       (res) =>
         `Logged in to ${res.url} as ${res.actor} (expires ${res.expiresAt}). Credentials saved to ${res.credentialsPath}.`,
     );
