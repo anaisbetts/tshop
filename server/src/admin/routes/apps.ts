@@ -1,4 +1,5 @@
 import type {
+  AdminAppSummary,
   AppStatus,
   DeleteAppResponse,
   GetAppResponse,
@@ -260,6 +261,9 @@ async function listApps(request: Request, env: AdminEnv): Promise<Response> {
   const url = new URL(request.url);
   const statusParam = url.searchParams.get("status");
   const categoryParam = url.searchParams.get("category");
+  const rehostModeParam = url.searchParams.get("rehostMode");
+  const needsAttentionParam = url.searchParams.get("needsAttention");
+  const includeSummaryParam = url.searchParams.get("includeSummary");
 
   const conditions: Array<string> = [];
   const params: Array<unknown> = [];
@@ -269,7 +273,7 @@ async function listApps(request: Request, env: AdminEnv): Promise<Response> {
     if (!parsedStatus.ok) {
       return parsedStatus.response;
     }
-    conditions.push("status = ?");
+    conditions.push("a.status = ?");
     params.push(parsedStatus.value);
   }
 
@@ -278,16 +282,100 @@ async function listApps(request: Request, env: AdminEnv): Promise<Response> {
     if (!parsedCategory.ok) {
       return parsedCategory.response;
     }
-    conditions.push("primary_category = ?");
+    conditions.push("a.primary_category = ?");
     params.push(parsedCategory.value);
+  }
+
+  if (rehostModeParam !== null && rehostModeParam.length > 0) {
+    const parsedMode = parseRehostMode(rehostModeParam);
+    if (!parsedMode.ok) {
+      return parsedMode.response;
+    }
+    conditions.push("a.rehost_mode = ?");
+    params.push(parsedMode.value);
+  }
+
+  if (
+    needsAttentionParam === "1" ||
+    needsAttentionParam?.toLowerCase() === "true"
+  ) {
+    conditions.push(
+      "EXISTS (SELECT 1 FROM releases r WHERE r.package_name = a.package_name AND r.state = 'quarantined')",
+    );
   }
 
   const whereClause =
     conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "";
-  const sql = `SELECT * FROM apps ${whereClause} ORDER BY seed_rank ASC, slug ASC`;
+  const sql = `SELECT a.* FROM apps a ${whereClause} ORDER BY a.seed_rank ASC, a.slug ASC`;
   const rows = await queryAll<AppDbRow>(env.CATALOG_DB, sql, params);
+  const apps = rows.map(mapAppRow);
 
-  const payload: ListAppsResponse = { apps: rows.map(mapAppRow) };
+  const includeSummary =
+    includeSummaryParam === "1" ||
+    includeSummaryParam?.toLowerCase() === "true";
+
+  if (!includeSummary) {
+    const payload: ListAppsResponse = { apps };
+    return adminJson(payload, 200);
+  }
+
+  const [approvedRows, quarantinedRows, iconRows] = await Promise.all([
+    queryAll<{
+      id: number;
+      package_name: string;
+      version_code: number | null;
+      version_name: string;
+      released_at: string;
+    }>(
+      env.CATALOG_DB,
+      `SELECT r.id, r.package_name, r.version_code, r.version_name, r.released_at
+FROM releases r
+JOIN apps a ON a.approved_release_id = r.id`,
+    ),
+    queryAll<{ package_name: string; count: number }>(
+      env.CATALOG_DB,
+      `SELECT package_name, COUNT(*) AS count
+FROM releases
+WHERE state = 'quarantined'
+GROUP BY package_name`,
+    ),
+    queryAll<{ package_name: string; webp_sha256: string }>(
+      env.CATALOG_DB,
+      `SELECT package_name, webp_sha256
+FROM app_assets
+WHERE kind = 'icon'`,
+    ),
+  ]);
+
+  const approvedByPkg = new Map(
+    approvedRows.map((row) => [
+      row.package_name,
+      {
+        id: Number(row.id),
+        versionCode:
+          row.version_code === null ? null : Number(row.version_code),
+        versionName: row.version_name,
+        releasedAt: row.released_at,
+      },
+    ]),
+  );
+  const quarantinedByPkg = new Map(
+    quarantinedRows.map((row) => [row.package_name, Number(row.count)]),
+  );
+  const iconByPkg = new Map(
+    iconRows.map((row) => [row.package_name, row.webp_sha256]),
+  );
+
+  const summaries: Record<string, AdminAppSummary> = {};
+  for (const app of apps) {
+    summaries[app.packageName] = {
+      approvedRelease: approvedByPkg.get(app.packageName) ?? null,
+      quarantinedCount: quarantinedByPkg.get(app.packageName) ?? 0,
+      iconWebpSha256: iconByPkg.get(app.packageName) ?? null,
+    };
+  }
+
+  const payload: ListAppsResponse = { apps, summaries };
   return adminJson(payload, 200);
 }
 

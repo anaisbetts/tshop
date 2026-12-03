@@ -1,6 +1,7 @@
 import { sha256Hex } from "@tshop/shared";
 import type {
   AddCertResponse,
+  AdminOverviewResponse,
   ApkUploadCompleteResponse,
   ApkUploadInitResponse,
   ApkUploadPartResponse,
@@ -18,13 +19,19 @@ import type {
   ListAuditLogResponse,
   ListCategoriesResponse,
   ListPublishHistoryResponse,
+  ListQuarantinedReleasesResponse,
+  ListTokensResponse,
   MutateAppResponse,
   MutateCategoryResponse,
   PromoteReleaseResponse,
   PublishBundle,
   PublishReceiptResponse,
+  RejectReleaseResponse,
+  ReorderAppAssetsResponse,
+  RevokeTokenResponse,
   RollbackAppResponse,
   RunGcResponse,
+  UpdateCapabilityTagResponse,
   UploadBackupResponse,
   UploadR2ArtifactsResponse,
   VerifyApksResponse,
@@ -1140,3 +1147,358 @@ function makeVariantInput(sha256: string, sizeBytes: number) {
     upstreamUrl: `https://example.org/${sha256.slice(0, 8)}.apk`,
   };
 }
+
+describe("Admin Console API additions: overview, tags PATCH, assets reorder, reject/quarantined, tokens, pagination", () => {
+  it("serves overview, capability-tag PATCH, screenshot reorder/metadata, release reject & quarantined inbox, tokens CRUD, and filtered/cursor pagination", async () => {
+    const harness = createAuthedHarness();
+    await seedApp(harness, "org.example.alpha", "alpha");
+    await seedApp(harness, "org.example.beta", "beta");
+
+    // Flip beta to landing and publish alpha.
+    const betaPatch = await apiJson<MutateAppResponse>(
+      harness,
+      "PATCH",
+      "/api/admin/apps/org.example.beta",
+      {
+        rehostMode: "landing",
+        landingUrl: "https://beta.example/download",
+        landingReason: "Proprietary release",
+        reason: "Switch to landing",
+      },
+    );
+    expect(betaPatch.status).toBe(200);
+
+    const alphaPublish = await apiJson<MutateAppResponse>(
+      harness,
+      "POST",
+      "/api/admin/apps/org.example.alpha/status",
+      { status: "published" },
+    );
+    expect(alphaPublish.status).toBe(200);
+
+    // Capability tag create + PATCH.
+    const createTag = await apiJson<CreateCapabilityTagResponse>(
+      harness,
+      "POST",
+      "/api/admin/capability-tags",
+      {
+        tag: "two-screen",
+        label: { en: "Dual screen", ja: "デュアル画面" },
+        minClientVersionCode: 10,
+      },
+    );
+    expect(createTag.status).toBe(201);
+
+    const patchTag = await apiJson<UpdateCapabilityTagResponse>(
+      harness,
+      "PATCH",
+      "/api/admin/capability-tags/two-screen",
+      {
+        label: { en: "Two displays", ja: "デュアル画面" },
+        minClientVersionCode: 12,
+        reason: "Clarify wording",
+      },
+    );
+    expect(patchTag.status).toBe(200);
+    expect(patchTag.body.capabilityTag.label).toEqual({
+      en: "Two displays",
+      ja: "デュアル画面",
+    });
+    expect(patchTag.body.capabilityTag.minClientVersionCode).toBe(12);
+
+    // Icon + two screenshots -> reorder + metadata update.
+    const iconRes = await apiJson<CreateAssetResponse>(
+      harness,
+      "POST",
+      "/api/admin/apps/org.example.alpha/assets",
+      {
+        kind: "icon",
+        rawR2Key: "raw/org.example.alpha/icon/icon.png",
+        webpSha256: "a".repeat(64),
+        width: 512,
+        height: 512,
+        sourceUrl: "https://alpha.example/icon.png",
+        rightsBasis: "MIT repo",
+      },
+    );
+    expect(iconRes.status).toBe(201);
+
+    const shot1 = await apiJson<CreateAssetResponse>(
+      harness,
+      "POST",
+      "/api/admin/apps/org.example.alpha/assets",
+      {
+        kind: "screenshot",
+        rawR2Key: "raw/org.example.alpha/screenshot/1.png",
+        webpSha256: "b".repeat(64),
+        thumbWebpSha256: "c".repeat(64),
+        width: 1920,
+        height: 1080,
+        sourceUrl: "https://alpha.example/1.png",
+        rightsBasis: "MIT repo",
+      },
+    );
+    const shot2 = await apiJson<CreateAssetResponse>(
+      harness,
+      "POST",
+      "/api/admin/apps/org.example.alpha/assets",
+      {
+        kind: "screenshot",
+        rawR2Key: "raw/org.example.alpha/screenshot/2.png",
+        webpSha256: "d".repeat(64),
+        thumbWebpSha256: "e".repeat(64),
+        width: 1920,
+        height: 1080,
+        sourceUrl: "https://alpha.example/2.png",
+        rightsBasis: "MIT repo",
+      },
+    );
+    expect(shot1.status).toBe(201);
+    expect(shot2.status).toBe(201);
+
+    const reorderRes = await apiJson<ReorderAppAssetsResponse>(
+      harness,
+      "PATCH",
+      "/api/admin/apps/org.example.alpha/assets/reorder",
+      {
+        assetIds: [shot2.body.asset.id, shot1.body.asset.id],
+        updates: [
+          {
+            assetId: shot2.body.asset.id,
+            sourceUrl: "https://alpha.example/updated-2.png",
+            rightsBasis: "Official press kit",
+          },
+        ],
+      },
+    );
+    expect(reorderRes.status).toBe(200);
+    const screenshots = reorderRes.body.assets.filter(
+      (a) => a.kind === "screenshot",
+    );
+    expect(screenshots.map((s) => s.id)).toEqual([
+      shot2.body.asset.id,
+      shot1.body.asset.id,
+    ]);
+    expect(screenshots[0]?.sortOrder).toBe(0);
+    expect(screenshots[0]?.sourceUrl).toBe(
+      "https://alpha.example/updated-2.png",
+    );
+    expect(screenshots[0]?.rightsBasis).toBe("Official press kit");
+
+    // Create an approved release and a quarantined release on alpha.
+    const approvedRel = await apiJson<CreateReleaseResponse>(
+      harness,
+      "POST",
+      "/api/admin/apps/org.example.alpha/releases",
+      {
+        versionCode: 100,
+        versionName: "1.0.0",
+        releasedAt: "2026-12-01T00:00:00Z",
+        promote: true,
+        variants: [makeVariantInput(APK_SHA_1, APK_BYTES_1.byteLength)],
+      },
+    );
+    expect(approvedRel.status).toBe(201);
+
+    const quarantinedRel = await apiJson<CreateReleaseResponse>(
+      harness,
+      "POST",
+      "/api/admin/apps/org.example.alpha/releases",
+      {
+        versionCode: 101,
+        versionName: "1.0.1",
+        releasedAt: "2026-12-02T00:00:00Z",
+        quarantineReasons: ["untrusted_cert"],
+        variants: [makeVariantInput(APK_SHA_2, APK_BYTES_2.byteLength)],
+      },
+    );
+    expect(quarantinedRel.status).toBe(201);
+    expect(quarantinedRel.body.release.state).toBe("quarantined");
+
+    // List apps with rehostMode, needsAttention, and includeSummary.
+    const filteredApps = await apiJson<ListAppsResponse>(
+      harness,
+      "GET",
+      "/api/admin/apps?rehostMode=rehost&needsAttention=1&includeSummary=1",
+    );
+    expect(filteredApps.status).toBe(200);
+    expect(filteredApps.body.apps.map((a) => a.packageName)).toEqual([
+      "org.example.alpha",
+    ]);
+    expect(
+      filteredApps.body.summaries?.["org.example.alpha"]?.quarantinedCount,
+    ).toBe(1);
+    expect(
+      filteredApps.body.summaries?.["org.example.alpha"]?.approvedRelease
+        ?.versionName,
+    ).toBe("1.0.0");
+    expect(
+      filteredApps.body.summaries?.["org.example.alpha"]?.iconWebpSha256,
+    ).toBe("a".repeat(64));
+
+    // Quarantined inbox lists the quarantined release with app summary.
+    const quarantinedInbox = await apiJson<ListQuarantinedReleasesResponse>(
+      harness,
+      "GET",
+      "/api/admin/releases/quarantined",
+    );
+    expect(quarantinedInbox.status).toBe(200);
+    expect(quarantinedInbox.body.releases).toHaveLength(1);
+    expect(quarantinedInbox.body.releases[0]?.app.packageName).toBe(
+      "org.example.alpha",
+    );
+    expect(quarantinedInbox.body.releases[0]?.app.iconWebpSha256).toBe(
+      "a".repeat(64),
+    );
+
+    // Overview counts apps, quarantined releases, open alerts, and unpublished changes.
+    harness.catalogDb.exec(`
+      INSERT INTO ops_alerts (severity, kind, package_name, summary, details_json, status, created_at)
+      VALUES
+        ('critical', 'publish_failed', NULL, 'Crit alert', '{}', 'open', '2026-12-02T01:00:00Z'),
+        ('warning', 'quarantined', 'org.example.alpha', 'Warn alert', '{}', 'open', '2026-12-02T02:00:00Z'),
+        ('info', 'note', NULL, 'Info alert', '{}', 'open', '2026-12-02T03:00:00Z');
+    `);
+
+    const overview = await apiJson<AdminOverviewResponse>(
+      harness,
+      "GET",
+      "/api/admin/overview",
+    );
+    expect(overview.status).toBe(200);
+    expect(overview.body.apps).toEqual({
+      total: 2,
+      published: 1,
+      draft: 1,
+      delisted: 0,
+    });
+    expect(overview.body.quarantinedReleasesCount).toBe(1);
+    expect(overview.body.openAlerts).toEqual({
+      total: 3,
+      critical: 1,
+      warning: 1,
+      info: 1,
+    });
+    expect(overview.body.hasUnpublishedChanges).toBe(true);
+
+    // Reject quarantined release with mandatory reason.
+    const rejectMissingReason = await apiJson<{ error: string }>(
+      harness,
+      "POST",
+      `/api/admin/apps/org.example.alpha/releases/${quarantinedRel.body.release.id}/reject`,
+      {},
+    );
+    expect(rejectMissingReason.status).toBe(400);
+
+    const rejectRes = await apiJson<RejectReleaseResponse>(
+      harness,
+      "POST",
+      `/api/admin/apps/org.example.alpha/releases/${quarantinedRel.body.release.id}/reject`,
+      { reason: "Unexpected signing certificate" },
+    );
+    expect(rejectRes.status).toBe(200);
+    expect(rejectRes.body.release.state).toBe("rejected");
+
+    const emptyQuarantine = await apiJson<ListQuarantinedReleasesResponse>(
+      harness,
+      "GET",
+      "/api/admin/releases/quarantined",
+    );
+    expect(emptyQuarantine.body.releases).toHaveLength(0);
+
+    // Tokens list & revoke (never leaks token_hash).
+    const secondToken = "tshop_cli_second_token_to_revoke";
+    const farFuture = new Date(Date.now() + 86_400_000).toISOString();
+    harness.catalogDb.exec(`
+      INSERT INTO cli_tokens (id, token_hash, actor, label, created_at, expires_at)
+      VALUES ('tok-extra', '${sha256Hex(secondToken)}', 'bob@tshop.example', 'laptop', '2026-12-02T00:00:00Z', '${farFuture}');
+    `);
+
+    const tokensRes = await apiJson<ListTokensResponse>(
+      harness,
+      "GET",
+      "/api/admin/tokens",
+    );
+    expect(tokensRes.status).toBe(200);
+    expect(tokensRes.body.tokens.map((t) => t.id)).toContain("tok-extra");
+    expect("token_hash" in (tokensRes.body.tokens[0] ?? {})).toBe(false);
+
+    const revokeRes = await apiJson<RevokeTokenResponse>(
+      harness,
+      "DELETE",
+      "/api/admin/tokens/tok-extra",
+    );
+    expect(revokeRes.status).toBe(200);
+    expect(revokeRes.body).toEqual({ revoked: true, tokenId: "tok-extra" });
+
+    const activeTokensAfter = await apiJson<ListTokensResponse>(
+      harness,
+      "GET",
+      "/api/admin/tokens",
+    );
+    expect(activeTokensAfter.body.tokens.map((t) => t.id)).not.toContain(
+      "tok-extra",
+    );
+
+    const allTokensAfter = await apiJson<ListTokensResponse>(
+      harness,
+      "GET",
+      "/api/admin/tokens?includeRevoked=1",
+    );
+    expect(
+      allTokensAfter.body.tokens.find((t) => t.id === "tok-extra")?.status,
+    ).toBe("revoked");
+
+    // Audit log filter by action & actor + cursor pagination.
+    const auditPage1 = await apiJson<ListAuditLogResponse>(
+      harness,
+      "GET",
+      "/api/admin/audit-log?limit=2&actor=ops@tshop.example",
+    );
+    expect(auditPage1.status).toBe(200);
+    expect(auditPage1.body.entries).toHaveLength(2);
+    expect(auditPage1.body.nextCursor).toBeTypeOf("number");
+
+    const auditPage2 = await apiJson<ListAuditLogResponse>(
+      harness,
+      "GET",
+      `/api/admin/audit-log?limit=2&actor=ops@tshop.example&cursor=${auditPage1.body.nextCursor}`,
+    );
+    expect(auditPage2.status).toBe(200);
+    expect(auditPage2.body.entries).toHaveLength(2);
+    expect(auditPage2.body.entries[0]?.id).not.toBe(
+      auditPage1.body.entries[0]?.id,
+    );
+    expect(auditPage2.body.entries[0]?.id).not.toBe(
+      auditPage1.body.entries[1]?.id,
+    );
+
+    const auditByAction = await apiJson<ListAuditLogResponse>(
+      harness,
+      "GET",
+      "/api/admin/audit-log?action=release.reject",
+    );
+    expect(auditByAction.status).toBe(200);
+    expect(auditByAction.body.entries).toHaveLength(1);
+    expect(auditByAction.body.entries[0]?.action).toBe("release.reject");
+
+    // Alerts cursor pagination.
+    const alertsPage1 = await apiJson<ListAlertsResponse>(
+      harness,
+      "GET",
+      "/api/admin/alerts?limit=2",
+    );
+    expect(alertsPage1.status).toBe(200);
+    expect(alertsPage1.body.alerts).toHaveLength(2);
+    expect(alertsPage1.body.nextCursor).toBeTypeOf("number");
+
+    const alertsPage2 = await apiJson<ListAlertsResponse>(
+      harness,
+      "GET",
+      `/api/admin/alerts?limit=2&cursor=${alertsPage1.body.nextCursor}`,
+    );
+    expect(alertsPage2.status).toBe(200);
+    expect(alertsPage2.body.alerts).toHaveLength(1);
+    expect(alertsPage2.body.nextCursor).toBeNull();
+  });
+});

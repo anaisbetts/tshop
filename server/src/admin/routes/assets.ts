@@ -2,7 +2,9 @@ import type {
   AssetKind,
   CreateAssetResponse,
   DeleteAssetResponse,
+  JsonObject,
   ListAssetsResponse,
+  ReorderAppAssetsResponse,
 } from "@tshop/shared";
 import {
   isValidArtFilename,
@@ -18,11 +20,13 @@ import {
   adminJson,
   adminMethodNotAllowed,
   executeSql,
+  isPlainObject,
   nowIso,
   parseJsonObjectBody,
   queryAll,
   queryOne,
   readOptionalNullableString,
+  readOptionalString,
   readRequiredInt,
   readRequiredString,
 } from "../http";
@@ -68,6 +72,16 @@ const INSERT_ASSET_SQL = `INSERT INTO app_assets (
 RETURNING *`;
 
 const DELETE_ASSET_SQL = `DELETE FROM app_assets
+WHERE id = ?
+  AND package_name = ?`;
+
+const UPDATE_ASSET_SORT_ORDER_SQL = `UPDATE app_assets
+SET sort_order = ?
+WHERE id = ?
+  AND package_name = ?`;
+
+const UPDATE_ASSET_METADATA_SQL = `UPDATE app_assets
+SET source_url = ?, rights_basis = ?
 WHERE id = ?
   AND package_name = ?`;
 
@@ -166,6 +180,215 @@ export async function handleDeleteAppAsset(
   });
 
   const payload: DeleteAssetResponse = { deleted: true, assetId };
+  return adminJson(payload, 200);
+}
+
+export async function handleReorderAppAssets(
+  request: Request,
+  env: AdminEnv,
+  auth: AuthContext,
+  packageName: string,
+): Promise<Response> {
+  if (request.method !== "PATCH") {
+    return adminMethodNotAllowed("PATCH");
+  }
+
+  const appRow = await getAppRow(env.CATALOG_DB, packageName);
+  if (appRow === null) {
+    return adminError("not_found", `App "${packageName}" not found.`, 404);
+  }
+
+  const bodyResult = await parseJsonObjectBody(request);
+  if (!bodyResult.ok) {
+    return bodyResult.response;
+  }
+  const body = bodyResult.value;
+
+  const existingRows = await queryAll<AppAssetDbRow>(
+    env.CATALOG_DB,
+    SELECT_ASSETS_FOR_APP_SQL,
+    [packageName],
+  );
+  const byId = new Map(existingRows.map((row) => [Number(row.id), row]));
+
+  let mutated = false;
+  let reorderedIds: Array<number> | undefined;
+  if (body.assetIds !== undefined) {
+    if (
+      !Array.isArray(body.assetIds) ||
+      !body.assetIds.every(
+        (id): id is number =>
+          typeof id === "number" && Number.isInteger(id) && id > 0,
+      )
+    ) {
+      return adminError(
+        "bad_request",
+        'Field "assetIds" must be an array of positive integers.',
+        400,
+      );
+    }
+
+    const seen = new Set<number>();
+    for (const assetId of body.assetIds) {
+      if (seen.has(assetId)) {
+        return adminError(
+          "validation_failed",
+          `Duplicate assetId ${assetId} in "assetIds".`,
+          400,
+        );
+      }
+      seen.add(assetId);
+      const row = byId.get(assetId);
+      if (row === undefined) {
+        return adminError(
+          "not_found",
+          `Asset ${assetId} not found for "${packageName}".`,
+          404,
+        );
+      }
+      if (row.kind !== "screenshot") {
+        return adminError(
+          "validation_failed",
+          `Asset ${assetId} is of kind "${row.kind}"; only screenshot assets can be reordered.`,
+          400,
+        );
+      }
+    }
+
+    reorderedIds = body.assetIds;
+    for (let index = 0; index < reorderedIds.length; index++) {
+      await executeSql(env.CATALOG_DB, UPDATE_ASSET_SORT_ORDER_SQL, [
+        index,
+        reorderedIds[index],
+        packageName,
+      ]);
+    }
+    mutated = true;
+  }
+
+  const metadataChanges: Array<{
+    assetId: number;
+    sourceUrl: string;
+    rightsBasis: string;
+  }> = [];
+
+  if (body.updates !== undefined) {
+    if (!Array.isArray(body.updates)) {
+      return adminError(
+        "bad_request",
+        'Field "updates" must be an array of asset metadata updates.',
+        400,
+      );
+    }
+
+    for (let i = 0; i < body.updates.length; i++) {
+      const entry = body.updates[i];
+      if (!isPlainObject(entry)) {
+        return adminError(
+          "bad_request",
+          `updates[${i}] must be an object.`,
+          400,
+        );
+      }
+      const assetIdResult = readRequiredInt(entry, "assetId", 1);
+      if (!assetIdResult.ok) {
+        return assetIdResult.response;
+      }
+      const row = byId.get(assetIdResult.value);
+      if (row === undefined) {
+        return adminError(
+          "not_found",
+          `Asset ${assetIdResult.value} not found for "${packageName}".`,
+          404,
+        );
+      }
+
+      const sourceUrlResult = readOptionalString(entry, "sourceUrl");
+      if (!sourceUrlResult.ok) {
+        return sourceUrlResult.response;
+      }
+      const rightsBasisResult = readOptionalString(entry, "rightsBasis");
+      if (!rightsBasisResult.ok) {
+        return rightsBasisResult.response;
+      }
+
+      const nextSourceUrl =
+        sourceUrlResult.value !== undefined
+          ? sourceUrlResult.value.trim()
+          : row.source_url;
+      const nextRightsBasis =
+        rightsBasisResult.value !== undefined
+          ? rightsBasisResult.value.trim()
+          : row.rights_basis;
+
+      if (nextSourceUrl.length === 0) {
+        return adminError(
+          "validation_failed",
+          `updates[${i}].sourceUrl must not be empty.`,
+          400,
+        );
+      }
+      if (nextRightsBasis.length === 0) {
+        return adminError(
+          "validation_failed",
+          `updates[${i}].rightsBasis must not be empty.`,
+          400,
+        );
+      }
+
+      metadataChanges.push({
+        assetId: assetIdResult.value,
+        sourceUrl: nextSourceUrl,
+        rightsBasis: nextRightsBasis,
+      });
+    }
+
+    for (const change of metadataChanges) {
+      await executeSql(env.CATALOG_DB, UPDATE_ASSET_METADATA_SQL, [
+        change.sourceUrl,
+        change.rightsBasis,
+        change.assetId,
+        packageName,
+      ]);
+    }
+    mutated = true;
+  }
+
+  if (!mutated) {
+    return adminError(
+      "bad_request",
+      'Provide "assetIds" and/or "updates" to modify assets.',
+      400,
+    );
+  }
+
+  const now = nowIso();
+  const updatedRows = await queryAll<AppAssetDbRow>(
+    env.CATALOG_DB,
+    SELECT_ASSETS_FOR_APP_SQL,
+    [packageName],
+  );
+
+  const diff: JsonObject = { packageName };
+  if (reorderedIds !== undefined) {
+    diff.assetIds = reorderedIds;
+  }
+  if (metadataChanges.length > 0) {
+    diff.updates = metadataChanges;
+  }
+
+  await recordAuditLog(env.CATALOG_DB, {
+    actor: auth.actor,
+    action: "asset.reorder",
+    targetType: "app",
+    targetId: packageName,
+    diff,
+    createdAt: now,
+  });
+
+  const payload: ReorderAppAssetsResponse = {
+    assets: updatedRows.map(mapAppAssetRow),
+  };
   return adminJson(payload, 200);
 }
 
