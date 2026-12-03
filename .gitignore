@@ -4,6 +4,7 @@ node_modules/
 !.env.example
 .void
 dist/
+dist-admin/
 *.log
 .DS_Store
 

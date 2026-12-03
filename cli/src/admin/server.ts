@@ -639,9 +639,11 @@ async function handleRemoteProxy(
     );
   }
 
-  const remotePath = rest.startsWith("auth/")
-    ? `/api/${rest}`
-    : `/api/admin/${rest}`;
+  const remotePath = rest.startsWith("api/")
+    ? `/${rest}`
+    : rest.startsWith("auth/")
+      ? `/api/${rest}`
+      : `/api/admin/${rest}`;
   const remoteUrl = new URL(`${targetUrl}${remotePath}`);
   remoteUrl.search = url.search;
 
