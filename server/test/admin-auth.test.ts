@@ -8,18 +8,19 @@ import {
   it,
   vi,
 } from "vite-plus/test";
-import adminWorker from "../src/admin-worker";
+import adminAccessMiddleware, {
+  isAdminOrAuthPath,
+} from "../middleware/02.admin-access";
 import { clearJwksCacheForTests } from "../src/admin/auth";
-import dlWorker from "../src/dl-worker";
-import type { DlEnv } from "../src/types";
+import worker from "../src/index";
 import { createTestHarness } from "./mocks";
 
-const ADMIN_BASE_URL = "https://admin.tshop.example";
-const DL_BASE_URL = "https://dl.tshop.example";
+const BASE_URL = "https://staging.tshop.dev";
+const LOOPBACK_URL = "http://127.0.0.1:8787";
 const TEAM_DOMAIN = "tshop-team.cloudflareaccess.com";
 const ACCESS_AUD = "aud-tshop-admin-prod";
-const SAMPLE_APK_SHA = "a".repeat(64);
 const SAMPLE_ART_SHA = "b".repeat(64);
+const LOOPBACK_CALLBACK = "http://127.0.0.1:4567/callback";
 
 interface TestJwtKeyPair {
   kid: string;
@@ -37,54 +38,55 @@ afterEach(() => {
   clearJwksCacheForTests();
 });
 
-describe("dl-worker Trust Boundary #1 isolation", () => {
-  it("serves /health and /apk/* with zero CATALOG_DB binding and rejects admin/auth routes with 404", async () => {
-    const { env, ctx, apksBucket, analyticsDb } = createTestHarness();
-    const apkBytes = new TextEncoder().encode("PK\u0003\u0004dl-worker-apk");
-    apksBucket.seed(`${SAMPLE_APK_SHA}.apk`, apkBytes);
-
-    // Strictly DlEnv: no CATALOG_DB property at all.
-    const dlEnv: DlEnv = {
-      ANALYTICS_DB: env.ANALYTICS_DB,
-      APKS_BUCKET: env.APKS_BUCKET,
-    };
-
-    const healthRes = await dlWorker.fetch(
-      new Request(`${DL_BASE_URL}/health`),
-      dlEnv,
-      ctx.asExecutionContext(),
-    );
-    expect(healthRes.status).toBe(200);
-    expect(await healthRes.json()).toEqual({ ok: true, service: "tshop-dl" });
-
-    const apkRes = await dlWorker.fetch(
-      new Request(`${DL_BASE_URL}/apk/${SAMPLE_APK_SHA}.apk?r=install`),
-      dlEnv,
-      ctx.asExecutionContext(),
-    );
-    expect(apkRes.status).toBe(200);
-    expect(new Uint8Array(await apkRes.arrayBuffer())).toEqual(apkBytes);
-    await ctx.flush();
-    expect(analyticsDb.queryCompletions()).toHaveLength(1);
-
-    for (const blockedPath of [
-      "/auth/cli?state=s&redirect_uri=http://127.0.0.1:9999/callback",
-      "/api/auth/whoami",
-      "/api/admin/apps",
-      "/api/admin/publish/bundle",
-    ]) {
-      const blocked = await dlWorker.fetch(
-        new Request(`${DL_BASE_URL}${blockedPath}`),
-        dlEnv,
-        ctx.asExecutionContext(),
-      );
-      expect(blocked.status).toBe(404);
+describe("admin access middleware (unified host)", () => {
+  it("returns 404 with private, no-store on /admin and /admin/*", async () => {
+    for (const path of ["/admin", "/admin/", "/admin/apps"]) {
+      let nextCalled = false;
+      const context = createMiddlewareContext(`${BASE_URL}${path}`);
+      const returned = await adminAccessMiddleware(context, async () => {
+        nextCalled = true;
+      });
+      const response = returned ?? context.res;
+      expect(nextCalled).toBe(false);
+      expect(response.status).toBe(404);
+      expect(response.headers.get("Cache-Control")).toBe("private, no-store");
     }
+  });
+
+  it("applies private, no-store to /api/admin/*, /api/auth/*, and /auth/cli while passing public paths through", async () => {
+    expect(isAdminOrAuthPath("/auth/cli")).toBe(true);
+    expect(isAdminOrAuthPath("/api/admin/apps")).toBe(true);
+    expect(isAdminOrAuthPath("/api/auth/whoami")).toBe(true);
+    expect(isAdminOrAuthPath("/pointer.json")).toBe(false);
+    expect(isAdminOrAuthPath("/demo")).toBe(false);
+
+    const adminContext = createMiddlewareContext(`${BASE_URL}/api/admin/apps`);
+    await adminAccessMiddleware(adminContext, async () => {
+      adminContext.res = new Response(JSON.stringify({ apps: [] }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    });
+    expect(adminContext.res.status).toBe(200);
+    expect(adminContext.res.headers.get("Cache-Control")).toBe(
+      "private, no-store",
+    );
+
+    const publicContext = createMiddlewareContext(`${BASE_URL}/pointer.json`);
+    await adminAccessMiddleware(publicContext, async () => {
+      publicContext.res = new Response("{}", {
+        status: 200,
+        headers: { "Cache-Control": "public, max-age=60" },
+      });
+    });
+    expect(publicContext.res.headers.get("Cache-Control")).toBe(
+      "public, max-age=60",
+    );
   });
 });
 
-describe("admin-worker Cloudflare Access JWT verification", () => {
-  it("verifies RS256 and ES256 Cloudflare Access JWTs against mocked JWKS", async () => {
+describe("unified worker Cloudflare Access JWT verification on /auth/cli & Bearer-only /api/admin/*", () => {
+  it("verifies RS256 and ES256 Cloudflare Access JWTs on /auth/cli and rejects cookie/JWT auth on /api/admin/*", async () => {
     const rsaKey = await generateTestJwtKey("RS256", "rsa-kid-1");
     const ecKey = await generateTestJwtKey("ES256", "ec-kid-1");
 
@@ -110,22 +112,37 @@ describe("admin-worker Cloudflare Access JWT verification", () => {
       exp: Math.floor(Date.now() / 1000) + 300,
     });
 
-    const rsaRes = await adminWorker.fetch(
-      new Request(`${ADMIN_BASE_URL}/api/auth/whoami`, {
-        headers: { "Cf-Access-Jwt-Assertion": rsaJwt },
+    const rsaRes = await worker.fetch(
+      new Request(
+        `${BASE_URL}/auth/cli?state=s1&redirect_uri=${encodeURIComponent(LOOPBACK_CALLBACK)}`,
+        { headers: { "Cf-Access-Jwt-Assertion": rsaJwt } },
+      ),
+      env,
+      ctx.asExecutionContext(),
+    );
+    expect(rsaRes.status).toBe(302);
+    const rsaCode = new URL(rsaRes.headers.get("Location")!).searchParams.get(
+      "code",
+    )!;
+    const rsaExchange = await worker.fetch(
+      new Request(`${BASE_URL}/api/auth/exchange`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          code: rsaCode,
+          state: "s1",
+          redirectUri: LOOPBACK_CALLBACK,
+        }),
       }),
       env,
       ctx.asExecutionContext(),
     );
-    expect(rsaRes.status).toBe(200);
-    const rsaBody = await rsaRes.json<{
-      actor: string;
-      authKind: string;
-    }>();
-    expect(rsaBody.actor).toBe("alice@tshop.example");
-    expect(rsaBody.authKind).toBe("cf_access");
+    expect(rsaExchange.status).toBe(200);
+    expect((await rsaExchange.json<{ actor: string }>()).actor).toBe(
+      "alice@tshop.example",
+    );
 
-    // ES256 delivered via CF_Authorization cookie should also verify (and hit cached JWKS).
+    // ES256 delivered via CF_Authorization cookie should verify on /auth/cli (hitting cached JWKS).
     const ecJwt = await signTestJwt(ecKey, {
       aud: ACCESS_AUD,
       iss: `https://${TEAM_DOMAIN}`,
@@ -133,46 +150,67 @@ describe("admin-worker Cloudflare Access JWT verification", () => {
       exp: Math.floor(Date.now() / 1000) + 300,
     });
 
-    const ecRes = await adminWorker.fetch(
-      new Request(`${ADMIN_BASE_URL}/api/auth/whoami`, {
-        headers: { Cookie: `foo=bar; CF_Authorization=${ecJwt}` },
-      }),
+    const ecRes = await worker.fetch(
+      new Request(
+        `${BASE_URL}/auth/cli?state=s2&redirect_uri=${encodeURIComponent(LOOPBACK_CALLBACK)}`,
+        { headers: { Cookie: `foo=bar; CF_Authorization=${ecJwt}` } },
+      ),
       env,
       ctx.asExecutionContext(),
     );
-    expect(ecRes.status).toBe(200);
-    const ecBody = await ecRes.json<{ actor: string; authKind: string }>();
-    expect(ecBody.actor).toBe("bob@tshop.example");
-    expect(ecBody.authKind).toBe("cf_access");
+    expect(ecRes.status).toBe(302);
     expect(fetchSpy).toHaveBeenCalledTimes(1);
 
-    // Expired JWT rejected.
+    // /api/auth/whoami and /api/admin/* must reject CF Access cookies/headers (Bearer-only).
+    const rejectedHeaders: Array<Record<string, string>> = [
+      { "Cf-Access-Jwt-Assertion": rsaJwt },
+      { Cookie: `CF_Authorization=${ecJwt}` },
+    ];
+    for (const headers of rejectedHeaders) {
+      const apiWhoami = await worker.fetch(
+        new Request(`${BASE_URL}/api/auth/whoami`, { headers }),
+        env,
+        ctx.asExecutionContext(),
+      );
+      expect(apiWhoami.status).toBe(401);
+
+      const apiApps = await worker.fetch(
+        new Request(`${BASE_URL}/api/admin/apps`, { headers }),
+        env,
+        ctx.asExecutionContext(),
+      );
+      expect(apiApps.status).toBe(401);
+    }
+
+    // Expired JWT rejected on /auth/cli.
     const expiredJwt = await signTestJwt(rsaKey, {
       aud: [ACCESS_AUD],
       iss: `https://${TEAM_DOMAIN}`,
       email: "alice@tshop.example",
       exp: Math.floor(Date.now() / 1000) - 10,
     });
-    const expiredRes = await adminWorker.fetch(
-      new Request(`${ADMIN_BASE_URL}/api/auth/whoami`, {
-        headers: { "Cf-Access-Jwt-Assertion": expiredJwt },
-      }),
+    const expiredRes = await worker.fetch(
+      new Request(
+        `${BASE_URL}/auth/cli?state=s3&redirect_uri=${encodeURIComponent(LOOPBACK_CALLBACK)}`,
+        { headers: { "Cf-Access-Jwt-Assertion": expiredJwt } },
+      ),
       env,
       ctx.asExecutionContext(),
     );
     expect(expiredRes.status).toBe(401);
 
-    // Wrong audience rejected.
+    // Wrong audience rejected on /auth/cli.
     const wrongAudJwt = await signTestJwt(rsaKey, {
       aud: ["wrong-aud"],
       iss: `https://${TEAM_DOMAIN}`,
       email: "alice@tshop.example",
       exp: Math.floor(Date.now() / 1000) + 300,
     });
-    const wrongAudRes = await adminWorker.fetch(
-      new Request(`${ADMIN_BASE_URL}/api/auth/whoami`, {
-        headers: { "Cf-Access-Jwt-Assertion": wrongAudJwt },
-      }),
+    const wrongAudRes = await worker.fetch(
+      new Request(
+        `${BASE_URL}/auth/cli?state=s4&redirect_uri=${encodeURIComponent(LOOPBACK_CALLBACK)}`,
+        { headers: { "Cf-Access-Jwt-Assertion": wrongAudJwt } },
+      ),
       env,
       ctx.asExecutionContext(),
     );
@@ -189,35 +227,60 @@ describe("admin-worker Cloudflare Access JWT verification", () => {
       email: "carol@tshop.example",
       exp: Math.floor(Date.now() / 1000) + 300,
     });
-    const secondaryAudRes = await adminWorker.fetch(
-      new Request(`${ADMIN_BASE_URL}/api/auth/whoami`, {
-        headers: { "Cf-Access-Jwt-Assertion": secondaryAudJwt },
-      }),
+    const secondaryAudRes = await worker.fetch(
+      new Request(
+        `${BASE_URL}/auth/cli?state=s5&redirect_uri=${encodeURIComponent(LOOPBACK_CALLBACK)}`,
+        { headers: { "Cf-Access-Jwt-Assertion": secondaryAudJwt } },
+      ),
       multiAudHarness.env,
       multiAudHarness.ctx.asExecutionContext(),
     );
-    expect(secondaryAudRes.status).toBe(200);
-    const secondaryBody = await secondaryAudRes.json<{ actor: string }>();
-    expect(secondaryBody.actor).toBe("carol@tshop.example");
+    expect(secondaryAudRes.status).toBe(302);
   });
 
-  it("strictly ignores DEV_AUTH_MODE=1 when CF Access env vars are configured", async () => {
-    const { env, ctx } = createTestHarness({
+  it("strictly ignores DEV_AUTH_MODE=1 when CF Access env vars are configured and allows loopback DEV_AUTH_MODE=1 only when unconfigured", async () => {
+    const cfHarness = createTestHarness({
       DEV_AUTH_MODE: "1",
       CF_ACCESS_AUD: ACCESS_AUD,
       CF_ACCESS_TEAM_DOMAIN: TEAM_DOMAIN,
     });
 
-    const res = await adminWorker.fetch(
+    const cfCliRes = await worker.fetch(
       new Request(
-        `${ADMIN_BASE_URL}/auth/cli?state=abc123&redirect_uri=${encodeURIComponent("http://127.0.0.1:4567/callback")}`,
+        `${BASE_URL}/auth/cli?state=abc123&redirect_uri=${encodeURIComponent(LOOPBACK_CALLBACK)}`,
       ),
-      env,
-      ctx.asExecutionContext(),
+      cfHarness.env,
+      cfHarness.ctx.asExecutionContext(),
     );
-    expect(res.status).toBe(401);
-    const body = await res.json<{ error: string }>();
-    expect(body.error).toBe("unauthorized");
+    expect(cfCliRes.status).toBe(401);
+
+    const cfLoopbackApi = await worker.fetch(
+      new Request(`${LOOPBACK_URL}/api/auth/whoami`),
+      cfHarness.env,
+      cfHarness.ctx.asExecutionContext(),
+    );
+    expect(cfLoopbackApi.status).toBe(401);
+
+    // With CF Access unconfigured and DEV_AUTH_MODE=1, loopback requests succeed, non-loopback rejected.
+    const devHarness = createTestHarness({ DEV_AUTH_MODE: "1" });
+    const devLoopback = await worker.fetch(
+      new Request(`${LOOPBACK_URL}/api/auth/whoami`),
+      devHarness.env,
+      devHarness.ctx.asExecutionContext(),
+    );
+    expect(devLoopback.status).toBe(200);
+    expect(await devLoopback.json()).toEqual({
+      actor: "dev@localhost",
+      authKind: "dev",
+      expiresAt: null,
+    });
+
+    const devRemote = await worker.fetch(
+      new Request(`${BASE_URL}/api/auth/whoami`),
+      devHarness.env,
+      devHarness.ctx.asExecutionContext(),
+    );
+    expect(devRemote.status).toBe(401);
   });
 });
 
@@ -232,9 +295,9 @@ describe("CLI loopback auth, exchange, whoami, and logout revocation", () => {
       "http://127.0.0.1:8080/wrong-path",
       "https://127.0.0.1:8080/callback",
     ]) {
-      const badRes = await adminWorker.fetch(
+      const badRes = await worker.fetch(
         new Request(
-          `${ADMIN_BASE_URL}/auth/cli?state=s1&redirect_uri=${encodeURIComponent(badRedirect)}`,
+          `${BASE_URL}/auth/cli?state=s1&redirect_uri=${encodeURIComponent(badRedirect)}`,
         ),
         env,
         ctx.asExecutionContext(),
@@ -245,9 +308,9 @@ describe("CLI loopback auth, exchange, whoami, and logout revocation", () => {
     // Valid loopback redirect succeeds with 302 + one-time code.
     const redirectUri = "http://127.0.0.1:43210/callback";
     const state = "random-csrf-state-xyz";
-    const loginRes = await adminWorker.fetch(
+    const loginRes = await worker.fetch(
       new Request(
-        `${ADMIN_BASE_URL}/auth/cli?state=${state}&redirect_uri=${encodeURIComponent(redirectUri)}&label=laptop`,
+        `${BASE_URL}/auth/cli?state=${state}&redirect_uri=${encodeURIComponent(redirectUri)}&label=laptop`,
       ),
       env,
       ctx.asExecutionContext(),
@@ -260,8 +323,8 @@ describe("CLI loopback auth, exchange, whoami, and logout revocation", () => {
     expect(code.startsWith("tshop_code_")).toBe(true);
 
     // Mismatched state fails without consuming the valid code.
-    const badStateRes = await adminWorker.fetch(
-      new Request(`${ADMIN_BASE_URL}/api/auth/exchange`, {
+    const badStateRes = await worker.fetch(
+      new Request(`${BASE_URL}/api/auth/exchange`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ code, state: "wrong-state", redirectUri }),
@@ -272,8 +335,8 @@ describe("CLI loopback auth, exchange, whoami, and logout revocation", () => {
     expect(badStateRes.status).toBe(401);
 
     // Valid exchange returns revocable CLI token.
-    const exchangeRes = await adminWorker.fetch(
-      new Request(`${ADMIN_BASE_URL}/api/auth/exchange`, {
+    const exchangeRes = await worker.fetch(
+      new Request(`${BASE_URL}/api/auth/exchange`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ code, state, redirectUri }),
@@ -292,8 +355,8 @@ describe("CLI loopback auth, exchange, whoami, and logout revocation", () => {
     expect(exchanged.actor).toBe("dev@localhost");
 
     // Replaying the same code fails (single-use).
-    const replayRes = await adminWorker.fetch(
-      new Request(`${ADMIN_BASE_URL}/api/auth/exchange`, {
+    const replayRes = await worker.fetch(
+      new Request(`${BASE_URL}/api/auth/exchange`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ code, state, redirectUri }),
@@ -304,8 +367,8 @@ describe("CLI loopback auth, exchange, whoami, and logout revocation", () => {
     expect(replayRes.status).toBe(401);
 
     // whoami works with CLI bearer token.
-    const whoamiRes = await adminWorker.fetch(
-      new Request(`${ADMIN_BASE_URL}/api/auth/whoami`, {
+    const whoamiRes = await worker.fetch(
+      new Request(`${BASE_URL}/api/auth/whoami`, {
         headers: { Authorization: `Bearer ${exchanged.token}` },
       }),
       env,
@@ -320,8 +383,8 @@ describe("CLI loopback auth, exchange, whoami, and logout revocation", () => {
     await ctx.flush();
 
     // Logout revokes token server-side.
-    const logoutRes = await adminWorker.fetch(
-      new Request(`${ADMIN_BASE_URL}/api/auth/logout`, {
+    const logoutRes = await worker.fetch(
+      new Request(`${BASE_URL}/api/auth/logout`, {
         method: "POST",
         headers: { Authorization: `Bearer ${exchanged.token}` },
       }),
@@ -335,8 +398,8 @@ describe("CLI loopback auth, exchange, whoami, and logout revocation", () => {
     });
 
     // Revoked token is immediately rejected.
-    const afterLogout = await adminWorker.fetch(
-      new Request(`${ADMIN_BASE_URL}/api/auth/whoami`, {
+    const afterLogout = await worker.fetch(
+      new Request(`${BASE_URL}/api/auth/whoami`, {
         headers: { Authorization: `Bearer ${exchanged.token}` },
       }),
       env,
@@ -355,7 +418,7 @@ describe("CLI loopback auth, exchange, whoami, and logout revocation", () => {
   });
 });
 
-describe("publish job_token scoping and 403 isolation", () => {
+describe("publish job_token and CI_CLIENT_RELEASE_TOKEN scoping", () => {
   it("allows publish endpoints and rejects non-publish admin endpoints with 403", async () => {
     const { env, ctx, catalogDb, assetsBucket } = createTestHarness();
     const jobToken = "tshop_job_secret_token_12345";
@@ -371,9 +434,8 @@ describe("publish job_token scoping and 403 isolation", () => {
       new Uint8Array([1, 2, 3]),
     );
 
-    // whoami identifies job_token and jobId.
-    const whoamiRes = await adminWorker.fetch(
-      new Request(`${ADMIN_BASE_URL}/api/auth/whoami`, {
+    const whoamiRes = await worker.fetch(
+      new Request(`${BASE_URL}/api/auth/whoami`, {
         headers: { Authorization: `Bearer ${jobToken}` },
       }),
       env,
@@ -387,9 +449,8 @@ describe("publish job_token scoping and 403 isolation", () => {
       expiresAt,
     });
 
-    // Publish endpoints are allowed.
-    const bundleRes = await adminWorker.fetch(
-      new Request(`${ADMIN_BASE_URL}/api/admin/publish/bundle`, {
+    const bundleRes = await worker.fetch(
+      new Request(`${BASE_URL}/api/admin/publish/bundle`, {
         method: "POST",
         headers: {
           Authorization: `Bearer ${jobToken}`,
@@ -402,27 +463,23 @@ describe("publish job_token scoping and 403 isolation", () => {
     );
     expect(bundleRes.status).toBe(200);
 
-    const artRes = await adminWorker.fetch(
-      new Request(
-        `${ADMIN_BASE_URL}/api/admin/assets/art/${SAMPLE_ART_SHA}.webp`,
-        {
-          headers: { Authorization: `Bearer ${jobToken}` },
-        },
-      ),
+    const artRes = await worker.fetch(
+      new Request(`${BASE_URL}/api/admin/assets/art/${SAMPLE_ART_SHA}.webp`, {
+        headers: { Authorization: `Bearer ${jobToken}` },
+      }),
       env,
       ctx.asExecutionContext(),
     );
     expect(artRes.status).toBe(200);
 
-    // Non-publish admin endpoints strictly return 403 forbidden.
     for (const [method, path] of [
       ["GET", "/api/admin/apps"],
       ["POST", "/api/admin/gc"],
       ["GET", "/api/admin/settings/degrade"],
       ["GET", "/api/admin/audit-log"],
     ] as const) {
-      const forbidden = await adminWorker.fetch(
-        new Request(`${ADMIN_BASE_URL}${path}`, {
+      const forbidden = await worker.fetch(
+        new Request(`${BASE_URL}${path}`, {
           method,
           headers: { Authorization: `Bearer ${jobToken}` },
         }),
@@ -434,9 +491,8 @@ describe("publish job_token scoping and 403 isolation", () => {
       expect(body.error).toBe("forbidden");
     }
 
-    // Mismatched jobId in receipt is also forbidden.
-    const badReceipt = await adminWorker.fetch(
-      new Request(`${ADMIN_BASE_URL}/api/admin/publish/receipt`, {
+    const badReceipt = await worker.fetch(
+      new Request(`${BASE_URL}/api/admin/publish/receipt`, {
         method: "POST",
         headers: {
           Authorization: `Bearer ${jobToken}`,
@@ -469,9 +525,8 @@ describe("publish job_token scoping and 403 isolation", () => {
     const apkBytes = new TextEncoder().encode("PK\u0003\u0004staging-client");
     const apkSha = sha256Hex(apkBytes);
 
-    // Wrong token is 401 unauthorized.
-    const badRes = await adminWorker.fetch(
-      new Request(`${ADMIN_BASE_URL}/api/auth/whoami`, {
+    const badRes = await worker.fetch(
+      new Request(`${BASE_URL}/api/auth/whoami`, {
         headers: { Authorization: "Bearer wrong-token" },
       }),
       env,
@@ -479,9 +534,8 @@ describe("publish job_token scoping and 403 isolation", () => {
     );
     expect(badRes.status).toBe(401);
 
-    // whoami reports ci_client_release.
-    const whoamiRes = await adminWorker.fetch(
-      new Request(`${ADMIN_BASE_URL}/api/auth/whoami`, {
+    const whoamiRes = await worker.fetch(
+      new Request(`${BASE_URL}/api/auth/whoami`, {
         headers: { Authorization: `Bearer ${ciToken}` },
       }),
       env,
@@ -494,9 +548,8 @@ describe("publish job_token scoping and 403 isolation", () => {
       expiresAt: null,
     });
 
-    // APK upload allowed.
-    const uploadRes = await adminWorker.fetch(
-      new Request(`${ADMIN_BASE_URL}/api/admin/uploads/apk/${apkSha}`, {
+    const uploadRes = await worker.fetch(
+      new Request(`${BASE_URL}/api/admin/uploads/apk/${apkSha}`, {
         method: "PUT",
         headers: {
           Authorization: `Bearer ${ciToken}`,
@@ -509,9 +562,8 @@ describe("publish job_token scoping and 403 isolation", () => {
     );
     expect(uploadRes.status).toBe(200);
 
-    // Client release creation allowed.
-    const clientRes = await adminWorker.fetch(
-      new Request(`${ADMIN_BASE_URL}/api/admin/client-releases`, {
+    const clientRes = await worker.fetch(
+      new Request(`${BASE_URL}/api/admin/client-releases`, {
         method: "POST",
         headers: {
           Authorization: `Bearer ${ciToken}`,
@@ -535,9 +587,8 @@ describe("publish job_token scoping and 403 isolation", () => {
     );
     expect(clientRes.status).toBe(201);
 
-    // Publish bundle allowed.
-    const bundleRes = await adminWorker.fetch(
-      new Request(`${ADMIN_BASE_URL}/api/admin/publish/bundle`, {
+    const bundleRes = await worker.fetch(
+      new Request(`${BASE_URL}/api/admin/publish/bundle`, {
         method: "POST",
         headers: {
           Authorization: `Bearer ${ciToken}`,
@@ -550,7 +601,6 @@ describe("publish job_token scoping and 403 isolation", () => {
     );
     expect(bundleRes.status).toBe(200);
 
-    // General admin routes are forbidden (403).
     for (const [method, path] of [
       ["GET", "/api/admin/apps"],
       ["POST", "/api/admin/gc"],
@@ -559,8 +609,8 @@ describe("publish job_token scoping and 403 isolation", () => {
       ["GET", "/api/admin/alerts"],
       ["GET", "/api/admin/capability-tags"],
     ] as const) {
-      const forbidden = await adminWorker.fetch(
-        new Request(`${ADMIN_BASE_URL}${path}`, {
+      const forbidden = await worker.fetch(
+        new Request(`${BASE_URL}${path}`, {
           method,
           headers: { Authorization: `Bearer ${ciToken}` },
         }),
@@ -573,6 +623,13 @@ describe("publish job_token scoping and 403 isolation", () => {
     }
   });
 });
+
+function createMiddlewareContext(url: string) {
+  return {
+    req: { raw: new Request(url) },
+    res: new Response(null, { status: 404 }),
+  } as Parameters<typeof adminAccessMiddleware>[0];
+}
 
 async function generateTestJwtKey(
   alg: "RS256" | "ES256",

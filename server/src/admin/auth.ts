@@ -192,16 +192,26 @@ export async function authenticateRequest(
     return authenticateBearerToken(bearerToken, env, scope, ctx);
   }
 
-  const cfJwt = extractCfAccessJwt(request);
-  if (cfJwt !== null) {
-    return authenticateCfAccessJwt(cfJwt, env);
+  if (
+    !hasCfAccessConfigured(env) &&
+    isDevAuthEnabled(env) &&
+    isLoopbackRequest(request)
+  ) {
+    return {
+      ok: true,
+      auth: {
+        actor: DEV_ACTOR,
+        authKind: "dev",
+        expiresAt: null,
+      },
+    };
   }
 
   return {
     ok: false,
     response: adminError(
       "unauthorized",
-      "Authentication required. Provide an Authorization Bearer token or Cloudflare Access JWT.",
+      "Authentication required. Provide an Authorization Bearer token.",
       401,
     ),
   };
@@ -862,6 +872,20 @@ function hasCfAccessConfigured(env: CfAccessEnv): boolean {
 function isDevAuthEnabled(env: CfAccessEnv): boolean {
   const raw = env.DEV_AUTH_MODE?.trim().toLowerCase();
   return raw === "1" || raw === "true";
+}
+
+function isLoopbackRequest(request: Request): boolean {
+  try {
+    const hostname = new URL(request.url).hostname.toLowerCase();
+    return (
+      hostname === "127.0.0.1" ||
+      hostname === "localhost" ||
+      hostname === "::1" ||
+      hostname === "[::1]"
+    );
+  } catch {
+    return false;
+  }
 }
 
 function normalizeTeamDomain(raw: string | undefined): string {

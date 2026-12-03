@@ -1,80 +1,41 @@
 import { defineMiddleware } from "void";
-import type { SharedPageData } from "../src/admin/access-gate";
-import {
-  applyAdminCacheHeaders,
-  gateAdminPageRequest,
-  isAdminApiOrCliAuthPath,
-  isAdminHost,
-  isAdminPagePath,
-  isLocalDevLoopbackAdminAllowed,
-  isPublicOnlyPath,
-  rewriteAdminHostPath,
-  stripAdminPrefix,
-} from "../src/admin/access-gate";
 import { jsonResponse } from "../src/http";
 
+const ADMIN_PAGE_PATH = "/admin";
+const ADMIN_PAGE_PREFIX = "/admin/";
+const ADMIN_API_PREFIX = "/api/admin/";
+const AUTH_API_PREFIX = "/api/auth/";
+const AUTH_CLI_PATH = "/auth/cli";
 const NOT_FOUND_BODY = { error: "not_found" } as const;
 
 export default defineMiddleware(async (c, next) => {
-  const url = new URL(c.req.raw.url);
+  const pathname = new URL(c.req.raw.url).pathname;
 
-  if (isAdminHost(url.hostname, c.env)) {
-    if (isPublicOnlyPath(url.pathname)) {
-      return applyAdminCacheHeaders(jsonResponse(NOT_FOUND_BODY, 404));
-    }
-
-    if (isAdminApiOrCliAuthPath(url.pathname)) {
-      await next();
-      c.res = applyAdminCacheHeaders(c.res);
-      return;
-    }
-
-    const auth = await gateAdminPageRequest(c.req.raw, c.env);
-    if (!auth.ok) {
-      return auth.response;
-    }
-
-    const effectiveOrigin = (c.originalUrl() ?? url).origin;
-    const shared: SharedPageData = {
-      origin: effectiveOrigin,
-      adminActor: auth.actor,
-    };
-    c.set("shared", shared);
-
-    if (!c.isRewritten()) {
-      const canonicalPath = stripAdminPrefix(url.pathname);
-      if (canonicalPath !== null) {
-        return applyAdminCacheHeaders(
-          c.redirect(`${canonicalPath}${url.search}`, 302),
-        );
-      }
-
-      const rewriteTarget = rewriteAdminHostPath(url.pathname);
-      if (rewriteTarget !== null) {
-        return applyAdminCacheHeaders(await c.rewrite(rewriteTarget));
-      }
-    }
-
-    await next();
-    if (c.res.status !== 404) {
-      c.res = applyAdminCacheHeaders(c.res);
-    }
-    return;
+  if (pathname === ADMIN_PAGE_PATH || pathname.startsWith(ADMIN_PAGE_PREFIX)) {
+    return applyNoStoreHeaders(jsonResponse(NOT_FOUND_BODY, 404));
   }
-
-  if (
-    isAdminPagePath(url.pathname) ||
-    (isAdminApiOrCliAuthPath(url.pathname) &&
-      !isLocalDevLoopbackAdminAllowed(url.hostname, c.env))
-  ) {
-    return jsonResponse(NOT_FOUND_BODY, 404);
-  }
-
-  const shared: SharedPageData = {
-    origin: url.origin,
-    adminActor: null,
-  };
-  c.set("shared", shared);
 
   await next();
+
+  if (isAdminOrAuthPath(pathname)) {
+    c.res = applyNoStoreHeaders(c.res);
+  }
 });
+
+export function isAdminOrAuthPath(pathname: string): boolean {
+  return (
+    pathname === AUTH_CLI_PATH ||
+    pathname.startsWith(ADMIN_API_PREFIX) ||
+    pathname.startsWith(AUTH_API_PREFIX)
+  );
+}
+
+export function applyNoStoreHeaders(response: Response): Response {
+  const headers = new Headers(response.headers);
+  headers.set("Cache-Control", "private, no-store");
+  return new Response(response.body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers,
+  });
+}

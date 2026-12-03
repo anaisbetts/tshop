@@ -18,7 +18,6 @@
     "middleware",
     "scripts",
     "test",
-    ".fate",
     "vite.config.ts",
     "void.config.ts"
   ]

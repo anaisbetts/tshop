@@ -30,7 +30,7 @@ import type {
   VerifyApksResponse,
 } from "@tshop/shared";
 import { describe, expect, it } from "vite-plus/test";
-import adminWorker from "../src/admin-worker";
+import worker from "../src/index";
 import { createTestHarness } from "./mocks";
 import type { TestHarness } from "./mocks";
 
@@ -408,7 +408,7 @@ describe("Admin Worker API: apps, certs, releases, uploads, assets", () => {
     await seedApp(harness, "org.example.art", "art");
 
     // Single-shot APK upload + idempotency.
-    const single1 = await adminWorker.fetch(
+    const single1 = await worker.fetch(
       new Request(`${ADMIN_BASE}/api/admin/uploads/apk/${APK_SHA_1}`, {
         method: "PUT",
         headers: {
@@ -426,7 +426,7 @@ describe("Admin Worker API: apps, certs, releases, uploads, assets", () => {
     expect(s1Body.alreadyExisted).toBe(false);
     expect(s1Body.sizeBytes).toBe(APK_BYTES_1.byteLength);
 
-    const single2 = await adminWorker.fetch(
+    const single2 = await worker.fetch(
       new Request(`${ADMIN_BASE}/api/admin/uploads/apk/${APK_SHA_1}`, {
         method: "PUT",
         headers: {
@@ -457,7 +457,7 @@ describe("Admin Worker API: apps, certs, releases, uploads, assets", () => {
     expect(initRes.body.alreadyExisted).toBe(false);
     const uploadId = initRes.body.uploadId;
 
-    const p1Res = await adminWorker.fetch(
+    const p1Res = await worker.fetch(
       new Request(
         `${ADMIN_BASE}/api/admin/uploads/apk/${APK_SHA_2}/parts/1?uploadId=${encodeURIComponent(uploadId)}`,
         {
@@ -472,7 +472,7 @@ describe("Admin Worker API: apps, certs, releases, uploads, assets", () => {
     expect(p1Res.status).toBe(200);
     const p1Body = await p1Res.json<ApkUploadPartResponse>();
 
-    const p2Res = await adminWorker.fetch(
+    const p2Res = await worker.fetch(
       new Request(
         `${ADMIN_BASE}/api/admin/uploads/apk/${APK_SHA_2}/parts/2?uploadId=${encodeURIComponent(uploadId)}`,
         {
@@ -507,7 +507,7 @@ describe("Admin Worker API: apps, certs, releases, uploads, assets", () => {
     // Asset upload + metadata + streaming.
     const webpBytes = new Uint8Array([0x52, 0x49, 0x46, 0x46, 0x01, 0x02]);
     const webpSha = sha256Hex(webpBytes);
-    const uploadAssetRes = await adminWorker.fetch(
+    const uploadAssetRes = await worker.fetch(
       new Request(
         `${ADMIN_BASE}/api/admin/uploads/asset?key=${encodeURIComponent(`public/art/${webpSha}.webp`)}`,
         {
@@ -540,7 +540,7 @@ describe("Admin Worker API: apps, certs, releases, uploads, assets", () => {
     );
     expect(createAssetRes.status).toBe(201);
 
-    const streamArt = await adminWorker.fetch(
+    const streamArt = await worker.fetch(
       new Request(`${ADMIN_BASE}/api/admin/assets/art/${webpSha}.webp`, {
         headers: { Authorization: `Bearer ${CLI_TOKEN}` },
       }),
@@ -780,7 +780,7 @@ describe("Admin Worker API: store-wide ops and 5 publish endpoints", () => {
       VALUES ('job-pub-99', 'publish', 'running', 'signer@tshop.example', '${now}', '${sha256Hex(jobToken)}', '${future}');
     `);
 
-    const receiptRaw = await adminWorker.fetch(
+    const receiptRaw = await worker.fetch(
       new Request(`${ADMIN_BASE}/api/admin/publish/receipt`, {
         method: "POST",
         headers: {
@@ -1085,7 +1085,7 @@ async function apiJson<T>(
     headers.set("Content-Type", "application/json");
     serialized = JSON.stringify(body);
   }
-  const response = await adminWorker.fetch(
+  const response = await worker.fetch(
     new Request(`${ADMIN_BASE}${path}`, {
       method,
       headers,
