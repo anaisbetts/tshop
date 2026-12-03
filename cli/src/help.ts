@@ -110,10 +110,10 @@ APP LIFECYCLE SUBCOMMANDS:
             Delete an app record (requires an audit --reason).
 
 NESTED APP-SCOPED RESOURCE GROUPS:
-  assets    <list|add|remove>                   Manage icon, feature, and screenshot artwork
+  assets    <list|add|reorder|remove>           Manage icon, feature, and screenshot artwork
   certs     <list|add|revoke>                   Manage trusted APK signing certificates
-  releases  <list|inspect|add|promote|rollback|delete>
-                                                Validate, upload, promote, and roll back releases
+  releases  <list|inspect|add|promote|reject|rollback|delete>
+                                                Validate, upload, promote, reject, and roll back releases
 
   Run "tshop apps assets --help", "tshop apps certs --help", or
   "tshop apps releases --help" for focused guides, or read the full sections
@@ -211,11 +211,13 @@ EXAMPLES:
 const APPS_ASSETS_HELP = `tshop apps assets — Process and manage app artwork (icons, feature graphics, screenshots)
 
 USAGE:
-  tshop apps assets list   <package>
-  tshop apps assets add    <package> --kind <icon|feature|screenshot>
-                           -f/--file <image-path> --source-url <url>
-                           --rights <basis> [--order <int>]
-  tshop apps assets remove <package> <asset-id>
+  tshop apps assets list    <package>
+  tshop apps assets add     <package> --kind <icon|feature|screenshot>
+                            -f/--file <image-path> --source-url <url>
+                            --rights <basis> [--order <int>]
+  tshop apps assets reorder <package> [<asset-id...>]
+                            [--asset-id <id> --source-url <url> --rights <basis>]
+  tshop apps assets remove  <package> <asset-id>
 
 SUBCOMMANDS:
   list     List all registered artwork assets for <package> (ID, kind, order,
@@ -224,6 +226,10 @@ SUBCOMMANDS:
   add      Locally decode and transcode <image-path> via Bun.Image to WebP
            (quality 85), upload the raw original + WebP (+ thumbnail for
            screenshots) to R2, and register the asset metadata in D1.
+
+  reorder  Reorder screenshot assets by passing their ordered <asset-id...>
+           list, and/or update provenance metadata (--source-url, --rights)
+           for a specific --asset-id.
 
   remove   Delete asset #<asset-id> from <package>.
 
@@ -290,6 +296,7 @@ USAGE:
   tshop apps releases add      <package> <file.apk...> --upstream-url <url> [...]
   tshop apps releases add      <package> --landing --version-name <name> [...]
   tshop apps releases promote  <package> <release-id> [--override-quarantine --reason <text>]
+  tshop apps releases reject   <package> <release-id> --reason <text>
   tshop apps releases rollback <package> --reason <text>
   tshop apps releases delete   <package> <release-id>
 
@@ -323,6 +330,9 @@ SUBCOMMANDS:
   promote   Promote a staged or quarantined release to the app's active
             approved release. Promoting a quarantined release requires
             --override-quarantine --reason <text>.
+
+  reject    Reject a staged or quarantined release with a mandatory audit
+            --reason <text>.
 
   rollback  Revert the app's active approved release to the previous approved
             release (requires --reason <text>).
@@ -588,11 +598,26 @@ EXAMPLES:
   tshop store categories set pc-emulation --name '{"en":"PC & Windows"}' --order 12
   tshop store categories remove pc-emulation`;
 
+const STORE_STATUS_HELP = `tshop store status — Show store overview metrics and unpublished status
+
+USAGE:
+  tshop store status
+
+DESCRIPTION:
+  Queries GET /api/admin/overview and displays app counts, quarantined release
+  count, open alerts by severity, active degrade mode, unpublished change
+  state, latest publish receipt, and current client release.
+
+EXAMPLES:
+  tshop store status
+  tshop store status --json`;
+
 const STORE_TAGS_HELP = `tshop store tags — Manage capability tag definitions
 
 USAGE:
   tshop store tags list
   tshop store tags add    <tag> --label <text|json> --min-client <versionCode>
+  tshop store tags set    <tag> [--label <text|json>] [--min-client <versionCode>] [--reason <text>]
   tshop store tags remove <tag>
 
 DESCRIPTION:
@@ -600,13 +625,15 @@ DESCRIPTION:
   (e.g. "gamepad", "16kb-pages"). During publish, invariant #5 verifies that
   every capability tag referenced by any published app is defined here.
 
-OPTIONS (for "tags add"):
-  --label <text|json>       Required. Localized tag display label
-  --min-client <int>        Required. Minimum client versionCode supporting tag
+OPTIONS (for "tags add" and "tags set"):
+  --label <text|json>       Localized tag display label [required on add]
+  --min-client <int>        Minimum client versionCode supporting tag [required on add]
+  --reason <text>           Optional audit log reason [set]
 
 EXAMPLES:
   tshop store tags list
   tshop store tags add gamepad --label "Gamepad Ready" --min-client 1
+  tshop store tags set gamepad --label "Controller Support" --min-client 2
   tshop store tags remove gamepad`;
 
 const STORE_CLIENT_HELP = `tshop store client — Manage tShop Android client self-update releases
@@ -705,6 +732,19 @@ EXAMPLES:
   tshop store alerts ack 42
   tshop store alerts resolve 42`;
 
+const STORE_TOKENS_HELP = `tshop store tokens — List and revoke active CLI bearer tokens
+
+USAGE:
+  tshop store tokens list   [--include-revoked]
+  tshop store tokens revoke <token-id>
+
+OPTIONS:
+  --include-revoked   Include previously revoked tokens in the listing
+
+EXAMPLES:
+  tshop store tokens list
+  tshop store tokens revoke tok_abc123`;
+
 const STORE_DUMP_HELP = `tshop store dump — Incrementally dump the full catalog, analytics, images, and APKs
 
 USAGE:
@@ -792,21 +832,27 @@ const PUBLISH_FULL_HELP = [
   PUBLISH_KEYS_HELP,
 ].join("\n\n");
 
-const STORE_FULL_HELP = `tshop store — Manage store-wide settings, categories, client releases, GC, audit log, alerts, and dump/restore
+const STORE_FULL_HELP = `tshop store — Manage store-wide settings, categories, client releases, GC, audit log, alerts, tokens, and dump/restore
 
 USAGE:
-  tshop store <categories|tags|client|degrade|gc|audit|alerts|dump|restore> [subcommand] [options]
+  tshop store <status|categories|tags|client|degrade|gc|audit|alerts|tokens|dump|restore> [subcommand] [options]
 
 SUBCOMMAND GROUPS:
+  status                                  Show store overview metrics and unpublished status
   categories <list|get|add|set|remove>    Manage store catalog categories
-  tags      <list|add|remove>             Manage capability tag definitions
+  tags      <list|add|set|remove>         Manage capability tag definitions
   client    <list|add|set-current>        Manage tShop client self-update releases
   degrade   <status|on|off>               View or toggle APK download degrade mode
   gc        [--dry-run]                   Garbage-collect expired R2 APK objects
   audit     [--package <pkg>] [--limit N] Query the admin audit log
   alerts    <list|ack|resolve>            Triage anomaly and operational alerts
+  tokens    <list|revoke>                 List and revoke CLI bearer tokens
   dump      <dir> [options]               Incrementally dump catalog, analytics, images, and APKs
   restore   <dir> [options]               Restore a catalog dump into the target store
+
+================================================================================
+
+${STORE_STATUS_HELP}
 
 ================================================================================
 
@@ -835,6 +881,10 @@ ${STORE_AUDIT_HELP}
 ================================================================================
 
 ${STORE_ALERTS_HELP}
+
+================================================================================
+
+${STORE_TOKENS_HELP}
 
 ================================================================================
 
@@ -893,6 +943,7 @@ EXHAUSTIVE COMMAND TREE:
     tshop apps assets list    <package>
     tshop apps assets add     <package> --kind <icon|feature|screenshot> -f <path>
                               --source-url <url> --rights <basis> [--order <int>]
+    tshop apps assets reorder <package> [<asset-id...>] [--asset-id <id> --source-url <url> --rights <basis>]
     tshop apps assets remove  <package> <asset-id>
 
     tshop apps certs list     <package>
@@ -909,6 +960,7 @@ EXHAUSTIVE COMMAND TREE:
     tshop apps releases add      <package> --landing --version-name <name>
                                  [--version-code <int>] [--changelog <t>] [--promote]
     tshop apps releases promote  <package> <release-id> [--override-quarantine --reason <t>]
+    tshop apps releases reject   <package> <release-id> --reason <text>
     tshop apps releases rollback <package> --reason <text>
     tshop apps releases delete   <package> <release-id>
 
@@ -928,6 +980,7 @@ EXHAUSTIVE COMMAND TREE:
     tshop publish keys verify   <pointer-url-or-file> [--pubkey <base64>]
 
   STORE SETTINGS & OPERATIONS ("tshop store --help" for full guide)
+    tshop store status
     tshop store categories list
     tshop store categories get    <id>
     tshop store categories add    <id> --name <text|json> [--description <text|json>] [--order <int>]
@@ -935,6 +988,7 @@ EXHAUSTIVE COMMAND TREE:
     tshop store categories remove <id>
     tshop store tags list
     tshop store tags add    <tag> --label <text|json> --min-client <versionCode>
+    tshop store tags set    <tag> [--label <text|json>] [--min-client <versionCode>] [--reason <text>]
     tshop store tags remove <tag>
     tshop store client list
     tshop store client add  <file.apk> --upstream-url <url> --min-supported <int>
@@ -949,6 +1003,8 @@ EXHAUSTIVE COMMAND TREE:
                                [--severity critical|warning|info] [--limit <n>]
     tshop store alerts ack     <alert-id>
     tshop store alerts resolve <alert-id>
+    tshop store tokens list    [--include-revoked]
+    tshop store tokens revoke  <token-id>
     tshop store dump    <dir> [--from <prev-dir>] [--verify] [--prune]
                         [--allow-missing] [--concurrency <n>] [--dry-run]
     tshop store restore <dir> [--force] [--include-settings] [--verify]
@@ -1024,6 +1080,7 @@ const HELP_TOPICS = {
   "apps assets": APPS_ASSETS_HELP,
   "apps assets list": APPS_ASSETS_HELP,
   "apps assets add": APPS_ASSETS_HELP,
+  "apps assets reorder": APPS_ASSETS_HELP,
   "apps assets remove": APPS_ASSETS_HELP,
 
   "apps certs": APPS_CERTS_HELP,
@@ -1036,6 +1093,7 @@ const HELP_TOPICS = {
   "apps releases inspect": APPS_RELEASES_HELP,
   "apps releases add": APPS_RELEASES_HELP,
   "apps releases promote": APPS_RELEASES_HELP,
+  "apps releases reject": APPS_RELEASES_HELP,
   "apps releases rollback": APPS_RELEASES_HELP,
   "apps releases delete": APPS_RELEASES_HELP,
 
@@ -1048,6 +1106,7 @@ const HELP_TOPICS = {
   "publish keys verify": PUBLISH_KEYS_HELP,
 
   store: STORE_FULL_HELP,
+  "store status": STORE_STATUS_HELP,
   "store categories": STORE_CATEGORIES_HELP,
   "store categories list": STORE_CATEGORIES_HELP,
   "store categories get": STORE_CATEGORIES_HELP,
@@ -1057,6 +1116,7 @@ const HELP_TOPICS = {
   "store tags": STORE_TAGS_HELP,
   "store tags list": STORE_TAGS_HELP,
   "store tags add": STORE_TAGS_HELP,
+  "store tags set": STORE_TAGS_HELP,
   "store tags remove": STORE_TAGS_HELP,
   "store client": STORE_CLIENT_HELP,
   "store client list": STORE_CLIENT_HELP,
@@ -1072,6 +1132,9 @@ const HELP_TOPICS = {
   "store alerts list": STORE_ALERTS_HELP,
   "store alerts ack": STORE_ALERTS_HELP,
   "store alerts resolve": STORE_ALERTS_HELP,
+  "store tokens": STORE_TOKENS_HELP,
+  "store tokens list": STORE_TOKENS_HELP,
+  "store tokens revoke": STORE_TOKENS_HELP,
   "store dump": STORE_DUMP_HELP,
   "store restore": STORE_RESTORE_HELP,
 } as const satisfies Record<string, string>;
@@ -1150,6 +1213,7 @@ function isPureGroupTopic(topic: HelpTopic): boolean {
     topic === "store tags" ||
     topic === "store client" ||
     topic === "store degrade" ||
-    topic === "store alerts"
+    topic === "store alerts" ||
+    topic === "store tokens"
   );
 }

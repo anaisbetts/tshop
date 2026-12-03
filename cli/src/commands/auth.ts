@@ -169,7 +169,7 @@ export async function handleLogout(
     }
   }
 
-  const removedLocal = await deleteCredentials(ctx.configDir);
+  const removedLocal = await deleteCredentials(ctx.configDir, connection.url);
 
   printResult(
     ctx.output,

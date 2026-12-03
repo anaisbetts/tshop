@@ -609,6 +609,25 @@ describe("tshop publish end-to-end pipeline", () => {
         }
       ).publicKeyBase64,
     ).toBe(stagingCreated.publicKeyBase64);
+
+    // 7. Reverse fallback: apex/staging host (<host>) also finds a legacy admin.<host> 1Password item.
+    const apexFallbackPubkeyRes = await runCliCapture(
+      ["--json", "publish", "keys", "pubkey", "--op", "https://tshop.example"],
+      {
+        fetch: fetchFn,
+        configDir: join(tempDir, "cfg"),
+        env: {},
+        runCommand: mockOpRunner,
+      },
+    );
+    expect(apexFallbackPubkeyRes.exitCode).toBe(0);
+    expect(
+      (
+        JSON.parse(apexFallbackPubkeyRes.stdout) as {
+          publicKeyBase64: string;
+        }
+      ).publicKeyBase64,
+    ).toBe(created.publicKeyBase64);
   });
 });
 

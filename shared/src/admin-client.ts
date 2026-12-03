@@ -1,8 +1,9 @@
-import { ADMIN_PATHS, isAdminErrorBody } from "@tshop/shared";
+import { ADMIN_PATHS, isAdminErrorBody } from "./admin-api";
 import type {
   AddCertRequest,
   AddCertResponse,
   AdminErrorCode,
+  AdminOverviewResponse,
   ApkUploadCompleteRequest,
   ApkUploadCompleteResponse,
   ApkUploadInitRequest,
@@ -35,7 +36,6 @@ import type {
   GetAppResponse,
   GetCategoryResponse,
   GetDegradeSettingsResponse,
-  JsonObject,
   ListAlertsQuery,
   ListAlertsResponse,
   ListAppsQuery,
@@ -49,7 +49,10 @@ import type {
   ListClientReleasesResponse,
   ListPublishHistoryQuery,
   ListPublishHistoryResponse,
+  ListQuarantinedReleasesResponse,
   ListReleasesResponse,
+  ListTokensQuery,
+  ListTokensResponse,
   MutateAppResponse,
   MutateCategoryResponse,
   PromoteReleaseRequest,
@@ -58,10 +61,15 @@ import type {
   PublishBundleRequest,
   PublishReceiptRequest,
   PublishReceiptResponse,
+  RejectReleaseRequest,
+  RejectReleaseResponse,
+  ReorderAppAssetsRequest,
+  ReorderAppAssetsResponse,
   RestoreCheckBlobsRequest,
   RestoreCheckBlobsResponse,
   RevokeCertRequest,
   RevokeCertResponse,
+  RevokeTokenResponse,
   RollbackAppRequest,
   RollbackAppResponse,
   RunGcRequest,
@@ -71,6 +79,8 @@ import type {
   UpdateAlertResponse,
   UpdateAppRequest,
   UpdateAppStatusRequest,
+  UpdateCapabilityTagRequest,
+  UpdateCapabilityTagResponse,
   UpdateCategoryRequest,
   UpdateDegradeSettingsRequest,
   UpdateDegradeSettingsResponse,
@@ -81,15 +91,18 @@ import type {
   UploadR2ArtifactsResponse,
   VerifyApksRequest,
   VerifyApksResponse,
-} from "@tshop/shared";
-import { isUnknownJsonObject } from "./args";
-import { normalizeBaseUrl } from "./config";
+} from "./admin-api";
+import type { JsonObject } from "./types";
 
 const USER_AGENT = "tshop-cli/0.1.0";
+
+export type AdminRequestCredentials = "omit" | "same-origin" | "include";
 
 export interface AdminClientOptions {
   baseUrl: string;
   token?: string | null;
+  credentials?: AdminRequestCredentials;
+  extraHeaders?: Record<string, string>;
   fetchFn?: typeof fetch;
 }
 
@@ -117,11 +130,16 @@ export class AdminApiError extends Error {
 export class AdminClient {
   readonly baseUrl: string;
   private readonly token: string | null;
+  private readonly credentials: AdminRequestCredentials | undefined;
+  private readonly extraHeaders: Record<string, string> | undefined;
   private readonly fetchFn: typeof fetch;
 
   constructor(options: AdminClientOptions) {
-    this.baseUrl = normalizeBaseUrl(options.baseUrl);
+    this.baseUrl =
+      options.baseUrl === "" ? "" : normalizeAdminBaseUrl(options.baseUrl);
     this.token = options.token ?? null;
+    this.credentials = options.credentials;
+    this.extraHeaders = options.extraHeaders;
     this.fetchFn = options.fetchFn ?? fetch;
   }
 
@@ -150,6 +168,14 @@ export class AdminClient {
     );
   }
 
+  getOverview(): Promise<AdminOverviewResponse> {
+    return this.requestJson(
+      "GET",
+      ADMIN_PATHS.OVERVIEW,
+      isAdminOverviewResponse,
+    );
+  }
+
   listApps(query: ListAppsQuery = {}): Promise<ListAppsResponse> {
     return this.requestJson(
       "GET",
@@ -159,6 +185,9 @@ export class AdminClient {
       {
         status: query.status,
         category: query.category,
+        rehostMode: query.rehostMode,
+        needsAttention: query.needsAttention ? "1" : undefined,
+        includeSummary: query.includeSummary ? "1" : undefined,
       },
     );
   }
@@ -254,6 +283,14 @@ export class AdminClient {
     );
   }
 
+  listQuarantinedReleases(): Promise<ListQuarantinedReleasesResponse> {
+    return this.requestJson(
+      "GET",
+      ADMIN_PATHS.QUARANTINED_RELEASES,
+      isListQuarantinedReleasesResponse,
+    );
+  }
+
   createRelease(
     packageName: string,
     body: CreateReleaseRequest,
@@ -275,6 +312,19 @@ export class AdminClient {
       "POST",
       ADMIN_PATHS.promoteAppRelease(packageName, releaseId),
       isPromoteReleaseResponse,
+      body,
+    );
+  }
+
+  rejectRelease(
+    packageName: string,
+    releaseId: number,
+    body: RejectReleaseRequest,
+  ): Promise<RejectReleaseResponse> {
+    return this.requestJson(
+      "POST",
+      ADMIN_PATHS.rejectAppRelease(packageName, releaseId),
+      isRejectReleaseResponse,
       body,
     );
   }
@@ -387,6 +437,18 @@ export class AdminClient {
     );
   }
 
+  reorderAssets(
+    packageName: string,
+    body: ReorderAppAssetsRequest,
+  ): Promise<ReorderAppAssetsResponse> {
+    return this.requestJson(
+      "PATCH",
+      ADMIN_PATHS.reorderAppAssets(packageName),
+      isReorderAppAssetsResponse,
+      body,
+    );
+  }
+
   deleteAsset(
     packageName: string,
     assetId: number,
@@ -400,6 +462,10 @@ export class AdminClient {
 
   downloadArtFile(filename: string): Promise<Uint8Array> {
     return this.requestBytes("GET", ADMIN_PATHS.assetArt(filename));
+  }
+
+  downloadArtResponse(filename: string): Promise<Response> {
+    return this.requestStream("GET", ADMIN_PATHS.assetArt(filename));
   }
 
   listCategories(): Promise<ListCategoriesResponse> {
@@ -462,6 +528,18 @@ export class AdminClient {
       "POST",
       ADMIN_PATHS.CAPABILITY_TAGS,
       isCreateCapabilityTagResponse,
+      body,
+    );
+  }
+
+  updateCapabilityTag(
+    tag: string,
+    body: UpdateCapabilityTagRequest,
+  ): Promise<UpdateCapabilityTagResponse> {
+    return this.requestJson(
+      "PATCH",
+      ADMIN_PATHS.capabilityTag(tag),
+      isUpdateCapabilityTagResponse,
       body,
     );
   }
@@ -534,7 +612,10 @@ export class AdminClient {
       ADMIN_PATHS.PUBLISH_HISTORY,
       isListPublishHistoryResponse,
       undefined,
-      { limit: query.limit !== undefined ? String(query.limit) : undefined },
+      {
+        limit: query.limit !== undefined ? String(query.limit) : undefined,
+        cursor: query.cursor !== undefined ? String(query.cursor) : undefined,
+      },
     );
   }
 
@@ -546,7 +627,10 @@ export class AdminClient {
       undefined,
       {
         packageName: query.packageName,
+        action: query.action,
+        actor: query.actor,
         limit: query.limit !== undefined ? String(query.limit) : undefined,
+        cursor: query.cursor !== undefined ? String(query.cursor) : undefined,
       },
     );
   }
@@ -561,6 +645,7 @@ export class AdminClient {
         status: query.status,
         severity: query.severity,
         limit: query.limit !== undefined ? String(query.limit) : undefined,
+        cursor: query.cursor !== undefined ? String(query.cursor) : undefined,
       },
     );
   }
@@ -574,6 +659,26 @@ export class AdminClient {
       ADMIN_PATHS.alert(id),
       isUpdateAlertResponse,
       body,
+    );
+  }
+
+  listTokens(query: ListTokensQuery = {}): Promise<ListTokensResponse> {
+    return this.requestJson(
+      "GET",
+      ADMIN_PATHS.TOKENS,
+      isListTokensResponse,
+      undefined,
+      {
+        includeRevoked: query.includeRevoked ? "1" : undefined,
+      },
+    );
+  }
+
+  revokeToken(tokenId: string): Promise<RevokeTokenResponse> {
+    return this.requestJson(
+      "DELETE",
+      ADMIN_PATHS.token(tokenId),
+      isRevokeTokenResponse,
     );
   }
 
@@ -680,6 +785,7 @@ export class AdminClient {
       method,
       headers,
       body: serializedBody,
+      credentials: this.credentials,
     });
     if (!response.ok) {
       throw await parseErrorResponse(response);
@@ -708,6 +814,7 @@ export class AdminClient {
       method,
       headers,
       body: bodyBlob,
+      credentials: this.credentials,
     });
     if (!response.ok) {
       throw await parseErrorResponse(response);
@@ -737,6 +844,7 @@ export class AdminClient {
     const response = await this.fetchFn(this.buildUrl(path, query), {
       method,
       headers,
+      credentials: this.credentials,
     });
     if (!response.ok) {
       throw await parseErrorResponse(response);
@@ -750,6 +858,11 @@ export class AdminClient {
     if (this.token) {
       headers.set("Authorization", `Bearer ${this.token}`);
     }
+    if (this.extraHeaders) {
+      for (const [key, value] of Object.entries(this.extraHeaders)) {
+        headers.set(key, value);
+      }
+    }
     return headers;
   }
 
@@ -757,16 +870,43 @@ export class AdminClient {
     path: string,
     query?: Record<string, string | undefined>,
   ): string {
-    const url = new URL(`${this.baseUrl}${path}`);
-    if (query) {
-      for (const [key, value] of Object.entries(query)) {
-        if (value !== undefined && value.length > 0) {
-          url.searchParams.set(key, value);
-        }
+    const queryEntries = query
+      ? Object.entries(query).filter(
+          (entry): entry is [string, string] =>
+            entry[1] !== undefined && entry[1].length > 0,
+        )
+      : [];
+
+    if (this.baseUrl === "") {
+      if (queryEntries.length === 0) {
+        return path;
       }
+      const params = new URLSearchParams(queryEntries);
+      return `${path}?${params.toString()}`;
+    }
+
+    const url = new URL(`${this.baseUrl}${path}`);
+    for (const [key, value] of queryEntries) {
+      url.searchParams.set(key, value);
     }
     return url.toString();
   }
+}
+
+export { AdminClient as AdminApiClient };
+
+export function normalizeAdminBaseUrl(rawUrl: string): string {
+  const trimmed = rawUrl.trim();
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch (error) {
+    throw new Error(`Invalid admin URL "${rawUrl}".`, { cause: error });
+  }
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+    throw new Error(`Admin URL must use http:// or https://, got "${rawUrl}".`);
+  }
+  return trimmed.replace(/\/+$/, "");
 }
 
 async function parseErrorResponse(response: Response): Promise<AdminApiError> {
@@ -792,9 +932,13 @@ async function parseErrorResponse(response: Response): Promise<AdminApiError> {
   return new AdminApiError(response.status, "http_error", fallback);
 }
 
+function isPlainRecord(value: unknown): value is JsonObject {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
 function isAuthExchangeResponse(value: unknown): value is AuthExchangeResponse {
   return (
-    isUnknownJsonObject(value) &&
+    isPlainRecord(value) &&
     typeof value.token === "string" &&
     typeof value.tokenId === "string" &&
     typeof value.actor === "string" &&
@@ -804,7 +948,7 @@ function isAuthExchangeResponse(value: unknown): value is AuthExchangeResponse {
 
 function isAuthWhoamiResponse(value: unknown): value is AuthWhoamiResponse {
   return (
-    isUnknownJsonObject(value) &&
+    isPlainRecord(value) &&
     typeof value.actor === "string" &&
     typeof value.authKind === "string" &&
     (typeof value.expiresAt === "string" || value.expiresAt === null)
@@ -813,20 +957,32 @@ function isAuthWhoamiResponse(value: unknown): value is AuthWhoamiResponse {
 
 function isAuthLogoutResponse(value: unknown): value is AuthLogoutResponse {
   return (
-    isUnknownJsonObject(value) &&
+    isPlainRecord(value) &&
     value.ok === true &&
     (typeof value.revokedTokenId === "string" || value.revokedTokenId === null)
   );
 }
 
+function isAdminOverviewResponse(
+  value: unknown,
+): value is AdminOverviewResponse {
+  return (
+    isPlainRecord(value) &&
+    isPlainRecord(value.apps) &&
+    typeof value.quarantinedReleasesCount === "number" &&
+    isPlainRecord(value.openAlerts) &&
+    typeof value.hasUnpublishedChanges === "boolean"
+  );
+}
+
 function isListAppsResponse(value: unknown): value is ListAppsResponse {
-  return isUnknownJsonObject(value) && Array.isArray(value.apps);
+  return isPlainRecord(value) && Array.isArray(value.apps);
 }
 
 function isGetAppResponse(value: unknown): value is GetAppResponse {
   return (
-    isUnknownJsonObject(value) &&
-    isUnknownJsonObject(value.app) &&
+    isPlainRecord(value) &&
+    isPlainRecord(value.app) &&
     Array.isArray(value.certs) &&
     Array.isArray(value.releases) &&
     Array.isArray(value.assets)
@@ -834,39 +990,45 @@ function isGetAppResponse(value: unknown): value is GetAppResponse {
 }
 
 function isMutateAppResponse(value: unknown): value is MutateAppResponse {
-  return isUnknownJsonObject(value) && isUnknownJsonObject(value.app);
+  return isPlainRecord(value) && isPlainRecord(value.app);
 }
 
 function isDeleteAppResponse(value: unknown): value is DeleteAppResponse {
   return (
-    isUnknownJsonObject(value) &&
+    isPlainRecord(value) &&
     value.deleted === true &&
     typeof value.packageName === "string"
   );
 }
 
 function isListCertsResponse(value: unknown): value is ListCertsResponse {
-  return isUnknownJsonObject(value) && Array.isArray(value.certs);
+  return isPlainRecord(value) && Array.isArray(value.certs);
 }
 
 function isAddCertResponse(value: unknown): value is AddCertResponse {
-  return isUnknownJsonObject(value) && isUnknownJsonObject(value.cert);
+  return isPlainRecord(value) && isPlainRecord(value.cert);
 }
 
 function isRevokeCertResponse(value: unknown): value is RevokeCertResponse {
-  return isUnknownJsonObject(value) && isUnknownJsonObject(value.cert);
+  return isPlainRecord(value) && isPlainRecord(value.cert);
 }
 
 function isListReleasesResponse(value: unknown): value is ListReleasesResponse {
-  return isUnknownJsonObject(value) && Array.isArray(value.releases);
+  return isPlainRecord(value) && Array.isArray(value.releases);
+}
+
+function isListQuarantinedReleasesResponse(
+  value: unknown,
+): value is ListQuarantinedReleasesResponse {
+  return isPlainRecord(value) && Array.isArray(value.releases);
 }
 
 function isCreateReleaseResponse(
   value: unknown,
 ): value is CreateReleaseResponse {
   return (
-    isUnknownJsonObject(value) &&
-    isUnknownJsonObject(value.release) &&
+    isPlainRecord(value) &&
+    isPlainRecord(value.release) &&
     typeof value.promoted === "boolean"
   );
 }
@@ -874,13 +1036,19 @@ function isCreateReleaseResponse(
 function isPromoteReleaseResponse(
   value: unknown,
 ): value is PromoteReleaseResponse {
-  return isUnknownJsonObject(value) && isUnknownJsonObject(value.release);
+  return isPlainRecord(value) && isPlainRecord(value.release);
+}
+
+function isRejectReleaseResponse(
+  value: unknown,
+): value is RejectReleaseResponse {
+  return isPlainRecord(value) && isPlainRecord(value.release);
 }
 
 function isRollbackAppResponse(value: unknown): value is RollbackAppResponse {
   return (
-    isUnknownJsonObject(value) &&
-    isUnknownJsonObject(value.app) &&
+    isPlainRecord(value) &&
+    isPlainRecord(value.app) &&
     typeof value.activeReleaseId === "number" &&
     typeof value.rolledBackReleaseId === "number"
   );
@@ -890,7 +1058,7 @@ function isDeleteReleaseResponse(
   value: unknown,
 ): value is DeleteReleaseResponse {
   return (
-    isUnknownJsonObject(value) &&
+    isPlainRecord(value) &&
     value.deleted === true &&
     typeof value.releaseId === "number"
   );
@@ -900,7 +1068,7 @@ function isApkUploadSingleResponse(
   value: unknown,
 ): value is ApkUploadSingleResponse {
   return (
-    isUnknownJsonObject(value) &&
+    isPlainRecord(value) &&
     typeof value.sha256 === "string" &&
     typeof value.r2Key === "string" &&
     typeof value.sizeBytes === "number" &&
@@ -912,7 +1080,7 @@ function isApkUploadInitResponse(
   value: unknown,
 ): value is ApkUploadInitResponse {
   return (
-    isUnknownJsonObject(value) &&
+    isPlainRecord(value) &&
     typeof value.uploadId === "string" &&
     typeof value.key === "string" &&
     typeof value.sha256 === "string" &&
@@ -924,7 +1092,7 @@ function isApkUploadPartResponse(
   value: unknown,
 ): value is ApkUploadPartResponse {
   return (
-    isUnknownJsonObject(value) &&
+    isPlainRecord(value) &&
     typeof value.partNumber === "number" &&
     typeof value.etag === "string" &&
     typeof value.sizeBytes === "number"
@@ -935,7 +1103,7 @@ function isApkUploadCompleteResponse(
   value: unknown,
 ): value is ApkUploadCompleteResponse {
   return (
-    isUnknownJsonObject(value) &&
+    isPlainRecord(value) &&
     typeof value.sha256 === "string" &&
     typeof value.r2Key === "string" &&
     typeof value.sizeBytes === "number"
@@ -943,12 +1111,12 @@ function isApkUploadCompleteResponse(
 }
 
 function isListAssetsResponse(value: unknown): value is ListAssetsResponse {
-  return isUnknownJsonObject(value) && Array.isArray(value.assets);
+  return isPlainRecord(value) && Array.isArray(value.assets);
 }
 
 function isUploadAssetResponse(value: unknown): value is UploadAssetResponse {
   return (
-    isUnknownJsonObject(value) &&
+    isPlainRecord(value) &&
     typeof value.key === "string" &&
     typeof value.sha256 === "string" &&
     typeof value.sizeBytes === "number" &&
@@ -957,12 +1125,18 @@ function isUploadAssetResponse(value: unknown): value is UploadAssetResponse {
 }
 
 function isCreateAssetResponse(value: unknown): value is CreateAssetResponse {
-  return isUnknownJsonObject(value) && isUnknownJsonObject(value.asset);
+  return isPlainRecord(value) && isPlainRecord(value.asset);
+}
+
+function isReorderAppAssetsResponse(
+  value: unknown,
+): value is ReorderAppAssetsResponse {
+  return isPlainRecord(value) && Array.isArray(value.assets);
 }
 
 function isDeleteAssetResponse(value: unknown): value is DeleteAssetResponse {
   return (
-    isUnknownJsonObject(value) &&
+    isPlainRecord(value) &&
     value.deleted === true &&
     typeof value.assetId === "number"
   );
@@ -971,24 +1145,24 @@ function isDeleteAssetResponse(value: unknown): value is DeleteAssetResponse {
 function isListCategoriesResponse(
   value: unknown,
 ): value is ListCategoriesResponse {
-  return isUnknownJsonObject(value) && Array.isArray(value.categories);
+  return isPlainRecord(value) && Array.isArray(value.categories);
 }
 
 function isGetCategoryResponse(value: unknown): value is GetCategoryResponse {
-  return isUnknownJsonObject(value) && isUnknownJsonObject(value.category);
+  return isPlainRecord(value) && isPlainRecord(value.category);
 }
 
 function isMutateCategoryResponse(
   value: unknown,
 ): value is MutateCategoryResponse {
-  return isUnknownJsonObject(value) && isUnknownJsonObject(value.category);
+  return isPlainRecord(value) && isPlainRecord(value.category);
 }
 
 function isDeleteCategoryResponse(
   value: unknown,
 ): value is DeleteCategoryResponse {
   return (
-    isUnknownJsonObject(value) &&
+    isPlainRecord(value) &&
     value.deleted === true &&
     typeof value.id === "string"
   );
@@ -997,20 +1171,26 @@ function isDeleteCategoryResponse(
 function isListCapabilityTagsResponse(
   value: unknown,
 ): value is ListCapabilityTagsResponse {
-  return isUnknownJsonObject(value) && Array.isArray(value.capabilityTags);
+  return isPlainRecord(value) && Array.isArray(value.capabilityTags);
 }
 
 function isCreateCapabilityTagResponse(
   value: unknown,
 ): value is CreateCapabilityTagResponse {
-  return isUnknownJsonObject(value) && isUnknownJsonObject(value.capabilityTag);
+  return isPlainRecord(value) && isPlainRecord(value.capabilityTag);
+}
+
+function isUpdateCapabilityTagResponse(
+  value: unknown,
+): value is UpdateCapabilityTagResponse {
+  return isPlainRecord(value) && isPlainRecord(value.capabilityTag);
 }
 
 function isDeleteCapabilityTagResponse(
   value: unknown,
 ): value is DeleteCapabilityTagResponse {
   return (
-    isUnknownJsonObject(value) &&
+    isPlainRecord(value) &&
     value.deleted === true &&
     typeof value.tag === "string"
   );
@@ -1019,34 +1199,34 @@ function isDeleteCapabilityTagResponse(
 function isListClientReleasesResponse(
   value: unknown,
 ): value is ListClientReleasesResponse {
-  return isUnknownJsonObject(value) && Array.isArray(value.clientReleases);
+  return isPlainRecord(value) && Array.isArray(value.clientReleases);
 }
 
 function isCreateClientReleaseResponse(
   value: unknown,
 ): value is CreateClientReleaseResponse {
-  return isUnknownJsonObject(value) && isUnknownJsonObject(value.clientRelease);
+  return isPlainRecord(value) && isPlainRecord(value.clientRelease);
 }
 
 function isSetCurrentClientReleaseResponse(
   value: unknown,
 ): value is SetCurrentClientReleaseResponse {
-  return isUnknownJsonObject(value) && isUnknownJsonObject(value.clientRelease);
+  return isPlainRecord(value) && isPlainRecord(value.clientRelease);
 }
 
 function isDegradeSettingsResponse(
   value: unknown,
 ): value is GetDegradeSettingsResponse {
   return (
-    isUnknownJsonObject(value) &&
-    isUnknownJsonObject(value.settings) &&
+    isPlainRecord(value) &&
+    isPlainRecord(value.settings) &&
     typeof value.activeApkBaseUrl === "string"
   );
 }
 
 function isRunGcResponse(value: unknown): value is RunGcResponse {
   return (
-    isUnknownJsonObject(value) &&
+    isPlainRecord(value) &&
     typeof value.dryRun === "boolean" &&
     typeof value.deletedCount === "number" &&
     Array.isArray(value.candidates)
@@ -1056,26 +1236,38 @@ function isRunGcResponse(value: unknown): value is RunGcResponse {
 function isListPublishHistoryResponse(
   value: unknown,
 ): value is ListPublishHistoryResponse {
-  return isUnknownJsonObject(value) && Array.isArray(value.history);
+  return isPlainRecord(value) && Array.isArray(value.history);
 }
 
 function isListAuditLogResponse(value: unknown): value is ListAuditLogResponse {
-  return isUnknownJsonObject(value) && Array.isArray(value.entries);
+  return isPlainRecord(value) && Array.isArray(value.entries);
 }
 
 function isListAlertsResponse(value: unknown): value is ListAlertsResponse {
-  return isUnknownJsonObject(value) && Array.isArray(value.alerts);
+  return isPlainRecord(value) && Array.isArray(value.alerts);
 }
 
 function isUpdateAlertResponse(value: unknown): value is UpdateAlertResponse {
-  return isUnknownJsonObject(value) && isUnknownJsonObject(value.alert);
+  return isPlainRecord(value) && isPlainRecord(value.alert);
+}
+
+function isListTokensResponse(value: unknown): value is ListTokensResponse {
+  return isPlainRecord(value) && Array.isArray(value.tokens);
+}
+
+function isRevokeTokenResponse(value: unknown): value is RevokeTokenResponse {
+  return (
+    isPlainRecord(value) &&
+    value.revoked === true &&
+    typeof value.tokenId === "string"
+  );
 }
 
 function isPublishBundle(value: unknown): value is PublishBundle {
   return (
-    isUnknownJsonObject(value) &&
+    isPlainRecord(value) &&
     typeof value.fetchedAt === "string" &&
-    isUnknownJsonObject(value.settings) &&
+    isPlainRecord(value.settings) &&
     typeof value.activeApkBaseUrl === "string" &&
     Array.isArray(value.apps) &&
     Array.isArray(value.categories) &&
@@ -1091,7 +1283,7 @@ function isPublishBundle(value: unknown): value is PublishBundle {
 
 function isVerifyApksResponse(value: unknown): value is VerifyApksResponse {
   return (
-    isUnknownJsonObject(value) &&
+    isPlainRecord(value) &&
     Array.isArray(value.results) &&
     typeof value.allValid === "boolean"
   );
@@ -1101,7 +1293,7 @@ function isUploadR2ArtifactsResponse(
   value: unknown,
 ): value is UploadR2ArtifactsResponse {
   return (
-    isUnknownJsonObject(value) &&
+    isPlainRecord(value) &&
     value.ok === true &&
     Array.isArray(value.uploadedKeys)
   );
@@ -1109,7 +1301,7 @@ function isUploadR2ArtifactsResponse(
 
 function isUploadBackupResponse(value: unknown): value is UploadBackupResponse {
   return (
-    isUnknownJsonObject(value) &&
+    isPlainRecord(value) &&
     value.ok === true &&
     Array.isArray(value.uploadedKeys)
   );
@@ -1119,8 +1311,8 @@ function isPublishReceiptResponse(
   value: unknown,
 ): value is PublishReceiptResponse {
   return (
-    isUnknownJsonObject(value) &&
-    isUnknownJsonObject(value.publishHistory) &&
+    isPlainRecord(value) &&
+    isPlainRecord(value.publishHistory) &&
     typeof value.alertsCreated === "number" &&
     typeof value.jobUpdated === "boolean"
   );
@@ -1128,11 +1320,11 @@ function isPublishReceiptResponse(
 
 function isCatalogDumpResponse(value: unknown): value is CatalogDumpResponse {
   return (
-    isUnknownJsonObject(value) &&
+    isPlainRecord(value) &&
     value.formatVersion === 1 &&
     typeof value.dumpedAt === "string" &&
-    isUnknownJsonObject(value.catalogTables) &&
-    isUnknownJsonObject(value.analyticsTables) &&
+    isPlainRecord(value.catalogTables) &&
+    isPlainRecord(value.analyticsTables) &&
     Array.isArray(value.blobs)
   );
 }
@@ -1141,7 +1333,7 @@ function isRestoreCheckBlobsResponse(
   value: unknown,
 ): value is RestoreCheckBlobsResponse {
   return (
-    isUnknownJsonObject(value) &&
+    isPlainRecord(value) &&
     Array.isArray(value.results) &&
     typeof value.missingCount === "number"
   );
@@ -1151,12 +1343,12 @@ function isCatalogRestoreResponse(
   value: unknown,
 ): value is CatalogRestoreResponse {
   return (
-    isUnknownJsonObject(value) &&
+    isPlainRecord(value) &&
     value.ok === true &&
     typeof value.restoredAt === "string" &&
     typeof value.replacedExisting === "boolean" &&
     typeof value.settingsRestored === "boolean" &&
-    isUnknownJsonObject(value.tableCounts) &&
+    isPlainRecord(value.tableCounts) &&
     typeof value.currentClientSynced === "boolean"
   );
 }

@@ -10,6 +10,7 @@ import {
   compileCatalogFromBundle,
 } from "@tshop/shared";
 import type {
+  AdminClient,
   JsonObject,
   JsonValue,
   PublishAnomalyAlertInput,
@@ -17,7 +18,6 @@ import type {
 } from "@tshop/shared";
 import { CliUsageError, parseCommandArgs } from "../args";
 import type { CliContext, CommandRunner } from "../args";
-import type { AdminClient } from "../client";
 import { isLoopbackUrl } from "../config";
 import { getHelpText } from "../help";
 import {

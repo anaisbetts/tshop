@@ -4,7 +4,7 @@ import {
   APK_SINGLE_SHOT_MAX_BYTES,
 } from "@tshop/shared";
 import type { ApkUploadCompletedPart } from "@tshop/shared";
-import type { AdminClient } from "../client";
+import type { AdminClient } from "@tshop/shared";
 
 export interface UploadedApkResult {
   sha256: string;

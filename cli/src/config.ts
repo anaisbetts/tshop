@@ -1,10 +1,12 @@
 import { chmod, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { normalizeAdminBaseUrl } from "@tshop/shared";
 
 export const DEFAULT_LOCAL_ADMIN_URL = "http://127.0.0.1:8787";
 export const CREDENTIALS_FILENAME = "credentials.json";
 
+const CREDENTIALS_STORE_VERSION = 2;
 const CONFIG_DIR_MODE = 0o700;
 const CREDENTIALS_FILE_MODE = 0o600;
 const LOOPBACK_HOSTS = new Set([
@@ -22,6 +24,12 @@ export interface StoredCredentials {
   token: string;
   actor: string;
   expiresAt: string;
+}
+
+export interface CredentialsStore {
+  version: 2;
+  defaultUrl: string | null;
+  origins: Record<string, StoredCredentials>;
 }
 
 export interface GlobalCliOptions {
@@ -60,9 +68,9 @@ export function credentialsFilePath(configDir: string): string {
   return join(configDir, CREDENTIALS_FILENAME);
 }
 
-export async function loadCredentials(
+export async function loadCredentialsStore(
   configDir: string,
-): Promise<StoredCredentials | null> {
+): Promise<CredentialsStore | null> {
   const filePath = credentialsFilePath(configDir);
   let raw: string;
   try {
@@ -84,18 +92,71 @@ export async function loadCredentials(
     });
   }
 
-  if (!isStoredCredentials(parsed)) {
+  // Transparently migrate legacy v1 single-entry credentials format.
+  if (isStoredCredentials(parsed)) {
+    const normalizedUrl = normalizeBaseUrl(parsed.url);
+    return {
+      version: CREDENTIALS_STORE_VERSION,
+      defaultUrl: normalizedUrl,
+      origins: {
+        [normalizedUrl]: {
+          url: normalizedUrl,
+          token: parsed.token,
+          actor: parsed.actor,
+          expiresAt: parsed.expiresAt,
+        },
+      },
+    };
+  }
+
+  if (!isCredentialsStoreV2(parsed)) {
     throw new Error(
-      `Invalid credentials structure in ${filePath}: expected { url, token, actor, expiresAt }.`,
+      `Invalid credentials structure in ${filePath}: expected per-origin store or { url, token, actor, expiresAt }.`,
     );
   }
 
+  const origins: Record<string, StoredCredentials> = {};
+  for (const [key, entry] of Object.entries(parsed.origins)) {
+    const normalizedUrl = normalizeBaseUrl(entry.url || key);
+    origins[normalizedUrl] = {
+      url: normalizedUrl,
+      token: entry.token,
+      actor: entry.actor,
+      expiresAt: entry.expiresAt,
+    };
+  }
+
+  const normalizedDefault =
+    parsed.defaultUrl !== null ? normalizeBaseUrl(parsed.defaultUrl) : null;
   return {
-    url: normalizeBaseUrl(parsed.url),
-    token: parsed.token,
-    actor: parsed.actor,
-    expiresAt: parsed.expiresAt,
+    version: CREDENTIALS_STORE_VERSION,
+    defaultUrl:
+      normalizedDefault !== null && normalizedDefault in origins
+        ? normalizedDefault
+        : (Object.keys(origins)[0] ?? null),
+    origins,
   };
+}
+
+export async function loadCredentials(
+  configDir: string,
+  targetUrl?: string,
+): Promise<StoredCredentials | null> {
+  const store = await loadCredentialsStore(configDir);
+  if (store === null) {
+    return null;
+  }
+
+  if (targetUrl !== undefined) {
+    const normalizedTarget = normalizeBaseUrl(targetUrl);
+    return store.origins[normalizedTarget] ?? null;
+  }
+
+  if (store.defaultUrl !== null) {
+    return store.origins[store.defaultUrl] ?? null;
+  }
+  const firstKey = Object.keys(store.origins)[0];
+  return firstKey ? (store.origins[firstKey] ?? null) : null;
 }
 
 export async function saveCredentials(
@@ -105,15 +166,26 @@ export async function saveCredentials(
   await mkdir(configDir, { recursive: true, mode: CONFIG_DIR_MODE });
   await chmod(configDir, CONFIG_DIR_MODE);
 
-  const filePath = credentialsFilePath(configDir);
-  const normalized: StoredCredentials = {
-    url: normalizeBaseUrl(credentials.url),
+  const normalizedUrl = normalizeBaseUrl(credentials.url);
+  const existing = await loadCredentialsStore(configDir);
+  const origins: Record<string, StoredCredentials> = existing
+    ? { ...existing.origins }
+    : {};
+  origins[normalizedUrl] = {
+    url: normalizedUrl,
     token: credentials.token,
     actor: credentials.actor,
     expiresAt: credentials.expiresAt,
   };
 
-  await writeFile(filePath, `${JSON.stringify(normalized, null, 2)}\n`, {
+  const nextStore: CredentialsStore = {
+    version: CREDENTIALS_STORE_VERSION,
+    defaultUrl: normalizedUrl,
+    origins,
+  };
+
+  const filePath = credentialsFilePath(configDir);
+  await writeFile(filePath, `${JSON.stringify(nextStore, null, 2)}\n`, {
     encoding: "utf8",
     mode: CREDENTIALS_FILE_MODE,
   });
@@ -121,17 +193,66 @@ export async function saveCredentials(
   return filePath;
 }
 
-export async function deleteCredentials(configDir: string): Promise<boolean> {
+export async function deleteCredentials(
+  configDir: string,
+  targetUrl?: string,
+): Promise<boolean> {
   const filePath = credentialsFilePath(configDir);
-  try {
-    await rm(filePath);
-    return true;
-  } catch (error) {
-    if (isEnoentError(error)) {
-      return false;
+  if (targetUrl === undefined) {
+    try {
+      await rm(filePath);
+      return true;
+    } catch (error) {
+      if (isEnoentError(error)) {
+        return false;
+      }
+      throw error;
     }
-    throw error;
   }
+
+  const existing = await loadCredentialsStore(configDir);
+  if (existing === null) {
+    return false;
+  }
+
+  const normalizedTarget = normalizeBaseUrl(targetUrl);
+  if (!(normalizedTarget in existing.origins)) {
+    return false;
+  }
+
+  const remaining: Record<string, StoredCredentials> = {};
+  for (const [key, entry] of Object.entries(existing.origins)) {
+    if (key !== normalizedTarget) {
+      remaining[key] = entry;
+    }
+  }
+
+  const remainingKeys = Object.keys(remaining);
+  if (remainingKeys.length === 0) {
+    try {
+      await rm(filePath);
+    } catch (error) {
+      if (!isEnoentError(error)) {
+        throw error;
+      }
+    }
+    return true;
+  }
+
+  const nextStore: CredentialsStore = {
+    version: CREDENTIALS_STORE_VERSION,
+    defaultUrl:
+      existing.defaultUrl !== null && existing.defaultUrl in remaining
+        ? existing.defaultUrl
+        : (remainingKeys[0] ?? null),
+    origins: remaining,
+  };
+  await writeFile(filePath, `${JSON.stringify(nextStore, null, 2)}\n`, {
+    encoding: "utf8",
+    mode: CREDENTIALS_FILE_MODE,
+  });
+  await chmod(filePath, CREDENTIALS_FILE_MODE);
+  return true;
 }
 
 export async function resolveConnection(
@@ -139,14 +260,13 @@ export async function resolveConnection(
   env: Record<string, string | undefined>,
   configDir: string,
 ): Promise<ResolvedConnection> {
-  const storedCredentials = await loadCredentials(configDir);
+  const store = await loadCredentialsStore(configDir);
+  const explicitRawUrl = globalOpts.url?.trim() || env.TSHOP_URL?.trim();
 
-  const rawUrl =
-    globalOpts.url?.trim() ||
-    env.TSHOP_URL?.trim() ||
-    storedCredentials?.url ||
-    DEFAULT_LOCAL_ADMIN_URL;
-  const url = normalizeBaseUrl(rawUrl);
+  const url = normalizeBaseUrl(
+    explicitRawUrl || store?.defaultUrl || DEFAULT_LOCAL_ADMIN_URL,
+  );
+  const storedCredentials = store?.origins[url] ?? null;
 
   const jobToken = globalOpts.jobToken?.trim() || env.TSHOP_JOB_TOKEN?.trim();
   if (jobToken) {
@@ -186,17 +306,7 @@ export async function resolveConnection(
 }
 
 export function normalizeBaseUrl(rawUrl: string): string {
-  const trimmed = rawUrl.trim();
-  let parsed: URL;
-  try {
-    parsed = new URL(trimmed);
-  } catch (error) {
-    throw new Error(`Invalid admin URL "${rawUrl}".`, { cause: error });
-  }
-  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
-    throw new Error(`Admin URL must use http:// or https://, got "${rawUrl}".`);
-  }
-  return trimmed.replace(/\/+$/, "");
+  return normalizeAdminBaseUrl(rawUrl);
 }
 
 export function isLoopbackUrl(rawUrl: string): boolean {
@@ -222,6 +332,32 @@ function isStoredCredentials(value: unknown): value is StoredCredentials {
     typeof value.actor === "string" &&
     "expiresAt" in value &&
     typeof value.expiresAt === "string"
+  );
+}
+
+function isCredentialsStoreV2(value: unknown): value is CredentialsStore {
+  if (typeof value !== "object" || value === null) {
+    return false;
+  }
+  if (!("version" in value) || value.version !== CREDENTIALS_STORE_VERSION) {
+    return false;
+  }
+  if (
+    !("defaultUrl" in value) ||
+    (value.defaultUrl !== null && typeof value.defaultUrl !== "string")
+  ) {
+    return false;
+  }
+  if (
+    !("origins" in value) ||
+    typeof value.origins !== "object" ||
+    value.origins === null ||
+    Array.isArray(value.origins)
+  ) {
+    return false;
+  }
+  return Object.values(value.origins).every((entry) =>
+    isStoredCredentials(entry),
   );
 }
 
