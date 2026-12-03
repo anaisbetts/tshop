@@ -155,6 +155,43 @@ void main() {
         expect(find.byType(DetailPage), findsOneWidget);
       },
     );
+
+    testWidgets(
+      'HUD controls respect safe area insets on all sides',
+      (tester) async {
+        tester.view.padding = const FakeViewPadding(
+          left: 24,
+          top: 28,
+          right: 16,
+          bottom: 20,
+        );
+        addTearDown(tester.view.resetPadding);
+
+        final entry = buildWayfinderEntry();
+        await pumpDetailApp(
+          tester,
+          entries: <CatalogEntry>[entry],
+          initialLocation: '/app/${entry.packageName}/screenshots/1',
+        );
+
+        final titleTop = tester.getTopLeft(find.text('Wayfinder')).dy;
+        expect(titleTop, greaterThanOrEqualTo(28 + 10));
+
+        final prevRect = tester.getRect(
+          find.bySemanticsLabel('Previous screenshot'),
+        );
+        expect(prevRect.left, greaterThanOrEqualTo(24 + 12));
+
+        final nextRect = tester.getRect(
+          find.bySemanticsLabel('Next screenshot'),
+        );
+        expect(nextRect.right, lessThanOrEqualTo(837 - 16 - 12));
+
+        final backBottom = tester.getBottomRight(find.text('Back')).dy;
+        expect(backBottom, lessThanOrEqualTo(471 - 20 - 8));
+        expect(tester.takeException(), isNull);
+      },
+    );
   });
 }
 

@@ -281,119 +281,121 @@ class BrowseSearchOverlay extends HookWidget {
             onTap: onCancel,
             child: const ColoredBox(color: Color(0x6B0A0E18)),
           ),
-          Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 440),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 20),
-                child: Material(
-                  color: Colors.transparent,
-                  child: Container(
-                    padding: const EdgeInsets.fromLTRB(18, 16, 18, 14),
-                    decoration: BoxDecoration(
-                      color: tokens.card,
-                      borderRadius: BorderRadius.circular(
-                        TshopMetrics.shelfRadius,
+          SafeArea(
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 440),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 20),
+                  child: Material(
+                    color: Colors.transparent,
+                    child: Container(
+                      padding: const EdgeInsets.fromLTRB(18, 16, 18, 14),
+                      decoration: BoxDecoration(
+                        color: tokens.card,
+                        borderRadius: BorderRadius.circular(
+                          TshopMetrics.shelfRadius,
+                        ),
+                        boxShadow: <BoxShadow>[
+                          ...tokens.cardShadow,
+                          const BoxShadow(
+                            color: Color(0x590A0E18),
+                            offset: Offset(0, 24),
+                            blurRadius: 60,
+                          ),
+                        ],
                       ),
-                      boxShadow: <BoxShadow>[
-                        ...tokens.cardShadow,
-                        const BoxShadow(
-                          color: Color(0x590A0E18),
-                          offset: Offset(0, 24),
-                          blurRadius: 60,
-                        ),
-                      ],
-                    ),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      spacing: 10,
-                      children: [
-                        Text(
-                          'SEARCH CATALOG',
-                          style: textTheme.labelMedium?.copyWith(
-                            color: tokens.ink3,
-                            fontWeight: FontWeight.w800,
-                            letterSpacing: 0.48,
-                          ),
-                        ),
-                        Text(
-                          'Find an app',
-                          style: textTheme.headlineSmall?.copyWith(
-                            fontSize: 20,
-                            fontWeight: FontWeight.w900,
-                          ),
-                        ),
-                        TextField(
-                          key: const ValueKey<String>('browse-search-input'),
-                          controller: controller,
-                          focusNode: focusNode,
-                          autofocus: true,
-                          textInputAction: TextInputAction.search,
-                          onSubmitted: (_) => submit(),
-                          style: textTheme.bodyMedium?.copyWith(
-                            color: tokens.ink,
-                            fontSize: 14,
-                            fontWeight: FontWeight.w700,
-                          ),
-                          decoration: InputDecoration(
-                            hintText: 'App name, genre, or tag…',
-                            hintStyle: textTheme.bodyMedium?.copyWith(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        spacing: 10,
+                        children: [
+                          Text(
+                            'SEARCH CATALOG',
+                            style: textTheme.labelMedium?.copyWith(
                               color: tokens.ink3,
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: 0.48,
                             ),
-                            prefixIcon: Icon(
-                              Icons.search_rounded,
-                              size: 20,
-                              color: tokens.ink2,
+                          ),
+                          Text(
+                            'Find an app',
+                            style: textTheme.headlineSmall?.copyWith(
+                              fontSize: 20,
+                              fontWeight: FontWeight.w900,
                             ),
-                            filled: true,
-                            fillColor: tokens.chip,
-                            contentPadding: const EdgeInsets.symmetric(
-                              horizontal: 14,
-                              vertical: 10,
+                          ),
+                          TextField(
+                            key: const ValueKey<String>('browse-search-input'),
+                            controller: controller,
+                            focusNode: focusNode,
+                            autofocus: true,
+                            textInputAction: TextInputAction.search,
+                            onSubmitted: (_) => submit(),
+                            style: textTheme.bodyMedium?.copyWith(
+                              color: tokens.ink,
+                              fontSize: 14,
+                              fontWeight: FontWeight.w700,
                             ),
-                            border: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(
-                                TshopMetrics.pillRadius,
+                            decoration: InputDecoration(
+                              hintText: 'App name, genre, or tag…',
+                              hintStyle: textTheme.bodyMedium?.copyWith(
+                                color: tokens.ink3,
                               ),
-                              borderSide: BorderSide(color: tokens.hairline),
-                            ),
-                            enabledBorder: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(
-                                TshopMetrics.pillRadius,
+                              prefixIcon: Icon(
+                                Icons.search_rounded,
+                                size: 20,
+                                color: tokens.ink2,
                               ),
-                              borderSide: BorderSide(color: tokens.hairline),
-                            ),
-                            focusedBorder: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(
-                                TshopMetrics.pillRadius,
+                              filled: true,
+                              fillColor: tokens.chip,
+                              contentPadding: const EdgeInsets.symmetric(
+                                horizontal: 14,
+                                vertical: 10,
                               ),
-                              borderSide: const BorderSide(
-                                color: TshopBrand.accent,
-                                width: 2,
+                              border: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(
+                                  TshopMetrics.pillRadius,
+                                ),
+                                borderSide: BorderSide(color: tokens.hairline),
+                              ),
+                              enabledBorder: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(
+                                  TshopMetrics.pillRadius,
+                                ),
+                                borderSide: BorderSide(color: tokens.hairline),
+                              ),
+                              focusedBorder: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(
+                                  TshopMetrics.pillRadius,
+                                ),
+                                borderSide: const BorderSide(
+                                  color: TshopBrand.accent,
+                                  width: 2,
+                                ),
                               ),
                             ),
                           ),
-                        ),
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.end,
-                          spacing: 8,
-                          children: [
-                            TshopButton(
-                              label: 'Cancel',
-                              pad: PadButton.b,
-                              tone: TshopButtonTone.ghost,
-                              small: true,
-                              onPressed: onCancel,
-                            ),
-                            TshopButton(
-                              label: 'Search',
-                              small: true,
-                              onPressed: submit,
-                            ),
-                          ],
-                        ),
-                      ],
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.end,
+                            spacing: 8,
+                            children: [
+                              TshopButton(
+                                label: 'Cancel',
+                                pad: PadButton.b,
+                                tone: TshopButtonTone.ghost,
+                                small: true,
+                                onPressed: onCancel,
+                              ),
+                              TshopButton(
+                                label: 'Search',
+                                small: true,
+                                onPressed: submit,
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                 ),

@@ -124,107 +124,111 @@ class VariantChoiceDialog extends HookConsumerWidget {
                 child: const ColoredBox(color: _scrimOverlayColor),
               ),
             ),
-            Center(
-              child: GestureDetector(
-                onTap: () {},
-                child: Container(
-                  width: cardWidth,
-                  padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
-                  decoration: BoxDecoration(
-                    color: tokens.card,
-                    borderRadius: BorderRadius.circular(
-                      TshopMetrics.shelfRadius,
-                    ),
-                    boxShadow: <BoxShadow>[
-                      ...tokens.cardShadow,
-                      _dialogLiftShadow,
-                    ],
-                  ),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    spacing: 8,
-                    children: [
-                      Column(
-                        mainAxisSize: MainAxisSize.min,
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        spacing: 4,
-                        children: [
-                          Text(
-                            'INSTALL ${appName.toUpperCase()}',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: textTheme.labelMedium?.copyWith(
-                              color: tokens.ink3,
-                              fontWeight: FontWeight.w800,
-                              letterSpacing: 0.48,
-                            ),
-                          ),
-                          Text(
-                            'Which build?',
-                            style: textTheme.headlineSmall?.copyWith(
-                              fontSize: 20,
-                              fontWeight: FontWeight.w900,
-                              color: tokens.ink,
-                            ),
-                          ),
-                        ],
+            SafeArea(
+              child: Center(
+                child: GestureDetector(
+                  onTap: () {},
+                  child: Container(
+                    width: cardWidth,
+                    padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+                    decoration: BoxDecoration(
+                      color: tokens.card,
+                      borderRadius: BorderRadius.circular(
+                        TshopMetrics.shelfRadius,
                       ),
-                      Flexible(
-                        child: SingleChildScrollView(
-                          clipBehavior: Clip.none,
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            spacing: 2,
-                            children: [
-                              for (var i = 0; i < variants.length; i++) ...[
-                                if (i > 0)
-                                  Divider(
-                                    height: 1,
-                                    indent: 14,
-                                    endIndent: 14,
-                                    color: i == selectedIndex.value || i - 1 == selectedIndex.value ? Colors.transparent : tokens.hairline,
+                      boxShadow: <BoxShadow>[
+                        ...tokens.cardShadow,
+                        _dialogLiftShadow,
+                      ],
+                    ),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      spacing: 8,
+                      children: [
+                        Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          spacing: 4,
+                          children: [
+                            Text(
+                              'INSTALL ${appName.toUpperCase()}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: textTheme.labelMedium?.copyWith(
+                                color: tokens.ink3,
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: 0.48,
+                              ),
+                            ),
+                            Text(
+                              'Which build?',
+                              style: textTheme.headlineSmall?.copyWith(
+                                fontSize: 20,
+                                fontWeight: FontWeight.w900,
+                                color: tokens.ink,
+                              ),
+                            ),
+                          ],
+                        ),
+                        Flexible(
+                          child: SingleChildScrollView(
+                            clipBehavior: Clip.none,
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              spacing: 2,
+                              children: [
+                                for (var i = 0; i < variants.length; i++) ...[
+                                  if (i > 0)
+                                    Divider(
+                                      height: 1,
+                                      indent: 14,
+                                      endIndent: 14,
+                                      color: i == selectedIndex.value || i - 1 == selectedIndex.value
+                                          ? Colors.transparent
+                                          : tokens.hairline,
+                                    ),
+                                  _VariantOptionRow(
+                                    title: _variantLabel(variants[i], i),
+                                    note: _variantNote(variants[i]),
+                                    sizeLabel: formatByteSize(
+                                      variants[i].sizeBytes,
+                                    ),
+                                    focused: i == selectedIndex.value,
+                                    onHover: () => selectedIndex.value = i,
+                                    onTap: () {
+                                      selectedIndex.value = i;
+                                      onSelected(variants[i]);
+                                    },
                                   ),
-                                _VariantOptionRow(
-                                  title: _variantLabel(variants[i], i),
-                                  note: _variantNote(variants[i]),
-                                  sizeLabel: formatByteSize(
-                                    variants[i].sizeBytes,
-                                  ),
-                                  focused: i == selectedIndex.value,
-                                  onHover: () => selectedIndex.value = i,
-                                  onTap: () {
-                                    selectedIndex.value = i;
-                                    onSelected(variants[i]);
-                                  },
-                                ),
+                                ],
                               ],
-                            ],
+                            ),
                           ),
                         ),
-                      ),
-                      TshopLegend(
-                        left: <LegendItem>[
-                          LegendItem(
-                            button: PadButton.a,
-                            label: 'Install',
-                            onTap: variants.isEmpty
-                                ? null
-                                : () => onSelected(
-                                    variants[selectedIndex.value],
-                                  ),
-                          ),
-                        ],
-                        right: <LegendItem>[
-                          LegendItem(
-                            button: PadButton.b,
-                            label: 'Cancel',
-                            onTap: onCancel,
-                          ),
-                        ],
-                      ),
-                    ],
+                        TshopLegend(
+                          left: <LegendItem>[
+                            LegendItem(
+                              button: PadButton.a,
+                              label: 'Install',
+                              onTap: variants.isEmpty
+                                  ? null
+                                  : () => onSelected(
+                                      variants[selectedIndex.value],
+                                    ),
+                            ),
+                          ],
+                          right: <LegendItem>[
+                            LegendItem(
+                              button: PadButton.b,
+                              label: 'Cancel',
+                              onTap: onCancel,
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ),

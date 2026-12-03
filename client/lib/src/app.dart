@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:tshop/src/input/input_providers.dart';
@@ -21,6 +22,16 @@ class TshopApp extends HookConsumerWidget {
         theme: buildTshopTheme(Brightness.light),
         darkTheme: buildTshopTheme(Brightness.dark),
         routerConfig: router,
+        builder: (context, child) {
+          final isDark = Theme.of(context).brightness == Brightness.dark;
+          final overlayStyle = (isDark ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark).copyWith(
+            statusBarColor: Colors.transparent,
+          );
+          return AnnotatedRegion<SystemUiOverlayStyle>(
+            value: overlayStyle,
+            child: child ?? const SizedBox.shrink(),
+          );
+        },
       ),
     );
   }

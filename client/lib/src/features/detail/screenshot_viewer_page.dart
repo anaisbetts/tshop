@@ -1,6 +1,7 @@
 import 'dart:ui' show ImageFilter;
 
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:go_router/go_router.dart';
@@ -111,177 +112,189 @@ class ScreenshotViewerPage extends HookConsumerWidget {
     final canNext = shots.isNotEmpty && activeIndex < shots.length - 1;
     final countText = shots.isEmpty ? '0 / 0' : '${activeIndex + 1} / ${shots.length}';
 
-    return TshopGamepadScope(
-      onAction: handleAction,
-      child: Scaffold(
-        backgroundColor: _viewerBackground,
-        body: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onHorizontalDragEnd: (details) {
-            final velocity = details.primaryVelocity ?? 0;
-            if (velocity < -_swipeVelocityThreshold) {
-              page(1);
-            } else if (velocity > _swipeVelocityThreshold) {
-              page(-1);
-            }
-          },
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              if (activeShot != null)
-                _BlurredBackdrop(
-                  imageUrl: activeShot.fullUrl,
-                  cacheManager: cacheManager,
-                ),
-              if (activeShot != null)
-                Positioned.fill(
-                  child: Semantics(
-                    image: true,
-                    label: '$appName screenshot ${activeIndex + 1}',
-                    child: CachedNetworkImage(
-                      key: ValueKey<String>(activeShot.fullUrl),
-                      imageUrl: activeShot.fullUrl,
-                      cacheManager: cacheManager,
-                      fit: BoxFit.contain,
-                      placeholder: (context, url) => const SizedBox.shrink(),
-                      errorWidget: (context, url, error) => const Center(
-                        child: Icon(
-                          Icons.broken_image_outlined,
-                          color: Colors.white54,
-                          size: 40,
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: SystemUiOverlayStyle.light.copyWith(
+        statusBarColor: Colors.transparent,
+      ),
+      child: TshopGamepadScope(
+        onAction: handleAction,
+        child: Scaffold(
+          backgroundColor: _viewerBackground,
+          body: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onHorizontalDragEnd: (details) {
+              final velocity = details.primaryVelocity ?? 0;
+              if (velocity < -_swipeVelocityThreshold) {
+                page(1);
+              } else if (velocity > _swipeVelocityThreshold) {
+                page(-1);
+              }
+            },
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                if (activeShot != null)
+                  _BlurredBackdrop(
+                    imageUrl: activeShot.fullUrl,
+                    cacheManager: cacheManager,
+                  ),
+                if (activeShot != null)
+                  Positioned.fill(
+                    child: Semantics(
+                      image: true,
+                      label: '$appName screenshot ${activeIndex + 1}',
+                      child: CachedNetworkImage(
+                        key: ValueKey<String>(activeShot.fullUrl),
+                        imageUrl: activeShot.fullUrl,
+                        cacheManager: cacheManager,
+                        fit: BoxFit.contain,
+                        placeholder: (context, url) => const SizedBox.shrink(),
+                        errorWidget: (context, url, error) => const Center(
+                          child: Icon(
+                            Icons.broken_image_outlined,
+                            color: Colors.white54,
+                            size: 40,
+                          ),
                         ),
                       ),
                     ),
-                  ),
-                )
-              else
-                const Center(
-                  child: Text(
-                    'No screenshots available',
-                    style: TextStyle(
-                      color: Colors.white70,
-                      fontSize: 14,
-                      fontWeight: FontWeight.w700,
+                  )
+                else
+                  const Center(
+                    child: Text(
+                      'No screenshots available',
+                      style: TextStyle(
+                        color: Colors.white70,
+                        fontSize: 14,
+                        fontWeight: FontWeight.w700,
+                      ),
                     ),
                   ),
-                ),
-              Positioned(
-                top: 10,
-                left: 12,
-                right: 12,
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Flexible(
-                      child: _ViewerFrostedPill(
+                SafeArea(
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      Positioned(
+                        top: 10,
+                        left: 12,
+                        right: 12,
                         child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          spacing: 10,
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           children: [
                             Flexible(
-                              child: Text(
-                                appName,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.w800,
-                                  color: context.tshop.ink,
+                              child: _ViewerFrostedPill(
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  spacing: 10,
+                                  children: [
+                                    Flexible(
+                                      child: Text(
+                                        appName,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                                          fontSize: 13,
+                                          fontWeight: FontWeight.w800,
+                                          color: context.tshop.ink,
+                                        ),
+                                      ),
+                                    ),
+                                    Text(
+                                      countText,
+                                      style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                                        fontSize: 13,
+                                        fontWeight: FontWeight.w800,
+                                        color: context.tshop.ink3,
+                                        fontFeatures: const <FontFeature>[
+                                          FontFeature.tabularFigures(),
+                                        ],
+                                      ),
+                                    ),
+                                  ],
                                 ),
                               ),
                             ),
-                            Text(
-                              countText,
-                              style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                                fontSize: 13,
-                                fontWeight: FontWeight.w800,
-                                color: context.tshop.ink3,
-                                fontFeatures: const <FontFeature>[
-                                  FontFeature.tabularFigures(),
+                            const SizedBox(width: 10),
+                            _ViewerFrostedPill(
+                              horizontalPadding: 10,
+                              child: _ViewerStatusCluster(
+                                online: !isOffline,
+                                time: time,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      Positioned(
+                        left: 12,
+                        top: 0,
+                        bottom: 0,
+                        child: Center(
+                          child: _ViewerArrowButton(
+                            button: PadButton.l,
+                            semanticLabel: 'Previous screenshot',
+                            enabled: canPrev,
+                            onTap: () => page(-1),
+                          ),
+                        ),
+                      ),
+                      Positioned(
+                        right: 12,
+                        top: 0,
+                        bottom: 0,
+                        child: Center(
+                          child: _ViewerArrowButton(
+                            button: PadButton.r,
+                            semanticLabel: 'Next screenshot',
+                            enabled: canNext,
+                            onTap: () => page(1),
+                          ),
+                        ),
+                      ),
+                      Positioned(
+                        bottom: 8,
+                        left: 12,
+                        right: 12,
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            if (shots.isNotEmpty)
+                              _ViewerDotPager(
+                                count: shots.length,
+                                activeIndex: activeIndex,
+                                onSelect: (index) => selectedIndex.value = index,
+                              )
+                            else
+                              const SizedBox.shrink(),
+                            _ViewerFrostedPill(
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                spacing: 6,
+                                children: [
+                                  const TshopLegendHint(
+                                    item: LegendItem(
+                                      button: PadButton.dpad,
+                                      label: 'Page',
+                                    ),
+                                  ),
+                                  TshopLegendHint(
+                                    item: LegendItem(
+                                      button: PadButton.b,
+                                      label: 'Back',
+                                      onTap: goBack,
+                                    ),
+                                  ),
                                 ],
                               ),
                             ),
                           ],
                         ),
                       ),
-                    ),
-                    const SizedBox(width: 10),
-                    _ViewerFrostedPill(
-                      horizontalPadding: 10,
-                      child: _ViewerStatusCluster(
-                        online: !isOffline,
-                        time: time,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              Positioned(
-                left: 12,
-                top: 0,
-                bottom: 0,
-                child: Center(
-                  child: _ViewerArrowButton(
-                    button: PadButton.l,
-                    semanticLabel: 'Previous screenshot',
-                    enabled: canPrev,
-                    onTap: () => page(-1),
+                    ],
                   ),
                 ),
-              ),
-              Positioned(
-                right: 12,
-                top: 0,
-                bottom: 0,
-                child: Center(
-                  child: _ViewerArrowButton(
-                    button: PadButton.r,
-                    semanticLabel: 'Next screenshot',
-                    enabled: canNext,
-                    onTap: () => page(1),
-                  ),
-                ),
-              ),
-              Positioned(
-                bottom: 8,
-                left: 12,
-                right: 12,
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    if (shots.isNotEmpty)
-                      _ViewerDotPager(
-                        count: shots.length,
-                        activeIndex: activeIndex,
-                        onSelect: (index) => selectedIndex.value = index,
-                      )
-                    else
-                      const SizedBox.shrink(),
-                    _ViewerFrostedPill(
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        spacing: 6,
-                        children: [
-                          const TshopLegendHint(
-                            item: LegendItem(
-                              button: PadButton.dpad,
-                              label: 'Page',
-                            ),
-                          ),
-                          TshopLegendHint(
-                            item: LegendItem(
-                              button: PadButton.b,
-                              label: 'Back',
-                              onTap: goBack,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),

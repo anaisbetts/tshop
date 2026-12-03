@@ -971,5 +971,69 @@ void main() {
         expect(tester.takeException(), isNull);
       },
     );
+
+    testWidgets(
+      'respects safe area insets for top bar and footer while bleeding hero banner behind status bar',
+      (tester) async {
+        tester.view.padding = const FakeViewPadding(
+          left: 24,
+          top: 28,
+          right: 16,
+          bottom: 20,
+        );
+        addTearDown(tester.view.resetPadding);
+
+        final entry = buildWayfinderEntry();
+        await pumpDetailApp(
+          tester,
+          entries: <CatalogEntry>[entry],
+          initialLocation: '/app/${entry.packageName}',
+        );
+
+        final bannerRect = tester.getRect(find.byType(DetailHeroBanner));
+        expect(bannerRect.top, 0);
+        expect(bannerRect.height, 250 + 28);
+
+        final topBarRect = tester.getRect(find.byType(TshopTopBar));
+        expect(topBarRect.top, 28 + 10);
+        expect(topBarRect.left, 24 + 14);
+        expect(topBarRect.right, 837 - 16 - 14);
+
+        final legendRect = tester.getRect(find.byType(TshopLegend));
+        expect(legendRect.bottom, 471 - 20 - 8);
+        expect(legendRect.left, 24 + 14);
+        expect(legendRect.right, 837 - 16 - 14);
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      'missing-entry status scaffold respects safe area insets',
+      (tester) async {
+        tester.view.padding = const FakeViewPadding(
+          left: 20,
+          top: 32,
+          right: 12,
+          bottom: 18,
+        );
+        addTearDown(tester.view.resetPadding);
+
+        await pumpDetailApp(
+          tester,
+          entries: <CatalogEntry>[buildWayfinderEntry()],
+          initialLocation: '/app/com.example.missing',
+        );
+
+        expect(find.text('App not found in the catalog.'), findsOneWidget);
+        final topBarRect = tester.getRect(find.byType(TshopTopBar));
+        expect(topBarRect.top, 32 + 10);
+        expect(topBarRect.left, 20 + 14);
+        expect(topBarRect.right, 837 - 12 - 14);
+
+        final legendRect = tester.getRect(find.byType(TshopLegend));
+        expect(legendRect.bottom, 471 - 18 - 8);
+        expect(tester.takeException(), isNull);
+      },
+    );
   });
 }

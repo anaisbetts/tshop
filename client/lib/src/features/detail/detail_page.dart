@@ -63,6 +63,7 @@ const double _shotGap = 10;
 const double _screenshotStripTopPad = 4;
 const double _screenshotStripBottomPad = 12;
 const double _pageScrollStep = 120;
+const double _heroBannerBaseHeight = 250;
 const double _heroBannerExtraFadeRange = 64;
 const double _heroBannerParallaxFactor = 0.5;
 const double _heroBannerMaxParallax = 140;
@@ -417,6 +418,8 @@ class DetailPage extends HookConsumerWidget {
         ),
     ];
 
+    final topSafeInset = MediaQuery.paddingOf(context).top;
+
     return TshopGamepadScope(
       enabled: !choosingVariant.value,
       onAction: handleGamepadAction,
@@ -435,115 +438,118 @@ class DetailPage extends HookConsumerWidget {
                   collapseExtent: collapseExtent,
                   entry: entry,
                   cacheManager: cacheManager,
+                  topInset: topSafeInset,
                 ),
               ),
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(14, 10, 14, 0),
-                    child: TshopTopBar(
-                      destination: TshopDestination.browse,
-                      libraryCount: libraryCount,
-                      online: online,
-                      onDestination: (dest) => _navigateToDestination(context, dest),
-                    ),
-                  ),
-                  Expanded(
-                    child: _ScrollEdgeFade(
-                      controller: pageScrollController,
-                      child: CustomScrollView(
-                        controller: pageScrollController,
-                        slivers: [
-                          SliverPersistentHeader(
-                            pinned: true,
-                            delegate: _DetailHeaderSliverDelegate(
-                              appState: appState,
-                              appName: appName,
-                              categoryLabel: categoryLabel,
-                              online: online,
-                              compact: compact,
-                              actionFocused: focus.value is DetailFocusPrimaryAction && !choosingVariant.value,
-                              unmetCapabilityLabels: unmetCapabilityLabels,
-                              cacheManager: cacheManager,
-                              onInstallOrUpdate: handleInstallOrUpdate,
-                              onOpen: handleOpenApp,
-                              onGoToLibrary: handleGoToLibrary,
-                              onOpenSettings: handleOpenSettings,
-                              onRetry: handleRetry,
-                              onUninstallOtherSource: handleUninstall,
-                              onGoToPublisher: handleGoToPublisher,
-                            ),
-                          ),
-                          SliverToBoxAdapter(
-                            child: _CollapsibleScreenshotStrip(
-                              pageScrollController: pageScrollController,
-                              collapseExtent: collapseExtent,
-                              shotHeight: shotHeight,
-                              child: Padding(
-                                padding: const EdgeInsets.only(
-                                  top: _screenshotStripTopPad,
-                                  bottom: _screenshotStripBottomPad,
-                                ),
-                                child: _DetailScreenshotStrip(
-                                  screenshots: screenshots,
-                                  focusedIndex: switch (focus.value) {
-                                    DetailFocusScreenshot(:final index) when !choosingVariant.value => index,
-                                    _ => null,
-                                  },
-                                  shotWidth: shotWidth,
-                                  controller: shotsScrollController,
-                                  cacheManager: cacheManager,
-                                  onHover: (index) => focus.value = DetailFocusScreenshot(
-                                    index,
-                                  ),
-                                  onTap: openScreenshot,
-                                ),
-                              ),
-                            ),
-                          ),
-                          SliverPadding(
-                            padding: const EdgeInsets.fromLTRB(
-                              _headerHorizontalInsetExpanded,
-                              2,
-                              _headerHorizontalInsetExpanded,
-                              24,
-                            ),
-                            sliver: SliverToBoxAdapter(
-                              child: _DetailCardsGrid(
-                                appState: appState,
-                                unmetCapabilityLabels: unmetCapabilityLabels,
-                                compact: compact,
-                              ),
-                            ),
-                          ),
-                        ],
+              SafeArea(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(14, 10, 14, 0),
+                      child: TshopTopBar(
+                        destination: TshopDestination.browse,
+                        libraryCount: libraryCount,
+                        online: online,
+                        onDestination: (dest) => _navigateToDestination(context, dest),
                       ),
                     ),
-                  ),
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(14, 6, 14, 8),
-                    child: TshopLegend(
-                      left: leftLegend,
-                      right: <LegendItem>[
-                        LegendItem(
-                          button: PadButton.b,
-                          label: 'Back',
-                          onTap: goBack,
-                        ),
-                      ],
-                      middle: canUninstall
-                          ? TshopLegendHint(
-                              item: LegendItem(
-                                button: PadButton.plus,
-                                label: 'Uninstall',
-                                onTap: handleUninstall,
+                    Expanded(
+                      child: _ScrollEdgeFade(
+                        controller: pageScrollController,
+                        child: CustomScrollView(
+                          controller: pageScrollController,
+                          slivers: [
+                            SliverPersistentHeader(
+                              pinned: true,
+                              delegate: _DetailHeaderSliverDelegate(
+                                appState: appState,
+                                appName: appName,
+                                categoryLabel: categoryLabel,
+                                online: online,
+                                compact: compact,
+                                actionFocused: focus.value is DetailFocusPrimaryAction && !choosingVariant.value,
+                                unmetCapabilityLabels: unmetCapabilityLabels,
+                                cacheManager: cacheManager,
+                                onInstallOrUpdate: handleInstallOrUpdate,
+                                onOpen: handleOpenApp,
+                                onGoToLibrary: handleGoToLibrary,
+                                onOpenSettings: handleOpenSettings,
+                                onRetry: handleRetry,
+                                onUninstallOtherSource: handleUninstall,
+                                onGoToPublisher: handleGoToPublisher,
                               ),
-                            )
-                          : null,
+                            ),
+                            SliverToBoxAdapter(
+                              child: _CollapsibleScreenshotStrip(
+                                pageScrollController: pageScrollController,
+                                collapseExtent: collapseExtent,
+                                shotHeight: shotHeight,
+                                child: Padding(
+                                  padding: const EdgeInsets.only(
+                                    top: _screenshotStripTopPad,
+                                    bottom: _screenshotStripBottomPad,
+                                  ),
+                                  child: _DetailScreenshotStrip(
+                                    screenshots: screenshots,
+                                    focusedIndex: switch (focus.value) {
+                                      DetailFocusScreenshot(:final index) when !choosingVariant.value => index,
+                                      _ => null,
+                                    },
+                                    shotWidth: shotWidth,
+                                    controller: shotsScrollController,
+                                    cacheManager: cacheManager,
+                                    onHover: (index) => focus.value = DetailFocusScreenshot(
+                                      index,
+                                    ),
+                                    onTap: openScreenshot,
+                                  ),
+                                ),
+                              ),
+                            ),
+                            SliverPadding(
+                              padding: const EdgeInsets.fromLTRB(
+                                _headerHorizontalInsetExpanded,
+                                2,
+                                _headerHorizontalInsetExpanded,
+                                24,
+                              ),
+                              sliver: SliverToBoxAdapter(
+                                child: _DetailCardsGrid(
+                                  appState: appState,
+                                  unmetCapabilityLabels: unmetCapabilityLabels,
+                                  compact: compact,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
                     ),
-                  ),
-                ],
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(14, 6, 14, 8),
+                      child: TshopLegend(
+                        left: leftLegend,
+                        right: <LegendItem>[
+                          LegendItem(
+                            button: PadButton.b,
+                            label: 'Back',
+                            onTap: goBack,
+                          ),
+                        ],
+                        middle: canUninstall
+                            ? TshopLegendHint(
+                                item: LegendItem(
+                                  button: PadButton.plus,
+                                  label: 'Uninstall',
+                                  onTap: handleUninstall,
+                                ),
+                              )
+                            : null,
+                      ),
+                    ),
+                  ],
+                ),
               ),
               if (choosingVariant.value && appState.compatibleVariants.isNotEmpty)
                 Positioned.fill(
@@ -966,18 +972,21 @@ class _DetailHeroBannerLayer extends StatelessWidget {
     required this.collapseExtent,
     required this.entry,
     required this.cacheManager,
+    required this.topInset,
   });
 
   final ScrollController controller;
   final double collapseExtent;
   final CatalogEntry entry;
   final BaseCacheManager cacheManager;
+  final double topInset;
 
   @override
   Widget build(BuildContext context) {
     final banner = DetailHeroBanner(
       entry: entry,
       cacheManager: cacheManager,
+      height: _heroBannerBaseHeight + topInset,
     );
 
     return AnimatedBuilder(
@@ -1510,38 +1519,40 @@ class _DetailStatusScaffold extends StatelessWidget {
     return Scaffold(
       backgroundColor: Colors.transparent,
       body: TshopWallpaper(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(14, 10, 14, 8),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              TshopTopBar(
-                destination: TshopDestination.browse,
-                libraryCount: libraryCount,
-                online: online,
-                onDestination: onDestination,
-              ),
-              Expanded(
-                child: Center(
-                  child: Text(
-                    message,
-                    style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                      color: tokens.ink2,
+        child: SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(14, 10, 14, 8),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                TshopTopBar(
+                  destination: TshopDestination.browse,
+                  libraryCount: libraryCount,
+                  online: online,
+                  onDestination: onDestination,
+                ),
+                Expanded(
+                  child: Center(
+                    child: Text(
+                      message,
+                      style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                        color: tokens.ink2,
+                      ),
                     ),
                   ),
                 ),
-              ),
-              TshopLegend(
-                left: const <LegendItem>[],
-                right: <LegendItem>[
-                  LegendItem(
-                    button: PadButton.b,
-                    label: 'Back',
-                    onTap: onBack,
-                  ),
-                ],
-              ),
-            ],
+                TshopLegend(
+                  left: const <LegendItem>[],
+                  right: <LegendItem>[
+                    LegendItem(
+                      button: PadButton.b,
+                      label: 'Back',
+                      onTap: onBack,
+                    ),
+                  ],
+                ),
+              ],
+            ),
           ),
         ),
       ),
