@@ -4,6 +4,30 @@ import { DEFAULT_LOCAL_ADMIN_URL } from "./config";
 
 export const CLI_VERSION = "0.1.0";
 
+const ADMIN_HELP = `tshop admin — Launch the local tShop Admin Console web app and Bun BFF
+
+USAGE:
+  tshop [--url <url>] admin [options]
+
+DESCRIPTION:
+  Starts a loopback-only Bun HTTP server (127.0.0.1:<port>) serving the local
+  React Admin Console SPA and local BFF endpoints for artwork transcoding
+  (Bun.Image), 11-gate APK inspection/validation (aapt2 + apksigner), SSE
+  upload/publish progress, and 1Password-backed Ed25519 catalog signing.
+
+OPTIONS:
+  --port <port>          Loopback port to listen on (default: 4321).
+  --no-open              Do not automatically open the browser tab.
+  --key-file <path>      Optional Ed25519 private seed file override for publish.
+  --key-id <id>          Optional signing key ID paired with --key-file.
+  --op-vault <vault>     Optional 1Password vault for publish signing key lookup.
+  --op-account <acct>    Optional 1Password account shorthand/ID.
+
+EXAMPLES:
+  tshop admin
+  tshop --url https://staging.tshop.dev admin
+  tshop --url https://tshop.dev admin --port 4322 --no-open`;
+
 const LOGIN_HELP = `tshop login — Authenticate CLI against the tShop Admin Worker
 
 USAGE:
@@ -923,6 +947,10 @@ EXIT CODES & MACHINE-READABLE OUTPUT:
     { "error": "<code>", "message": "...", "status"?: 4xx, "details"?: {}, "violations"?: [] }
 
 EXHAUSTIVE COMMAND TREE:
+  LOCAL ADMIN CONSOLE
+    tshop admin   [--port <port>] [--no-open] [--key-file <path>] [--op-vault <v>]
+                  Launch the local React Admin Console on http://127.0.0.1:4321.
+
   AUTHENTICATION
     tshop login   [--no-open] [--timeout <sec>]
                   Browser loopback login via /auth/cli, or save --token directly.
@@ -1062,6 +1090,7 @@ Run "tshop <command> --help" (e.g. "tshop apps --help", "tshop publish --help",
 
 const HELP_TOPICS = {
   "": TOP_LEVEL_HELP,
+  admin: ADMIN_HELP,
   login: LOGIN_HELP,
   logout: LOGOUT_HELP,
   whoami: WHOAMI_HELP,
