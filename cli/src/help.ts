@@ -15,6 +15,10 @@ DESCRIPTION:
   (Bun.Image), 11-gate APK inspection/validation (aapt2 + apksigner), SSE
   upload/publish progress, and 1Password-backed Ed25519 catalog signing.
 
+  Always defaults to local dev (${DEFAULT_LOCAL_ADMIN_URL}) unless --url or
+  TSHOP_URL is explicitly provided (never inherits defaultUrl from
+  credentials.json).
+
 OPTIONS:
   --port <port>          Loopback port to listen on (default: 4321).
   --no-open              Do not automatically open the browser tab.

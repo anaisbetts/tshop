@@ -1,6 +1,16 @@
 import { DEFAULT_ADMIN_PORT, startAdminBffServer } from "../admin/server";
 import { parseCommandArgs, parsePositiveIntegerValue } from "../args";
 import type { CliContext } from "../args";
+import { DEFAULT_LOCAL_ADMIN_URL, normalizeBaseUrl } from "../config";
+import type { GlobalCliOptions } from "../config";
+
+export function resolveAdminTargetUrl(
+  globalOpts: Pick<GlobalCliOptions, "url">,
+  env: Record<string, string | undefined>,
+): string {
+  const explicitRawUrl = globalOpts.url?.trim() || env.TSHOP_URL?.trim();
+  return normalizeBaseUrl(explicitRawUrl || DEFAULT_LOCAL_ADMIN_URL);
+}
 
 export async function handleAdmin(
   ctx: CliContext,
@@ -19,12 +29,12 @@ export async function handleAdmin(
     ? parsePositiveIntegerValue(parsed.strings.port, "--port")
     : DEFAULT_ADMIN_PORT;
 
-  const connection = await ctx.getConnection();
+  const targetUrl = resolveAdminTargetUrl(ctx.globalOpts, ctx.env);
   const explicitToken =
     ctx.globalOpts.token?.trim() || ctx.env.TSHOP_TOKEN?.trim() || null;
 
   const handle = startAdminBffServer({
-    targetUrl: connection.url,
+    targetUrl,
     port,
     configDir: ctx.configDir,
     cwd: ctx.cwd,

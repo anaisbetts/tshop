@@ -133,11 +133,13 @@ flowchart TB
 
 - **Strict loopback bind:** Binds strictly to `127.0.0.1:<port>` (default
   `4321`), never `0.0.0.0`.
-- **Per-launch environment pinning:** Each `tshop admin --url <origin>` launch
+- **Per-launch environment pinning:** Each `tshop admin [--url <origin>]` launch
   targets exactly **one** environment (`DEV`, `STAGING`, or `PROD`), shown in a
   prominent color-coded header banner (`DEV` green, `STAGING` amber, `PROD`
-  red). There is no mid-session environment switcher, preventing accidental
-  cross-environment mutations.
+  red). Defaults to local dev (`http://127.0.0.1:8787`) unless `--url` or
+  `TSHOP_URL` is explicitly passed (never inheriting `defaultUrl` from
+  `credentials.json`). There is no mid-session environment switcher, preventing
+  accidental cross-environment mutations.
 - **Per-origin credential store:** `~/.config/tshop/credentials.json` stores
   credentials keyed by normalized origin URL (transparently migrating the
   legacy single-entry format on first read/write), so authenticating to prod

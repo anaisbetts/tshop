@@ -8,6 +8,8 @@ import {
   startAdminBffServer,
 } from "../src/admin/server";
 import type { AdminBffServerHandle } from "../src/admin/server";
+import { resolveAdminTargetUrl } from "../src/commands/admin";
+import { DEFAULT_LOCAL_ADMIN_URL } from "../src/config";
 import { createMockAdminHarness } from "./mock-admin-server";
 
 const TEST_TOKEN = "tshop_cli_bff_test_token";
@@ -39,6 +41,19 @@ describe("tshop admin local Bun BFF server", () => {
       "staging",
     );
     expect(classifyTargetEnvironment("https://tshop.dev")).toBe("prod");
+  });
+
+  it("defaults tshop admin to local dev unless --url or TSHOP_URL is explicitly set", () => {
+    expect(resolveAdminTargetUrl({}, {})).toBe(DEFAULT_LOCAL_ADMIN_URL);
+    expect(
+      resolveAdminTargetUrl({}, { TSHOP_URL: "https://staging.tshop.dev/" }),
+    ).toBe("https://staging.tshop.dev");
+    expect(
+      resolveAdminTargetUrl(
+        { url: "https://tshop.dev/" },
+        { TSHOP_URL: "https://staging.tshop.dev" },
+      ),
+    ).toBe("https://tshop.dev");
   });
 
   it("enforces Host, Origin, Sec-Fetch-Site, and X-Tshop-Local-Token guards", async () => {
