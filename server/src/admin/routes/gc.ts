@@ -4,6 +4,7 @@ import type { AdminEnv } from "../../types";
 import { recordAuditLog } from "../audit";
 import type { AuthContext } from "../auth";
 import {
+  addDaysIso,
   adminJson,
   adminMethodNotAllowed,
   executeSql,
@@ -17,6 +18,7 @@ import {
 const APK_KEY_PATTERN = /^[a-f0-9]{64}\.apk$/;
 const PUBLIC_ART_PREFIX = "public/art/";
 const ORPHAN_APK_GRACE_MS = 60 * 60 * 1000;
+const STALE_CANDIDATE_GC_GRACE_DAYS = 7;
 
 const SELECT_GC_CANDIDATES_SQL = `SELECT
   rv.id AS variant_id,
@@ -24,16 +26,24 @@ const SELECT_GC_CANDIDATES_SQL = `SELECT
   r.package_name,
   rv.sha256,
   rv.r2_key,
-  rv.r2_gc_after
+  COALESCE(rv.r2_gc_after, r.superseded_at, r.created_at) AS r2_gc_after
 FROM release_variants rv
 JOIN releases r ON r.id = rv.release_id
 JOIN apps a ON a.package_name = r.package_name
 WHERE rv.r2_present = 1
-  AND rv.r2_gc_after IS NOT NULL
-  AND rv.r2_gc_after <= ?
+  AND (
+    (rv.r2_gc_after IS NOT NULL AND rv.r2_gc_after <= ?)
+    OR (r.state = 'rejected' AND rv.r2_gc_after IS NULL)
+    OR (r.state = 'candidate' AND rv.r2_gc_after IS NULL AND r.created_at <= ?)
+    OR (
+      r.state IN ('superseded', 'rolled_back')
+      AND rv.r2_gc_after IS NULL
+      AND COALESCE(r.superseded_at, r.created_at) <= ?
+    )
+  )
   AND (a.approved_release_id IS NULL OR rv.release_id != a.approved_release_id)
   AND (a.previous_release_id IS NULL OR rv.release_id != a.previous_release_id)
-ORDER BY rv.r2_gc_after ASC, rv.id ASC`;
+ORDER BY COALESCE(rv.r2_gc_after, r.superseded_at, r.created_at) ASC, rv.id ASC`;
 
 const SELECT_ALL_PRESENT_VARIANT_KEYS_SQL = `SELECT id, r2_key
 FROM release_variants
@@ -97,10 +107,11 @@ export async function handleRunGc(
 
   const now = nowIso();
   const nowMs = Date.parse(now);
+  const staleCutoff = addDaysIso(now, -STALE_CANDIDATE_GC_GRACE_DAYS);
   const candidateRows = await queryAll<GcCandidateDbRow>(
     env.CATALOG_DB,
     SELECT_GC_CANDIDATES_SQL,
-    [now],
+    [now, staleCutoff, staleCutoff],
   );
 
   const candidates: Array<GcCandidate> = candidateRows.map((row) => ({

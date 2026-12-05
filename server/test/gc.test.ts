@@ -6,6 +6,7 @@ import type {
   DeleteAppResponse,
   DeleteReleaseResponse,
   MutateAppResponse,
+  RejectReleaseResponse,
   RunGcResponse,
 } from "@tshop/shared";
 import { describe, expect, it } from "vite-plus/test";
@@ -230,6 +231,115 @@ describe("GC & deletion cleanup", () => {
     ).not.toBeNull();
     expect(
       await harness.apksBucket.head(CURRENT_CLIENT_APK_POINTER_KEY),
+    ).not.toBeNull();
+  });
+
+  it("stamps rejected releases for immediate GC and collects stale candidates while sparing fresh candidates and quarantined releases", async () => {
+    const harness = createAuthedHarness();
+    await seedApp(harness, "org.example.states", "states");
+
+    const rejectedApk = makeApk("rejected-now");
+    const legacyRejectedApk = makeApk("legacy-rejected");
+    const staleCandidateApk = makeApk("stale-candidate");
+    const freshCandidateApk = makeApk("fresh-candidate");
+    const quarantinedApk = makeApk("quarantined");
+
+    for (const apk of [
+      rejectedApk,
+      legacyRejectedApk,
+      staleCandidateApk,
+      freshCandidateApk,
+      quarantinedApk,
+    ]) {
+      harness.apksBucket.seed(`${apk.sha}.apk`, apk.bytes);
+    }
+
+    const rToReject = await createRelease(
+      harness,
+      "org.example.states",
+      1,
+      "1.0",
+      [rejectedApk],
+    );
+    const rejectRes = await apiJson<RejectReleaseResponse>(
+      harness,
+      "POST",
+      `/api/admin/apps/org.example.states/releases/${rToReject.id}/reject`,
+      { reason: "Bad build" },
+    );
+    expect(rejectRes.status).toBe(200);
+    expect(rejectRes.body.release.variants[0]?.r2GcAfter).not.toBeNull();
+
+    // Simulate a legacy rejected release whose variant never got r2_gc_after stamped.
+    const rLegacyRejected = await createRelease(
+      harness,
+      "org.example.states",
+      2,
+      "2.0",
+      [legacyRejectedApk],
+      { state: "rejected" },
+    );
+    harness.catalogDb.exec(
+      `UPDATE release_variants SET r2_gc_after = NULL WHERE release_id = ${rLegacyRejected.id}`,
+    );
+
+    // Abandoned candidate created > 7 days ago.
+    const rStaleCandidate = await createRelease(
+      harness,
+      "org.example.states",
+      3,
+      "3.0",
+      [staleCandidateApk],
+    );
+    harness.catalogDb.exec(
+      `UPDATE releases SET created_at = '2026-01-01T00:00:00.000Z' WHERE id = ${rStaleCandidate.id}`,
+    );
+
+    // Fresh candidate created today (must be preserved).
+    await createRelease(harness, "org.example.states", 4, "4.0", [
+      freshCandidateApk,
+    ]);
+
+    // Quarantined release created > 7 days ago (must wait for human triage).
+    const rQuarantined = await createRelease(
+      harness,
+      "org.example.states",
+      5,
+      "5.0",
+      [quarantinedApk],
+      { state: "quarantined" },
+    );
+    harness.catalogDb.exec(
+      `UPDATE releases SET created_at = '2026-01-01T00:00:00.000Z' WHERE id = ${rQuarantined.id}`,
+    );
+
+    const gcRes = await apiJson<RunGcResponse>(
+      harness,
+      "POST",
+      "/api/admin/gc",
+      { dryRun: false },
+    );
+    expect(gcRes.status).toBe(200);
+    expect(
+      gcRes.body.candidates.map((c) => c.releaseId).sort((a, b) => a - b),
+    ).toEqual(
+      [rToReject.id, rLegacyRejected.id, rStaleCandidate.id].sort(
+        (a, b) => a - b,
+      ),
+    );
+
+    expect(await harness.apksBucket.head(`${rejectedApk.sha}.apk`)).toBeNull();
+    expect(
+      await harness.apksBucket.head(`${legacyRejectedApk.sha}.apk`),
+    ).toBeNull();
+    expect(
+      await harness.apksBucket.head(`${staleCandidateApk.sha}.apk`),
+    ).toBeNull();
+    expect(
+      await harness.apksBucket.head(`${freshCandidateApk.sha}.apk`),
+    ).not.toBeNull();
+    expect(
+      await harness.apksBucket.head(`${quarantinedApk.sha}.apk`),
     ).not.toBeNull();
   });
 });

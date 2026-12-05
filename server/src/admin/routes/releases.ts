@@ -331,6 +331,11 @@ export async function handleRejectAppRelease(
     return adminError("internal_error", "Failed to reject release.", 500);
   }
 
+  await executeSql(env.CATALOG_DB, STAMP_RELEASE_VARIANTS_GC_SQL, [
+    now,
+    releaseId,
+  ]);
+
   const release = await loadReleaseWithVariantsById(env.CATALOG_DB, updated);
   await recordAuditLog(env.CATALOG_DB, {
     actor: auth.actor,
@@ -840,6 +845,13 @@ async function createRelease(
         : JSON.stringify(variant.note),
       variant.upstreamUrl,
       `${variant.sha256}.apk`,
+    ]);
+  }
+
+  if (initialState === "rejected") {
+    await executeSql(env.CATALOG_DB, STAMP_RELEASE_VARIANTS_GC_SQL, [
+      now,
+      insertedRelease.id,
     ]);
   }
 
