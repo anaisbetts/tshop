@@ -107,6 +107,7 @@ class InstallQueueNotifier extends Notifier<InstallQueueState> {
   final Set<String> _enqueuing = <String>{};
   final List<String> _readyToInstall = <String>[];
   String? _activeInstallPackage;
+  DeviceInfo? _lastDeviceInfo;
   bool _updateAllInFlight = false;
   bool _disposed = false;
 
@@ -261,6 +262,9 @@ class InstallQueueNotifier extends Notifier<InstallQueueState> {
       _pumpDownloads();
     } finally {
       _enqueuing.remove(packageName);
+      if (!_disposed) {
+        _pumpInstalls();
+      }
     }
   }
 
@@ -573,6 +577,7 @@ class InstallQueueNotifier extends Notifier<InstallQueueState> {
       _cancelTokens.remove(packageName);
       _activeDownloads.remove(packageName);
       _pumpDownloads();
+      _pumpInstalls();
     }
   }
 
@@ -580,17 +585,69 @@ class InstallQueueNotifier extends Notifier<InstallQueueState> {
     if (_disposed || _activeInstallPackage != null) {
       return;
     }
-    while (_readyToInstall.isNotEmpty) {
-      final packageName = _readyToInstall.removeAt(0);
+
+    // Always prefer non-self packages first so tShop never terminates itself
+    // while other installs are ready.
+    for (var i = 0; i < _readyToInstall.length; i++) {
+      final packageName = _readyToInstall[i];
+      if (_isSelfPackageName(packageName)) {
+        continue;
+      }
+      _readyToInstall.removeAt(i);
       final task = state.taskFor(packageName);
       final localPath = task?.localApkPath;
       if (task == null || localPath == null || localPath.isEmpty) {
+        i--;
         continue;
       }
       _activeInstallPackage = packageName;
       unawaited(_handoffInstall(packageName, localPath));
       return;
     }
+
+    // Defer tShop self-updates until all other non-self tasks in the queue
+    // have finished (succeeded, failed, or been cancelled).
+    for (var i = 0; i < _readyToInstall.length; i++) {
+      final packageName = _readyToInstall[i];
+      if (!_isSelfPackageName(packageName)) {
+        continue;
+      }
+      if (_hasPendingNonSelfWork(packageName)) {
+        return;
+      }
+      _readyToInstall.removeAt(i);
+      final task = state.taskFor(packageName);
+      final localPath = task?.localApkPath;
+      if (task == null || localPath == null || localPath.isEmpty) {
+        i--;
+        continue;
+      }
+      _activeInstallPackage = packageName;
+      unawaited(_handoffInstall(packageName, localPath));
+      return;
+    }
+  }
+
+  bool _isSelfPackageName(String packageName) {
+    final deviceInfo = ref.read(deviceInfoProvider).value ?? _lastDeviceInfo ?? _fallbackDeviceInfo;
+    return _isSelfPackage(packageName, deviceInfo);
+  }
+
+  bool _hasPendingNonSelfWork(String selfPackageName) {
+    for (final packageName in _enqueuing) {
+      if (packageName != selfPackageName && !_isSelfPackageName(packageName)) {
+        return true;
+      }
+    }
+    for (final task in state.tasks.values) {
+      if (task.packageName == selfPackageName || _isSelfPackageName(task.packageName)) {
+        continue;
+      }
+      if (task.stage != InstallTaskStage.failed) {
+        return true;
+      }
+    }
+    return false;
   }
 
   Future<void> _handoffInstall(String packageName, String localApkPath) async {
@@ -714,10 +771,13 @@ class InstallQueueNotifier extends Notifier<InstallQueueState> {
   Future<DeviceInfo> _readDeviceInfo() async {
     final existing = ref.read(deviceInfoProvider).value;
     if (existing != null) {
+      _lastDeviceInfo = existing;
       return existing;
     }
     try {
-      return await ref.read(deviceInfoProvider.future);
+      final info = await ref.read(deviceInfoProvider.future);
+      _lastDeviceInfo = info;
+      return info;
     } on Object {
       return _fallbackDeviceInfo;
     }
@@ -760,7 +820,16 @@ class InstallQueueNotifier extends Notifier<InstallQueueState> {
     final nextTasks = Map<String, InstallTask>.of(state.tasks)..[task.packageName] = task;
     final nextOrder = List<String>.of(state.order);
     if (!nextOrder.contains(task.packageName)) {
-      nextOrder.add(task.packageName);
+      if (_isSelfPackageName(task.packageName)) {
+        nextOrder.add(task.packageName);
+      } else {
+        final firstSelfIndex = nextOrder.indexWhere(_isSelfPackageName);
+        if (firstSelfIndex == -1) {
+          nextOrder.add(task.packageName);
+        } else {
+          nextOrder.insert(firstSelfIndex, task.packageName);
+        }
+      }
     }
     state = InstallQueueState(tasks: nextTasks, order: nextOrder);
   }
@@ -789,6 +858,7 @@ class InstallQueueNotifier extends Notifier<InstallQueueState> {
     _enqueuing.clear();
     _readyToInstall.clear();
     _activeInstallPackage = null;
+    _lastDeviceInfo = null;
   }
 }
 
