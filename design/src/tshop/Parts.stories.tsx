@@ -3,6 +3,7 @@ import type { ReactNode } from 'react'
 
 import { byId, type Entry } from './catalog.ts'
 import type { Mode } from './Chrome.tsx'
+import { DetailTile } from './DetailTile.tsx'
 import { PrimaryAction } from './PrimaryAction.tsx'
 import { Tile } from './Tile.tsx'
 
@@ -60,6 +61,23 @@ export const Tiles: Story = {
             <div className="ts-specimen" key={label}>
               <Tile entry={entry} focused={focused} context={label === 'Other source' ? 'library' : 'browse'} />
               {label}
+            </div>
+          ))}
+        </Sheet>
+      ))}
+    </>
+  ),
+}
+
+export const DetailTiles: Story = {
+  render: () => (
+    <>
+      {(['day', 'night'] as const).map((mode) => (
+        <Sheet mode={mode} key={mode}>
+          {TILE_STATES.map(({ label, entry, focused }) => (
+            <div className="ts-specimen" key={label} style={{ width: 340, justifyItems: 'start' }}>
+              {label}
+              <DetailTile entry={entry} focused={focused} context={label === 'Other source' ? 'library' : 'browse'} />
             </div>
           ))}
         </Sheet>

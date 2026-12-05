@@ -13,6 +13,8 @@
   --ts-shelf-shadow: 0 1px 0 rgba(255, 255, 255, 0.9) inset, 0 8px 22px rgba(40, 52, 80, 0.1);
   --ts-card: #ffffff;
   --ts-card-shadow: 0 1px 0 rgba(255, 255, 255, 0.9) inset, 0 6px 18px rgba(40, 52, 80, 0.1);
+  --ts-detail-tile: rgba(255, 255, 255, 0.72);
+  --ts-detail-tile-shadow: 0 1px 0 rgba(255, 255, 255, 0.92) inset, 0 2px 6px rgba(40, 52, 80, 0.06);
   --ts-chip: rgba(40, 52, 80, 0.07);
   --ts-ink: #1d2230;
   --ts-ink-2: #5a6274;
@@ -32,6 +34,8 @@
   --ts-shelf-shadow: 0 1px 0 rgba(255, 255, 255, 0.06) inset, 0 10px 26px rgba(0, 0, 0, 0.35);
   --ts-card: #232733;
   --ts-card-shadow: 0 1px 0 rgba(255, 255, 255, 0.06) inset, 0 8px 22px rgba(0, 0, 0, 0.35);
+  --ts-detail-tile: rgba(255, 255, 255, 0.055);
+  --ts-detail-tile-shadow: 0 1px 0 rgba(255, 255, 255, 0.06) inset, 0 2px 8px rgba(0, 0, 0, 0.22);
   --ts-chip: rgba(255, 255, 255, 0.08);
   --ts-ink: #f2f4f8;
   --ts-ink-2: #aab1c0;

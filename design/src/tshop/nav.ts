@@ -83,6 +83,72 @@ export function moveFocus(frames: Frame[], focus: Focus, dir: Dir, rows: number,
   }
 }
 
+export function useGridGroupFocus(frames: Frame[], cols: number, initial?: Focus) {
+  const [focus, setFocus] = useState<Focus>(initial === undefined ? firstCell(frames) : initial)
+  const memory = useRef({ col: 0 })
+
+  const visible = focus && gridCursorOf(frames, focus, cols) ? focus : firstCell(frames)
+
+  function move(dir: Dir) {
+    setFocus(moveGridGroupFocus(frames, visible, dir, cols, memory.current))
+  }
+
+  function pick(next: Focus) {
+    const cursor = next ? gridCursorOf(frames, next, cols) : null
+    if (cursor) memory.current.col = cursor.col
+    setFocus(next)
+  }
+
+  return { focus: visible, move, pick }
+}
+
+/**
+ * Neighbour-graph movement over vertically stacked row-major category groups,
+ * with column memory: crossing into the next group keeps your column even if
+ * a ragged final row clamped it.
+ */
+export function moveGridGroupFocus(
+  frames: Frame[],
+  focus: Focus,
+  dir: Dir,
+  cols: number,
+  memory: { col: number },
+): Focus {
+  if (frames.length === 0) return null
+  const cursor = focus ? gridCursorOf(frames, focus, cols) : null
+  if (!cursor) return firstCell(frames)
+  const frame = frames[cursor.frame]
+
+  switch (dir) {
+    case 'left':
+      if (cursor.col === 0) return focus
+      memory.col = cursor.col - 1
+      return gridCellAt(frames, { ...cursor, col: cursor.col - 1 }, cols)
+    case 'right':
+      if (cursor.col + 1 >= colsInRow(frame, cursor.row, cols)) return focus
+      memory.col = cursor.col + 1
+      return gridCellAt(frames, { ...cursor, col: cursor.col + 1 }, cols)
+    case 'up':
+      if (cursor.row > 0) return gridCellAt(frames, { ...cursor, row: cursor.row - 1, col: memory.col }, cols)
+      if (cursor.frame === 0) return focus
+      return gridCellAt(
+        frames,
+        { frame: cursor.frame - 1, row: lastRow(frames[cursor.frame - 1], cols), col: memory.col },
+        cols,
+      )
+    case 'down':
+      if (cursor.row < lastRow(frame, cols)) {
+        return gridCellAt(frames, { ...cursor, row: cursor.row + 1, col: memory.col }, cols)
+      }
+      if (cursor.frame === frames.length - 1) return focus
+      return gridCellAt(frames, { frame: cursor.frame + 1, row: 0, col: memory.col }, cols)
+    default: {
+      const never: never = dir
+      return never
+    }
+  }
+}
+
 export function keyDir(key: string): Dir | null {
   switch (key) {
     case 'ArrowLeft':
@@ -128,4 +194,28 @@ function lastCol(frame: Frame, rows: number): number {
 function rowsInCol(frame: Frame, col: number, rows: number): number {
   const remainder = cellIds(frame).length - col * rows
   return Math.max(1, Math.min(rows, remainder))
+}
+
+function gridCellAt(frames: Frame[], cursor: Cursor, cols: number): Focus {
+  const frame = frames[cursor.frame]
+  const row = Math.min(cursor.row, lastRow(frame, cols))
+  const col = Math.min(cursor.col, colsInRow(frame, row, cols) - 1)
+  return cellIds(frame)[row * cols + col] ?? null
+}
+
+function gridCursorOf(frames: Frame[], id: string, cols: number): Cursor | null {
+  for (let frame = 0; frame < frames.length; frame += 1) {
+    const index = cellIds(frames[frame]).indexOf(id)
+    if (index !== -1) return { frame, row: Math.floor(index / cols), col: index % cols }
+  }
+  return null
+}
+
+function lastRow(frame: Frame, cols: number): number {
+  return Math.max(0, Math.ceil(cellIds(frame).length / cols) - 1)
+}
+
+function colsInRow(frame: Frame, row: number, cols: number): number {
+  const remainder = cellIds(frame).length - row * cols
+  return Math.max(1, Math.min(cols, remainder))
 }

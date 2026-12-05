@@ -26,7 +26,7 @@ export type Mode = 'day' | 'night'
 
 export type PadButton = 'A' | 'B' | 'X' | 'Y' | 'L' | 'R' | '+' | 'dpad'
 
-export type LegendItem = { button: PadButton; label: string }
+export type LegendItem = { button: PadButton; label: string; onClick?: () => void }
 
 export function Screen({
   canvas,
@@ -224,7 +224,15 @@ function SearchPill({ query }: { query?: string }) {
   )
 }
 
-function LegendHint({ button, label }: LegendItem) {
+function LegendHint({ button, label, onClick }: LegendItem) {
+  if (onClick) {
+    return (
+      <button type="button" className="ts-legend__item ts-legend__btn" onClick={onClick} tabIndex={-1}>
+        <Pad button={button} />
+        {label}
+      </button>
+    )
+  }
   return (
     <span className="ts-legend__item">
       <Pad button={button} />

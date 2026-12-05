@@ -10,6 +10,7 @@ const meta = {
   argTypes: {
     canvas: { control: 'inline-radio', options: ['thor', 'square'] },
     mode: { control: 'inline-radio', options: ['day', 'night'] },
+    view: { control: 'inline-radio', options: ['grid', 'details'] },
   },
 } satisfies Meta<typeof Browse>
 
