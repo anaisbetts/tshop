@@ -183,9 +183,9 @@ describe("Android build-tools strict discovery and non-APK command independence"
     expect(badging.targetSdk).toBe(25);
 
     const noTarget = parseAapt2Badging(
-      ["package: name='org.example.app' versionCode='1' versionName='1.0'"].join(
-        "\n",
-      ),
+      [
+        "package: name='org.example.app' versionCode='1' versionName='1.0'",
+      ].join("\n"),
     );
     expect(noTarget.minSdk).toBe(1);
     expect(noTarget.targetSdk).toBeNull();
