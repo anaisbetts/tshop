@@ -5,7 +5,12 @@ import type {
   AuthWhoamiResponse,
   JsonObject,
 } from "@tshop/shared";
-import { isValidLoopbackRedirectUri, sha256Hex } from "@tshop/shared";
+import {
+  MANUAL_AUTH_MODE,
+  MANUAL_AUTH_REDIRECT_URI,
+  isValidLoopbackRedirectUri,
+  sha256Hex,
+} from "@tshop/shared";
 import type { AdminEnv, WaitUntilContext } from "../types";
 import { recordAuditLog } from "./audit";
 import {
@@ -227,6 +232,7 @@ export async function handleAuthCli(
 
   const url = new URL(request.url);
   const state = url.searchParams.get("state")?.trim() ?? "";
+  const mode = url.searchParams.get("mode")?.trim() ?? "";
   const redirectUri = url.searchParams.get("redirect_uri")?.trim() ?? "";
   const rawLabel = url.searchParams.get("label");
   const label =
@@ -240,7 +246,24 @@ export async function handleAuthCli(
     );
   }
 
-  if (!isValidLoopbackRedirectUri(redirectUri)) {
+  const isManualMode = mode === MANUAL_AUTH_MODE;
+  if (mode.length > 0 && !isManualMode) {
+    return adminError(
+      "bad_request",
+      `Query parameter "mode" must be "${MANUAL_AUTH_MODE}" when provided.`,
+      400,
+    );
+  }
+
+  if (isManualMode) {
+    if (redirectUri.length > 0) {
+      return adminError(
+        "bad_request",
+        `Query parameter "redirect_uri" cannot be combined with mode="${MANUAL_AUTH_MODE}".`,
+        400,
+      );
+    }
+  } else if (!isValidLoopbackRedirectUri(redirectUri)) {
     return adminError(
       "bad_request",
       'Query parameter "redirect_uri" must be a valid http://127.0.0.1:<port>/callback URL.',
@@ -261,6 +284,9 @@ export async function handleAuthCli(
     return actorResult.response;
   }
 
+  const storedRedirectUri = isManualMode
+    ? MANUAL_AUTH_REDIRECT_URI
+    : redirectUri;
   const code = `${AUTH_CODE_PREFIX}${generateBase64UrlToken(RANDOM_SECRET_BYTES)}`;
   const codeHash = sha256Hex(code);
   const createdAt = nowIso();
@@ -269,12 +295,26 @@ export async function handleAuthCli(
   await executeSql(env.CATALOG_DB, INSERT_AUTH_CODE_SQL, [
     codeHash,
     actorResult.actor,
-    redirectUri,
+    storedRedirectUri,
     state,
     label,
     createdAt,
     expiresAt,
   ]);
+
+  if (isManualMode) {
+    return new Response(renderManualAuthCodeHtml(code, actorResult.actor), {
+      status: 200,
+      headers: {
+        "Content-Type": "text/html; charset=utf-8",
+        "Cache-Control": "no-store",
+        "Referrer-Policy": "no-referrer",
+        "X-Content-Type-Options": "nosniff",
+        "Content-Security-Policy":
+          "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'",
+      },
+    });
+  }
 
   const target = new URL(redirectUri);
   target.searchParams.set("code", code);
@@ -1074,6 +1114,66 @@ function constantTimeHexEqual(a: string, b: string): boolean {
     diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
   }
   return diff === 0;
+}
+
+function renderManualAuthCodeHtml(code: string, actor: string): string {
+  const escapedCode = escapeHtml(code);
+  const escapedActor = escapeHtml(actor);
+  return `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>tShop CLI sign-in</title>
+  <style>
+    body { font-family: system-ui, -apple-system, sans-serif; padding: 32px 20px; max-width: 560px; margin: 0 auto; color: #111827; line-height: 1.5; }
+    h1 { font-size: 1.4rem; margin: 0 0 8px; }
+    .meta { color: #4b5563; font-size: 0.92rem; margin: 0 0 20px; }
+    .code-box { display: flex; gap: 8px; align-items: stretch; margin: 16px 0; }
+    code { flex: 1; padding: 12px; background: #f3f4f6; border: 1px solid #d1d5db; border-radius: 6px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.9rem; word-break: break-all; user-select: all; }
+    button { padding: 0 16px; border: 1px solid #111827; background: #111827; color: #fff; border-radius: 6px; font-size: 0.9rem; font-weight: 600; cursor: pointer; white-space: nowrap; }
+    button:hover { background: #1f2937; }
+    .hint { color: #6b7280; font-size: 0.85rem; margin-top: 12px; }
+  </style>
+</head>
+<body>
+  <h1>tShop CLI sign-in</h1>
+  <p class="meta">Signed in as <strong>${escapedActor}</strong>. Copy this one-time code and paste it into your terminal.</p>
+  <div class="code-box">
+    <code id="auth-code">${escapedCode}</code>
+    <button id="copy-btn" type="button">Copy code</button>
+  </div>
+  <p class="hint">This code is single-use and expires in 2 minutes. You can close this tab after pasting it.</p>
+  <script>
+    const btn = document.getElementById("copy-btn");
+    const codeEl = document.getElementById("auth-code");
+    if (btn && codeEl) {
+      btn.addEventListener("click", async () => {
+        const text = codeEl.textContent || "";
+        try {
+          await navigator.clipboard.writeText(text);
+          btn.textContent = "Copied!";
+          setTimeout(() => { btn.textContent = "Copy code"; }, 2000);
+        } catch {
+          const range = document.createRange();
+          range.selectNodeContents(codeEl);
+          const sel = window.getSelection();
+          if (sel) { sel.removeAllRanges(); sel.addRange(range); }
+        }
+      });
+    }
+  </script>
+</body>
+</html>`;
+}
+
+function escapeHtml(value: string): string {
+  return value
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&#39;");
 }
 
 function assertNever(value: never): never {

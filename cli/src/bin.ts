@@ -1,4 +1,5 @@
 #!/usr/bin/env bun
+import { createInterface } from "node:readline/promises";
 import {
   AdminApiError,
   AdminClient,
@@ -64,6 +65,7 @@ export async function runCli(
   const openBrowser =
     deps.openBrowser ?? ((url: string) => defaultOpenBrowser(url, runCommand));
   const readStdin = deps.readStdin ?? defaultReadStdin;
+  const promptLine = deps.promptLine ?? defaultPromptLine;
   const now = deps.now ?? (() => new Date());
 
   let jsonOutput = false;
@@ -106,6 +108,7 @@ export async function runCli(
       cwd,
       fetchFn,
       readStdin,
+      promptLine,
       openBrowser,
       runCommand,
       now,
@@ -277,6 +280,21 @@ async function defaultOpenBrowser(
 
 function defaultReadStdin(): Promise<string> {
   return Bun.stdin.text();
+}
+
+async function defaultPromptLine(promptText: string): Promise<string> {
+  const rl = createInterface({
+    input: process.stdin,
+    output: process.stderr,
+    terminal: Boolean(process.stdin.isTTY),
+  });
+  try {
+    return await rl.question(promptText);
+  } catch {
+    return "";
+  } finally {
+    rl.close();
+  }
 }
 
 if (import.meta.main) {

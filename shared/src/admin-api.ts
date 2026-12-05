@@ -130,6 +130,8 @@ const ISO_DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 const ART_FILENAME_PATTERN = /^[a-f0-9]{64}\.(webp|png|jpg|jpeg)$/;
 const RAW_ASSET_KEY_PATTERN = /^raw\/[A-Za-z0-9._/-]{1,200}$/;
 const LOOPBACK_CALLBACK_PATH = "/callback";
+export const MANUAL_AUTH_MODE = "manual";
+export const MANUAL_AUTH_REDIRECT_URI = "urn:ietf:wg:oauth:2.0:oob";
 
 export type AdminErrorCode =
   | "unauthorized"

@@ -203,8 +203,14 @@ export async function runCliCapture(
   const stderrLines: Array<string> = [];
   const exitCode = await runCli(argv, {
     ...deps,
-    stdout: (line) => stdoutLines.push(line),
-    stderr: (line) => stderrLines.push(line),
+    stdout: (line) => {
+      stdoutLines.push(line);
+      deps.stdout?.(line);
+    },
+    stderr: (line) => {
+      stderrLines.push(line);
+      deps.stderr?.(line);
+    },
   });
   return {
     exitCode,
@@ -224,9 +230,10 @@ async function handleMockRequest(
   const method = request.method.toUpperCase();
   state.requests.push({ method, path });
 
-  // /auth/cli loopback redirect
+  // /auth/cli loopback redirect or manual code page
   if (path === "/auth/cli" && method === "GET") {
     const stateParam = url.searchParams.get("state") ?? "";
+    const mode = url.searchParams.get("mode") ?? "";
     const redirectUri = url.searchParams.get("redirect_uri") ?? "";
     const code = `tshop_code_${state.nextId++}`;
     state.authCodes.set(code, {
@@ -234,6 +241,15 @@ async function handleMockRequest(
       actor: "dev@localhost",
       used: false,
     });
+    if (mode === "manual") {
+      return new Response(
+        `<!doctype html><code id="auth-code">${code}</code>`,
+        {
+          status: 200,
+          headers: { "Content-Type": "text/html; charset=utf-8" },
+        },
+      );
+    }
     const target = new URL(redirectUri);
     target.searchParams.set("code", code);
     target.searchParams.set("state", stateParam);

@@ -110,6 +110,129 @@ describe("CLI auth, credentials permissions, and global overrides", () => {
     expect(state.revokedTokens.size).toBe(1);
   });
 
+  it("auto-selects manual code login over SSH without opening browser or binding loopback, and supports --manual/--loopback overrides", async () => {
+    const { fetchFn } = createMockAdminHarness({ cliToken: TEST_TOKEN });
+    const configDir = join(tempDir, "cfg-ssh");
+    let browserOpened = false;
+    let loopbackStarted = false;
+
+    const sshLogin = await runCliCapture(
+      ["--json", "--url", ADMIN_URL, "login"],
+      {
+        fetch: fetchFn,
+        configDir,
+        env: { SSH_CONNECTION: "100.64.0.2 51234 100.64.0.1 22" },
+        serveLoopback: () => {
+          loopbackStarted = true;
+          return {
+            port: 49_153,
+            waitForCallback: async () => ({}),
+            stop: () => undefined,
+          };
+        },
+        openBrowser: () => {
+          browserOpened = true;
+        },
+        promptLine: async () => {
+          // Simulate opening the printed manual login URL from another machine's browser.
+          return "";
+        },
+      },
+    );
+    // Empty input aborts cleanly without starting loopback or opening browser.
+    expect(sshLogin.exitCode).toBe(1);
+    expect(browserOpened).toBe(false);
+    expect(loopbackStarted).toBe(false);
+    expect(sshLogin.stderr).toContain("SSH session detected");
+    expect(sshLogin.stderr).toContain("mode=manual");
+
+    // Full end-to-end SSH login: follow printed manual URL, paste code into prompt.
+    let printedUrl = "";
+    const stderrLines: Array<string> = [];
+    const sshSuccess = await runCliCapture(
+      ["--json", "--url", ADMIN_URL, "login"],
+      {
+        fetch: fetchFn,
+        configDir,
+        env: { SSH_TTY: "/dev/pts/1" },
+        stderr: (line) => {
+          stderrLines.push(line);
+          const urlMatch = /(https?:\/\/[^\s]+)/.exec(line);
+          if (urlMatch) {
+            printedUrl = urlMatch[1];
+          }
+        },
+        openBrowser: () => {
+          browserOpened = true;
+        },
+        serveLoopback: () => {
+          loopbackStarted = true;
+          return {
+            port: 49_154,
+            waitForCallback: async () => ({}),
+            stop: () => undefined,
+          };
+        },
+        promptLine: async () => {
+          expect(printedUrl).toContain("mode=manual");
+          const pageRes = await fetchFn(printedUrl);
+          expect(pageRes.status).toBe(200);
+          const html = await pageRes.text();
+          const codeMatch = /<code id="auth-code">([^<]+)<\/code>/.exec(html);
+          expect(codeMatch).not.toBeNull();
+          return `  ${codeMatch![1]}  `;
+        },
+      },
+    );
+
+    expect(sshSuccess.exitCode).toBe(0);
+    expect(browserOpened).toBe(false);
+    expect(loopbackStarted).toBe(false);
+    const sshJson = JSON.parse(sshSuccess.stdout) as { actor: string };
+    expect(sshJson.actor).toBe("dev@localhost");
+
+    // --loopback overrides SSH auto-detection.
+    let capturedCallback: LoopbackCallbackResult = {};
+    const loopbackOverride = await runCliCapture(
+      ["--json", "--url", ADMIN_URL, "login", "--loopback"],
+      {
+        fetch: fetchFn,
+        configDir,
+        env: { SSH_CLIENT: "100.64.0.2 51234 22" },
+        serveLoopback: () => {
+          loopbackStarted = true;
+          return {
+            port: 49_155,
+            waitForCallback: async () => capturedCallback,
+            stop: () => undefined,
+          };
+        },
+        openBrowser: async (loginUrl) => {
+          const redirectRes = await fetchFn(loginUrl);
+          expect(redirectRes.status).toBe(302);
+          const loc = new URL(redirectRes.headers.get("Location")!);
+          capturedCallback = {
+            code: loc.searchParams.get("code") ?? undefined,
+            state: loc.searchParams.get("state") ?? undefined,
+          };
+        },
+      },
+    );
+    expect(loopbackOverride.exitCode).toBe(0);
+    expect(loopbackStarted).toBe(true);
+
+    // Passing both --manual and --loopback fails with usage error (exit 2).
+    const conflicting = await runCliCapture(
+      ["--json", "--url", ADMIN_URL, "login", "--manual", "--loopback"],
+      {
+        fetch: fetchFn,
+        configDir,
+        env: {},
+      },
+    );
+    expect(conflicting.exitCode).toBe(2);
+  });
+
   it("supports login --token and global env/flag overrides (--token, --job-token)", async () => {
     const { fetchFn } = createMockAdminHarness({
       cliToken: TEST_TOKEN,

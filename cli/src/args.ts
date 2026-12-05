@@ -69,6 +69,7 @@ export interface CliDeps {
   stdout?: (line: string) => void;
   stderr?: (line: string) => void;
   readStdin?: () => Promise<string>;
+  promptLine?: (promptText: string) => Promise<string>;
   openBrowser?: (url: string) => Promise<void> | void;
   runCommand?: CommandRunner;
   now?: () => Date;
@@ -83,6 +84,7 @@ export interface CliContext {
   cwd: string;
   fetchFn: typeof fetch;
   readStdin: () => Promise<string>;
+  promptLine: (promptText: string) => Promise<string>;
   openBrowser: (url: string) => Promise<void> | void;
   runCommand: CommandRunner;
   now: () => Date;

@@ -416,6 +416,73 @@ describe("CLI loopback auth, exchange, whoami, and logout revocation", () => {
       "auth.cli_token_revoked",
     ]);
   });
+
+  it("supports mode=manual on /auth/cli for SSH copy-paste login and validates mode parameters", async () => {
+    const { env, ctx } = createTestHarness({ DEV_AUTH_MODE: "1" });
+
+    // Reject unknown mode values and combining mode=manual with redirect_uri.
+    for (const badQuery of [
+      "state=s1&mode=invalid",
+      `state=s1&mode=manual&redirect_uri=${encodeURIComponent(LOOPBACK_CALLBACK)}`,
+    ]) {
+      const badRes = await worker.fetch(
+        new Request(`${BASE_URL}/auth/cli?${badQuery}`),
+        env,
+        ctx.asExecutionContext(),
+      );
+      expect(badRes.status).toBe(400);
+    }
+
+    // Valid manual mode returns HTML with a single-use code bound to state.
+    const state = "ssh-manual-state-123";
+    const manualRes = await worker.fetch(
+      new Request(`${BASE_URL}/auth/cli?state=${state}&mode=manual`),
+      env,
+      ctx.asExecutionContext(),
+    );
+    expect(manualRes.status).toBe(200);
+    expect(manualRes.headers.get("Content-Type")).toContain("text/html");
+    expect(manualRes.headers.get("Cache-Control")).toContain("no-store");
+    expect(manualRes.headers.get("Referrer-Policy")).toBe("no-referrer");
+
+    const html = await manualRes.text();
+    const match =
+      /<code id="auth-code">(tshop_code_[A-Za-z0-9_-]+)<\/code>/.exec(html);
+    expect(match).not.toBeNull();
+    const code = match![1];
+
+    // Exchange without redirectUri succeeds and issues a CLI token.
+    const exchangeRes = await worker.fetch(
+      new Request(`${BASE_URL}/api/auth/exchange`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ code, state }),
+      }),
+      env,
+      ctx.asExecutionContext(),
+    );
+    expect(exchangeRes.status).toBe(200);
+    const exchanged = await exchangeRes.json<{
+      token: string;
+      tokenId: string;
+      actor: string;
+      expiresAt: string;
+    }>();
+    expect(exchanged.token.startsWith("tshop_cli_")).toBe(true);
+    expect(exchanged.actor).toBe("dev@localhost");
+
+    // Replaying the manual auth code fails.
+    const replayRes = await worker.fetch(
+      new Request(`${BASE_URL}/api/auth/exchange`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ code, state }),
+      }),
+      env,
+      ctx.asExecutionContext(),
+    );
+    expect(replayRes.status).toBe(401);
+  });
 });
 
 describe("publish job_token and CI_CLIENT_RELEASE_TOKEN scoping", () => {

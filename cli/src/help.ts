@@ -35,24 +35,30 @@ EXAMPLES:
 const LOGIN_HELP = `tshop login — Authenticate CLI against the tShop Admin Worker
 
 USAGE:
-  tshop login [--no-open] [--timeout <seconds>]
+  tshop login [--no-open] [--manual | --loopback] [--timeout <seconds>]
   tshop --url <url> --token <token> login
 
 DESCRIPTION:
   Authenticates the CLI and writes credentials to <config-dir>/credentials.json
   with 0700 directory permissions and 0600 file permissions.
 
-  Two authentication flows are supported:
-  1. Browser loopback flow (default when no --token / TSHOP_TOKEN is supplied):
+  Three authentication flows are supported:
+  1. Browser loopback flow (default in local sessions):
      Starts an ephemeral HTTP callback server on 127.0.0.1:<port>/callback,
      opens <admin-url>/auth/cli (protected by Cloudflare Access in production,
      or auto-approved in local DEV_AUTH_MODE=1), exchanges the one-time auth
      code for a revocable CLI bearer token, and saves it locally.
-  2. Non-interactive token flow (when --token or TSHOP_TOKEN is set):
+  2. Manual code flow (auto-selected in SSH sessions or with --manual):
+     Prints <admin-url>/auth/cli?state=...&mode=manual so you can sign in from
+     any browser on another device, then paste the one-time code back into your
+     terminal. Works over SSH without port forwarding or open local ports.
+  3. Non-interactive token flow (when --token or TSHOP_TOKEN is set):
      Validates the token via GET /api/v1/whoami and saves it locally.
 
 OPTIONS:
   --no-open              Print the login URL without launching a browser.
+  --manual               Use copy-paste code login instead of a loopback server.
+  --loopback             Force loopback callback login even inside an SSH session.
   --timeout <seconds>    Callback wait timeout in seconds (default: 300).
 
 TARGET URL RESOLUTION:
@@ -60,6 +66,7 @@ TARGET URL RESOLUTION:
 
 EXAMPLES:
   tshop --url https://admin.tshop.example login
+  tshop --url https://admin.tshop.example login --manual
   tshop --url http://127.0.0.1:8787 login --no-open
   tshop --url https://admin.tshop.example --token "$TSHOP_TOKEN" login`;
 
@@ -956,8 +963,8 @@ EXHAUSTIVE COMMAND TREE:
                   Launch the local React Admin Console on http://127.0.0.1:4321.
 
   AUTHENTICATION
-    tshop login   [--no-open] [--timeout <sec>]
-                  Browser loopback login via /auth/cli, or save --token directly.
+    tshop login   [--no-open] [--manual | --loopback] [--timeout <sec>]
+                  Browser loopback or SSH manual-code login via /auth/cli, or --token.
     tshop logout  Revoke CLI bearer token on server and delete local credentials.
     tshop whoami  Show target URL, actor, authKind, authSource, expiry, and jobId.
 
