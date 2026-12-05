@@ -169,6 +169,7 @@ function buildStaticHeaders(
   headers.set("ETag", object.httpEtag);
   headers.set("Content-Length", String(object.size));
   applyCorsHeaders(headers);
+  headers.set("Access-Control-Expose-Headers", "ETag");
   return headers;
 }
 
@@ -180,6 +181,7 @@ function notModifiedResponse(
   headers.set("Cache-Control", target.cacheControl);
   headers.set("ETag", object.httpEtag);
   applyCorsHeaders(headers);
+  headers.set("Access-Control-Expose-Headers", "ETag");
   return new Response(null, { status: 304, headers });
 }
 

@@ -1,6 +1,10 @@
+import 'dart:async';
+
 import 'package:flutter/services.dart';
+import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:tshop/src/catalog/catalog_provider.dart';
 import 'package:tshop/src/input/input_providers.dart';
 import 'package:tshop/src/routing/app_router.dart';
 import 'package:tshop/src/theme/tshop_theme.dart';
@@ -15,6 +19,57 @@ class TshopApp extends HookConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final router = ref.watch(appRouterProvider);
     final padLayout = ref.watch(padButtonLayoutProvider);
+    final refreshInterval = ref.watch(catalogRefreshIntervalProvider);
+
+    useEffect(() {
+      Timer? periodicTimer;
+      final initialState = WidgetsBinding.instance.lifecycleState;
+      var lostFocus = initialState != null && initialState != AppLifecycleState.resumed;
+
+      void triggerBackgroundRefresh() {
+        unawaited(ref.read(catalogProvider.notifier).refresh(silent: true));
+      }
+
+      void startPeriodicTimer() {
+        periodicTimer?.cancel();
+        if (refreshInterval <= Duration.zero) {
+          return;
+        }
+        periodicTimer = Timer.periodic(refreshInterval, (_) {
+          triggerBackgroundRefresh();
+        });
+      }
+
+      void stopPeriodicTimer() {
+        periodicTimer?.cancel();
+        periodicTimer = null;
+      }
+
+      if (!lostFocus) {
+        startPeriodicTimer();
+      }
+
+      final lifecycleListener = AppLifecycleListener(
+        onStateChange: (state) {
+          if (state == AppLifecycleState.resumed) {
+            startPeriodicTimer();
+            if (lostFocus) {
+              lostFocus = false;
+              triggerBackgroundRefresh();
+            }
+          } else {
+            lostFocus = true;
+            stopPeriodicTimer();
+          }
+        },
+      );
+
+      return () {
+        stopPeriodicTimer();
+        lifecycleListener.dispose();
+      };
+    }, <Object?>[refreshInterval]);
+
     return PadLayoutScope(
       layout: padLayout,
       child: MaterialApp.router(
