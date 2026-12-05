@@ -1,0 +1,11 @@
+{
+  "server-fmt-typecheck": {
+    "Stop": [
+      {
+        "type": "command",
+        "command": "./scripts/after-agent-stop.sh --json",
+        "timeout": 180
+      }
+    ]
+  }
+}
