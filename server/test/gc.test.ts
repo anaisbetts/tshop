@@ -1,0 +1,341 @@
+import { sha256Hex } from "@tshop/shared";
+import type {
+  CreateAssetResponse,
+  CreateClientReleaseResponse,
+  CreateReleaseResponse,
+  DeleteAppResponse,
+  DeleteReleaseResponse,
+  MutateAppResponse,
+  RunGcResponse,
+} from "@tshop/shared";
+import { describe, expect, it } from "vite-plus/test";
+import worker from "../src/index";
+import { CURRENT_CLIENT_APK_POINTER_KEY } from "../src/routes/apk";
+import { createTestHarness } from "./mocks";
+import type { TestHarness } from "./mocks";
+
+const ADMIN_BASE = "https://admin.tshop.example";
+const CLI_TOKEN = "tshop_cli_gc_test_token";
+
+interface TestApk {
+  sha: string;
+  bytes: Uint8Array;
+}
+
+describe("GC & deletion cleanup", () => {
+  it("deletes unreferenced R2 APKs on release delete and R2 APKs + assets on app delete while preserving shared blobs", async () => {
+    const harness = createAuthedHarness();
+    await seedApp(harness, "org.example.one", "one");
+    await seedApp(harness, "org.example.two", "two");
+
+    const apkUnique = makeApk("unique-release");
+    const apkShared = makeApk("shared-release");
+    const apkActive = makeApk("active-release");
+    harness.apksBucket.seed(`${apkUnique.sha}.apk`, apkUnique.bytes);
+    harness.apksBucket.seed(`${apkShared.sha}.apk`, apkShared.bytes);
+    harness.apksBucket.seed(`${apkActive.sha}.apk`, apkActive.bytes);
+
+    const iconSha = "a".repeat(64);
+    const sharedIconSha = "b".repeat(64);
+    harness.assetsBucket.seed(`public/art/${iconSha}.webp`, "webp-one");
+    harness.assetsBucket.seed(`raw/org.example.one/icon.png`, "raw-one");
+    harness.assetsBucket.seed(
+      `public/art/${sharedIconSha}.webp`,
+      "webp-shared",
+    );
+    harness.assetsBucket.seed(`raw/shared/icon.png`, "raw-shared");
+
+    await apiJson<CreateAssetResponse>(
+      harness,
+      "POST",
+      "/api/admin/apps/org.example.one/assets",
+      {
+        kind: "icon",
+        rawR2Key: "raw/org.example.one/icon.png",
+        webpSha256: iconSha,
+        width: 512,
+        height: 512,
+        sourceUrl: "https://one.example/icon.png",
+        rightsBasis: "MIT",
+      },
+    );
+    await apiJson<CreateAssetResponse>(
+      harness,
+      "POST",
+      "/api/admin/apps/org.example.one/assets",
+      {
+        kind: "screenshot",
+        rawR2Key: "raw/shared/icon.png",
+        webpSha256: sharedIconSha,
+        width: 1920,
+        height: 1080,
+        sourceUrl: "https://one.example/shared.png",
+        rightsBasis: "MIT",
+      },
+    );
+    await apiJson<CreateAssetResponse>(
+      harness,
+      "POST",
+      "/api/admin/apps/org.example.two/assets",
+      {
+        kind: "icon",
+        rawR2Key: "raw/shared/icon.png",
+        webpSha256: sharedIconSha,
+        width: 512,
+        height: 512,
+        sourceUrl: "https://two.example/shared.png",
+        rightsBasis: "MIT",
+      },
+    );
+
+    const rUnique = await createRelease(harness, "org.example.one", 1, "1.0", [
+      apkUnique,
+    ]);
+    const rShared = await createRelease(harness, "org.example.one", 2, "2.0", [
+      apkShared,
+    ]);
+    await createRelease(harness, "org.example.one", 3, "3.0", [apkActive], {
+      promote: true,
+    });
+    // Also reference apkShared on org.example.two so deleting rShared must preserve it.
+    await createRelease(harness, "org.example.two", 1, "1.0", [apkShared], {
+      promote: true,
+    });
+
+    // Delete unique release -> R2 APK deleted.
+    const delUnique = await apiJson<DeleteReleaseResponse>(
+      harness,
+      "DELETE",
+      `/api/admin/apps/org.example.one/releases/${rUnique.id}`,
+    );
+    expect(delUnique.status).toBe(200);
+    expect(await harness.apksBucket.head(`${apkUnique.sha}.apk`)).toBeNull();
+
+    // Delete shared release -> R2 APK preserved because org.example.two still references it.
+    const delShared = await apiJson<DeleteReleaseResponse>(
+      harness,
+      "DELETE",
+      `/api/admin/apps/org.example.one/releases/${rShared.id}`,
+    );
+    expect(delShared.status).toBe(200);
+    expect(
+      await harness.apksBucket.head(`${apkShared.sha}.apk`),
+    ).not.toBeNull();
+
+    // Delete org.example.one -> active APK and unique art deleted, shared art and shared APK preserved.
+    const delApp = await apiJson<DeleteAppResponse>(
+      harness,
+      "DELETE",
+      "/api/admin/apps/org.example.one",
+      { reason: "Remove test app" },
+    );
+    expect(delApp.status).toBe(200);
+    expect(await harness.apksBucket.head(`${apkActive.sha}.apk`)).toBeNull();
+    expect(
+      await harness.apksBucket.head(`${apkShared.sha}.apk`),
+    ).not.toBeNull();
+    expect(
+      await harness.assetsBucket.head(`public/art/${iconSha}.webp`),
+    ).toBeNull();
+    expect(
+      await harness.assetsBucket.head("raw/org.example.one/icon.png"),
+    ).toBeNull();
+    expect(
+      await harness.assetsBucket.head(`public/art/${sharedIconSha}.webp`),
+    ).not.toBeNull();
+    expect(
+      await harness.assetsBucket.head("raw/shared/icon.png"),
+    ).not.toBeNull();
+  });
+
+  it("sweeps orphaned R2 APKs during GC while sparing fresh uploads, referenced APKs, and client/current.json", async () => {
+    const harness = createAuthedHarness();
+    await seedApp(harness, "org.example.app", "app");
+
+    const activeApk = makeApk("active-app-apk");
+    const clientApk = makeApk("client-apk");
+    const staleOrphan = makeApk("stale-orphan-apk");
+    const freshOrphan = makeApk("fresh-in-flight-upload");
+
+    harness.apksBucket.seed(`${activeApk.sha}.apk`, activeApk.bytes);
+    harness.apksBucket.seed(`${clientApk.sha}.apk`, clientApk.bytes);
+    harness.apksBucket.seed(
+      `${staleOrphan.sha}.apk`,
+      staleOrphan.bytes,
+      undefined,
+      {},
+      new Date("2026-01-01T00:00:00Z"),
+    );
+    harness.apksBucket.seed(
+      `${freshOrphan.sha}.apk`,
+      freshOrphan.bytes,
+      undefined,
+      {},
+      new Date(),
+    );
+
+    await createRelease(harness, "org.example.app", 1, "1.0", [activeApk], {
+      promote: true,
+    });
+    const clientRes = await apiJson<CreateClientReleaseResponse>(
+      harness,
+      "POST",
+      "/api/admin/client-releases",
+      {
+        versionCode: 1,
+        versionName: "0.1.0",
+        releasedAt: "2026-11-01T00:00:00Z",
+        changelog: ["Initial"],
+        sha256: clientApk.sha,
+        sizeBytes: clientApk.bytes.byteLength,
+        minSdk: 26,
+        upstreamUrl: "https://tshop.example/client-1.apk",
+        minSupportedVersionCode: 1,
+        setCurrent: true,
+      },
+    );
+    expect(clientRes.status).toBe(201);
+
+    const dryRun = await apiJson<RunGcResponse>(
+      harness,
+      "POST",
+      "/api/admin/gc",
+      {
+        dryRun: true,
+      },
+    );
+    expect(dryRun.status).toBe(200);
+    expect(dryRun.body.orphanedApkKeys).toEqual([`${staleOrphan.sha}.apk`]);
+    expect(
+      await harness.apksBucket.head(`${staleOrphan.sha}.apk`),
+    ).not.toBeNull();
+
+    const executed = await apiJson<RunGcResponse>(
+      harness,
+      "POST",
+      "/api/admin/gc",
+      { dryRun: false },
+    );
+    expect(executed.status).toBe(200);
+    expect(executed.body.orphanedApkKeys).toEqual([`${staleOrphan.sha}.apk`]);
+    expect(await harness.apksBucket.head(`${staleOrphan.sha}.apk`)).toBeNull();
+    expect(
+      await harness.apksBucket.head(`${freshOrphan.sha}.apk`),
+    ).not.toBeNull();
+    expect(
+      await harness.apksBucket.head(`${activeApk.sha}.apk`),
+    ).not.toBeNull();
+    expect(
+      await harness.apksBucket.head(`${clientApk.sha}.apk`),
+    ).not.toBeNull();
+    expect(
+      await harness.apksBucket.head(CURRENT_CLIENT_APK_POINTER_KEY),
+    ).not.toBeNull();
+  });
+});
+
+function createAuthedHarness(): TestHarness {
+  const harness = createTestHarness();
+  const now = new Date().toISOString();
+  const future = new Date(Date.now() + 86_400_000).toISOString();
+  harness.catalogDb.exec(`
+    INSERT INTO cli_tokens (id, token_hash, actor, label, created_at, expires_at)
+    VALUES ('tok-gc', '${sha256Hex(CLI_TOKEN)}', 'ops@tshop.example', 'gc-test', '${now}', '${future}');
+  `);
+  return harness;
+}
+
+async function apiJson<T>(
+  harness: TestHarness,
+  method: string,
+  path: string,
+  body?: unknown,
+): Promise<{ status: number; body: T }> {
+  const headers = new Headers({
+    Authorization: `Bearer ${CLI_TOKEN}`,
+    Accept: "application/json",
+  });
+  let serialized: string | undefined;
+  if (body !== undefined) {
+    headers.set("Content-Type", "application/json");
+    serialized = JSON.stringify(body);
+  }
+  const response = await worker.fetch(
+    new Request(`${ADMIN_BASE}${path}`, {
+      method,
+      headers,
+      body: serialized,
+    }),
+    harness.env,
+    harness.ctx.asExecutionContext(),
+  );
+  await harness.ctx.flush();
+  return {
+    status: response.status,
+    body: (await response.json()) as T,
+  };
+}
+
+async function seedApp(
+  harness: TestHarness,
+  packageName: string,
+  slug: string,
+): Promise<void> {
+  const res = await apiJson<MutateAppResponse>(
+    harness,
+    "POST",
+    "/api/admin/apps",
+    {
+      packageName,
+      slug,
+      rehostMode: "rehost",
+      name: slug,
+      summary: "Summary",
+      description: ["Description"],
+      publisher: "Publisher",
+      homepageUrl: "https://example.org",
+      primaryCategory: "utilities",
+      backdropColors: ["#112233"],
+      seedRank: 1,
+      licenseSpdx: "MIT",
+    },
+  );
+  expect(res.status).toBe(201);
+}
+
+async function createRelease(
+  harness: TestHarness,
+  packageName: string,
+  versionCode: number,
+  versionName: string,
+  apks: ReadonlyArray<TestApk>,
+  options: { promote?: boolean; state?: string; releasedAt?: string } = {},
+) {
+  const res = await apiJson<CreateReleaseResponse>(
+    harness,
+    "POST",
+    `/api/admin/apps/${encodeURIComponent(packageName)}/releases`,
+    {
+      versionCode,
+      versionName,
+      releasedAt: options.releasedAt ?? "2026-11-01T00:00:00Z",
+      promote: options.promote,
+      state: options.state,
+      variants: apks.map((apk) => ({
+        sha256: apk.sha,
+        sizeBytes: apk.bytes.byteLength,
+        abis: ["arm64-v8a"],
+        minSdk: 26,
+        targetSdk: 35,
+        upstreamUrl: `https://example.org/${apk.sha.slice(0, 8)}.apk`,
+      })),
+    },
+  );
+  expect(res.status).toBe(201);
+  return res.body.release;
+}
+
+function makeApk(seed: string): TestApk {
+  const bytes = new TextEncoder().encode(`PK\u0003\u0004${seed}`);
+  return { sha: sha256Hex(bytes), bytes };
+}

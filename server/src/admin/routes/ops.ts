@@ -8,7 +8,6 @@ import type {
   CreateClientReleaseResponse,
   DegradeMode,
   DeleteCapabilityTagResponse,
-  GcCandidate,
   GetDegradeSettingsResponse,
   ListAlertsResponse,
   ListAuditLogResponse,
@@ -17,7 +16,6 @@ import type {
   ListPublishHistoryResponse,
   ListTokensResponse,
   RevokeTokenResponse,
-  RunGcResponse,
   SetCurrentClientReleaseResponse,
   StoreRuntimeSettings,
   UpdateAlertResponse,
@@ -37,7 +35,6 @@ import {
   nowIso,
   parseJsonObjectBody,
   parseLimitParam,
-  parseOptionalJsonObjectBody,
   parsePositiveIntParam,
   queryAll,
   queryOne,
@@ -140,34 +137,6 @@ ON CONFLICT(key) DO UPDATE SET
   updated_by = excluded.updated_by,
   updated_at = excluded.updated_at`;
 
-const SELECT_GC_CANDIDATES_SQL = `SELECT
-  rv.id AS variant_id,
-  rv.release_id,
-  r.package_name,
-  rv.sha256,
-  rv.r2_key,
-  rv.r2_gc_after
-FROM release_variants rv
-JOIN releases r ON r.id = rv.release_id
-JOIN apps a ON a.package_name = r.package_name
-WHERE rv.r2_present = 1
-  AND rv.r2_gc_after IS NOT NULL
-  AND rv.r2_gc_after <= ?
-  AND (a.approved_release_id IS NULL OR rv.release_id != a.approved_release_id)
-  AND (a.previous_release_id IS NULL OR rv.release_id != a.previous_release_id)
-ORDER BY rv.r2_gc_after ASC, rv.id ASC`;
-
-const SELECT_ALL_PRESENT_VARIANT_KEYS_SQL = `SELECT id, r2_key
-FROM release_variants
-WHERE r2_present = 1`;
-
-const SELECT_ALL_CLIENT_RELEASE_KEYS_SQL = `SELECT r2_key
-FROM client_releases`;
-
-const MARK_VARIANT_GC_DELETED_SQL = `UPDATE release_variants
-SET r2_present = 0
-WHERE id = ?`;
-
 const SELECT_ALERT_BY_ID_SQL = `SELECT *
 FROM ops_alerts
 WHERE id = ?
@@ -200,15 +169,6 @@ const NON_PUBLISH_AUDIT_MUTATION_ACTIONS = new Set([
   "gc.run",
   "alert.update",
 ]);
-
-interface GcCandidateDbRow {
-  variant_id: number;
-  release_id: number;
-  package_name: string;
-  sha256: string;
-  r2_key: string;
-  r2_gc_after: string;
-}
 
 interface CliTokenListDbRow {
   id: string;
@@ -670,107 +630,6 @@ export async function handleDegradeSettings(
     default:
       return adminMethodNotAllowed("GET, PUT");
   }
-}
-
-export async function handleRunGc(
-  request: Request,
-  env: AdminEnv,
-  auth: AuthContext,
-): Promise<Response> {
-  if (request.method !== "POST") {
-    return adminMethodNotAllowed("POST");
-  }
-
-  const bodyResult = await parseOptionalJsonObjectBody(request);
-  if (!bodyResult.ok) {
-    return bodyResult.response;
-  }
-
-  const dryRunResult = readOptionalBoolean(bodyResult.value, "dryRun");
-  if (!dryRunResult.ok) {
-    return dryRunResult.response;
-  }
-  const dryRun = dryRunResult.value === true;
-
-  const now = nowIso();
-  const candidateRows = await queryAll<GcCandidateDbRow>(
-    env.CATALOG_DB,
-    SELECT_GC_CANDIDATES_SQL,
-    [now],
-  );
-
-  const candidates: Array<GcCandidate> = candidateRows.map((row) => ({
-    variantId: Number(row.variant_id),
-    releaseId: Number(row.release_id),
-    packageName: row.package_name,
-    sha256: row.sha256,
-    r2Key: row.r2_key,
-    r2GcAfter: row.r2_gc_after,
-  }));
-
-  if (dryRun) {
-    const payload: RunGcResponse = {
-      dryRun: true,
-      deletedCount: 0,
-      candidates,
-    };
-    return adminJson(payload, 200);
-  }
-
-  const candidateIds = new Set(candidates.map((item) => item.variantId));
-  const [presentVariants, clientKeys] = await Promise.all([
-    queryAll<{ id: number; r2_key: string }>(
-      env.CATALOG_DB,
-      SELECT_ALL_PRESENT_VARIANT_KEYS_SQL,
-    ),
-    queryAll<{ r2_key: string }>(
-      env.CATALOG_DB,
-      SELECT_ALL_CLIENT_RELEASE_KEYS_SQL,
-    ),
-  ]);
-
-  const protectedR2Keys = new Set<string>();
-  for (const row of presentVariants) {
-    if (!candidateIds.has(Number(row.id))) {
-      protectedR2Keys.add(row.r2_key);
-    }
-  }
-  for (const row of clientKeys) {
-    protectedR2Keys.add(row.r2_key);
-  }
-
-  const deletedR2Keys = new Set<string>();
-  for (const candidate of candidates) {
-    await executeSql(env.CATALOG_DB, MARK_VARIANT_GC_DELETED_SQL, [
-      candidate.variantId,
-    ]);
-    if (
-      !protectedR2Keys.has(candidate.r2Key) &&
-      !deletedR2Keys.has(candidate.r2Key)
-    ) {
-      await env.APKS_BUCKET.delete(candidate.r2Key);
-      deletedR2Keys.add(candidate.r2Key);
-    }
-  }
-
-  await recordAuditLog(env.CATALOG_DB, {
-    actor: auth.actor,
-    action: "gc.run",
-    targetType: "r2_apks",
-    targetId: "gc",
-    diff: {
-      candidateCount: candidates.length,
-      deletedObjects: [...deletedR2Keys],
-    },
-    createdAt: now,
-  });
-
-  const payload: RunGcResponse = {
-    dryRun: false,
-    deletedCount: candidates.length,
-    candidates,
-  };
-  return adminJson(payload, 200);
 }
 
 export async function handlePublishHistory(

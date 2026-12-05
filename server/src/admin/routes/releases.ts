@@ -48,6 +48,7 @@ import {
 } from "../mappers";
 import type { AppDbRow, ReleaseDbRow } from "../mappers";
 import { findActiveCertByFingerprint, insertActiveCert } from "./certs";
+import { deleteUnreferencedApkKeys } from "./gc";
 
 const SUPERSEDED_GC_GRACE_DAYS = 7;
 
@@ -544,6 +545,12 @@ export async function handleDeleteAppRelease(
     );
   }
 
+  const variantKeys = await queryAll<{ r2_key: string }>(
+    env.CATALOG_DB,
+    "SELECT DISTINCT r2_key FROM release_variants WHERE release_id = ? AND r2_present = 1",
+    [releaseId],
+  );
+
   await executeSql(
     env.CATALOG_DB,
     "DELETE FROM release_variants WHERE release_id = ?",
@@ -555,6 +562,11 @@ export async function handleDeleteAppRelease(
     [releaseId, packageName],
   );
 
+  const deletedR2Keys = await deleteUnreferencedApkKeys(
+    env,
+    new Set(variantKeys.map((row) => row.r2_key)),
+  );
+
   await recordAuditLog(env.CATALOG_DB, {
     actor: auth.actor,
     action: "release.delete",
@@ -564,6 +576,7 @@ export async function handleDeleteAppRelease(
       packageName,
       versionCode: releaseRow.version_code,
       versionName: releaseRow.version_name,
+      deletedR2Keys,
     },
   });
 

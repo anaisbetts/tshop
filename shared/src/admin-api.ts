@@ -765,6 +765,7 @@ export interface RunGcResponse {
   dryRun: boolean;
   deletedCount: number;
   candidates: Array<GcCandidate>;
+  orphanedApkKeys?: Array<string>;
 }
 
 export interface ListPublishHistoryQuery {

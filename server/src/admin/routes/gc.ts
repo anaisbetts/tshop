@@ -1,0 +1,335 @@
+import type { GcCandidate, RunGcResponse } from "@tshop/shared";
+import { isValidArtFilename, isValidSha256 } from "@tshop/shared";
+import type { AdminEnv } from "../../types";
+import { recordAuditLog } from "../audit";
+import type { AuthContext } from "../auth";
+import {
+  adminJson,
+  adminMethodNotAllowed,
+  executeSql,
+  nowIso,
+  parseOptionalJsonObjectBody,
+  queryAll,
+  queryOne,
+  readOptionalBoolean,
+} from "../http";
+
+const APK_KEY_PATTERN = /^[a-f0-9]{64}\.apk$/;
+const PUBLIC_ART_PREFIX = "public/art/";
+const ORPHAN_APK_GRACE_MS = 60 * 60 * 1000;
+
+const SELECT_GC_CANDIDATES_SQL = `SELECT
+  rv.id AS variant_id,
+  rv.release_id,
+  r.package_name,
+  rv.sha256,
+  rv.r2_key,
+  rv.r2_gc_after
+FROM release_variants rv
+JOIN releases r ON r.id = rv.release_id
+JOIN apps a ON a.package_name = r.package_name
+WHERE rv.r2_present = 1
+  AND rv.r2_gc_after IS NOT NULL
+  AND rv.r2_gc_after <= ?
+  AND (a.approved_release_id IS NULL OR rv.release_id != a.approved_release_id)
+  AND (a.previous_release_id IS NULL OR rv.release_id != a.previous_release_id)
+ORDER BY rv.r2_gc_after ASC, rv.id ASC`;
+
+const SELECT_ALL_PRESENT_VARIANT_KEYS_SQL = `SELECT id, r2_key
+FROM release_variants
+WHERE r2_present = 1`;
+
+const SELECT_ALL_CLIENT_RELEASE_KEYS_SQL = `SELECT r2_key
+FROM client_releases`;
+
+const SELECT_PRESENT_VARIANT_BY_KEY_SQL = `SELECT id
+FROM release_variants
+WHERE r2_key = ?
+  AND r2_present = 1
+LIMIT 1`;
+
+const SELECT_CLIENT_RELEASE_BY_KEY_SQL = `SELECT id
+FROM client_releases
+WHERE r2_key = ?
+LIMIT 1`;
+
+const SELECT_ALL_ASSET_REFS_SQL = `SELECT raw_r2_key, webp_sha256, thumb_webp_sha256
+FROM app_assets`;
+
+const MARK_VARIANT_GC_DELETED_SQL = `UPDATE release_variants
+SET r2_present = 0
+WHERE id = ?`;
+
+interface GcCandidateDbRow {
+  variant_id: number;
+  release_id: number;
+  package_name: string;
+  sha256: string;
+  r2_key: string;
+  r2_gc_after: string;
+}
+
+export interface AssetKeySourceRow {
+  raw_r2_key: string;
+  webp_sha256: string;
+  thumb_webp_sha256: string | null;
+}
+
+export async function handleRunGc(
+  request: Request,
+  env: AdminEnv,
+  auth: AuthContext,
+): Promise<Response> {
+  if (request.method !== "POST") {
+    return adminMethodNotAllowed("POST");
+  }
+
+  const bodyResult = await parseOptionalJsonObjectBody(request);
+  if (!bodyResult.ok) {
+    return bodyResult.response;
+  }
+
+  const dryRunResult = readOptionalBoolean(bodyResult.value, "dryRun");
+  if (!dryRunResult.ok) {
+    return dryRunResult.response;
+  }
+  const dryRun = dryRunResult.value === true;
+
+  const now = nowIso();
+  const nowMs = Date.parse(now);
+  const candidateRows = await queryAll<GcCandidateDbRow>(
+    env.CATALOG_DB,
+    SELECT_GC_CANDIDATES_SQL,
+    [now],
+  );
+
+  const candidates: Array<GcCandidate> = candidateRows.map((row) => ({
+    variantId: Number(row.variant_id),
+    releaseId: Number(row.release_id),
+    packageName: row.package_name,
+    sha256: row.sha256,
+    r2Key: row.r2_key,
+    r2GcAfter: row.r2_gc_after,
+  }));
+
+  const candidateIds = new Set(candidates.map((item) => item.variantId));
+  const candidateR2Keys = new Set(candidates.map((item) => item.r2Key));
+
+  const [presentVariants, clientKeys] = await Promise.all([
+    queryAll<{ id: number; r2_key: string }>(
+      env.CATALOG_DB,
+      SELECT_ALL_PRESENT_VARIANT_KEYS_SQL,
+    ),
+    queryAll<{ r2_key: string }>(
+      env.CATALOG_DB,
+      SELECT_ALL_CLIENT_RELEASE_KEYS_SQL,
+    ),
+  ]);
+
+  const protectedR2Keys = new Set<string>();
+  for (const row of presentVariants) {
+    if (!candidateIds.has(Number(row.id))) {
+      protectedR2Keys.add(row.r2_key);
+    }
+  }
+  for (const row of clientKeys) {
+    protectedR2Keys.add(row.r2_key);
+  }
+
+  const orphanedApkKeys = await findOrphanedApkKeys(
+    env.APKS_BUCKET,
+    protectedR2Keys,
+    candidateR2Keys,
+    nowMs - ORPHAN_APK_GRACE_MS,
+  );
+
+  if (dryRun) {
+    const payload: RunGcResponse = {
+      dryRun: true,
+      deletedCount: 0,
+      candidates,
+      orphanedApkKeys,
+    };
+    return adminJson(payload, 200);
+  }
+
+  const deletedR2Keys = new Set<string>();
+  for (const candidate of candidates) {
+    await executeSql(env.CATALOG_DB, MARK_VARIANT_GC_DELETED_SQL, [
+      candidate.variantId,
+    ]);
+    if (
+      !protectedR2Keys.has(candidate.r2Key) &&
+      !deletedR2Keys.has(candidate.r2Key)
+    ) {
+      await env.APKS_BUCKET.delete(candidate.r2Key);
+      deletedR2Keys.add(candidate.r2Key);
+    }
+  }
+
+  for (const orphanKey of orphanedApkKeys) {
+    if (!deletedR2Keys.has(orphanKey)) {
+      await env.APKS_BUCKET.delete(orphanKey);
+      deletedR2Keys.add(orphanKey);
+    }
+  }
+
+  await recordAuditLog(env.CATALOG_DB, {
+    actor: auth.actor,
+    action: "gc.run",
+    targetType: "r2_apks",
+    targetId: "gc",
+    diff: {
+      candidateCount: candidates.length,
+      deletedObjects: [...deletedR2Keys],
+      deletedOrphanedApkKeys: orphanedApkKeys,
+    },
+    createdAt: now,
+  });
+
+  const payload: RunGcResponse = {
+    dryRun: false,
+    deletedCount: candidates.length,
+    candidates,
+    orphanedApkKeys,
+  };
+  return adminJson(payload, 200);
+}
+
+export async function deleteUnreferencedApkKeys(
+  env: AdminEnv,
+  candidateKeys: ReadonlySet<string>,
+): Promise<Array<string>> {
+  const deleted: Array<string> = [];
+  for (const r2Key of candidateKeys) {
+    const [presentVariant, clientRelease] = await Promise.all([
+      queryOne<{ id: number }>(
+        env.CATALOG_DB,
+        SELECT_PRESENT_VARIANT_BY_KEY_SQL,
+        [r2Key],
+      ),
+      queryOne<{ id: number }>(
+        env.CATALOG_DB,
+        SELECT_CLIENT_RELEASE_BY_KEY_SQL,
+        [r2Key],
+      ),
+    ]);
+    if (presentVariant === null && clientRelease === null) {
+      await env.APKS_BUCKET.delete(r2Key);
+      deleted.push(r2Key);
+    }
+  }
+  return deleted.sort();
+}
+
+export async function deleteUnreferencedAssetKeys(
+  env: AdminEnv,
+  candidateKeys: ReadonlySet<string>,
+): Promise<Array<string>> {
+  if (candidateKeys.size === 0) {
+    return [];
+  }
+
+  const remainingRows = await queryAll<AssetKeySourceRow>(
+    env.CATALOG_DB,
+    SELECT_ALL_ASSET_REFS_SQL,
+  );
+  const referencedKeys = new Set<string>();
+  for (const row of remainingRows) {
+    for (const key of collectAssetKeysFromRow(row)) {
+      referencedKeys.add(key);
+    }
+  }
+
+  const deleted: Array<string> = [];
+  for (const key of candidateKeys) {
+    if (!referencedKeys.has(key)) {
+      await env.ASSETS_BUCKET.delete(key);
+      deleted.push(key);
+    }
+  }
+  return deleted.sort();
+}
+
+export function collectAssetKeysFromRow(row: AssetKeySourceRow): Array<string> {
+  const keys: Array<string> = [];
+  const webpKey = resolveArtR2Key(row.webp_sha256);
+  if (webpKey !== null) {
+    keys.push(webpKey);
+  }
+  const thumbKey = resolveArtR2Key(row.thumb_webp_sha256);
+  if (thumbKey !== null) {
+    keys.push(thumbKey);
+  }
+  const rawKey = row.raw_r2_key.trim();
+  if (rawKey.length > 0) {
+    keys.push(rawKey);
+  }
+  return keys;
+}
+
+async function findOrphanedApkKeys(
+  bucket: R2Bucket,
+  protectedR2Keys: ReadonlySet<string>,
+  candidateR2Keys: ReadonlySet<string>,
+  cutoffMs: number,
+): Promise<Array<string>> {
+  const objects = await listAllR2Objects(bucket);
+  const orphans: Array<string> = [];
+  for (const object of objects) {
+    if (!APK_KEY_PATTERN.test(object.key)) {
+      continue;
+    }
+    if (protectedR2Keys.has(object.key) || candidateR2Keys.has(object.key)) {
+      continue;
+    }
+    if (object.uploaded.getTime() > cutoffMs) {
+      continue;
+    }
+    orphans.push(object.key);
+  }
+  return orphans.sort();
+}
+
+export async function listAllR2Objects(
+  bucket: R2Bucket,
+  prefix?: string,
+): Promise<Array<R2Object>> {
+  const objects: Array<R2Object> = [];
+  let cursor: string | undefined;
+
+  while (true) {
+    const options: R2ListOptions = {};
+    if (prefix !== undefined) {
+      options.prefix = prefix;
+    }
+    if (cursor !== undefined) {
+      options.cursor = cursor;
+    }
+    const page = await bucket.list(options);
+    objects.push(...page.objects);
+    if (!page.truncated || page.cursor === undefined) {
+      break;
+    }
+    cursor = page.cursor;
+  }
+
+  return objects;
+}
+
+function resolveArtR2Key(value: string | null | undefined): string | null {
+  if (typeof value !== "string") {
+    return null;
+  }
+  const normalized = value.trim().toLowerCase();
+  if (normalized.length === 0) {
+    return null;
+  }
+  if (isValidArtFilename(normalized)) {
+    return `${PUBLIC_ART_PREFIX}${normalized}`;
+  }
+  if (isValidSha256(normalized)) {
+    return `${PUBLIC_ART_PREFIX}${normalized}.webp`;
+  }
+  return null;
+}

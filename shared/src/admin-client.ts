@@ -1229,7 +1229,9 @@ function isRunGcResponse(value: unknown): value is RunGcResponse {
     isPlainRecord(value) &&
     typeof value.dryRun === "boolean" &&
     typeof value.deletedCount === "number" &&
-    Array.isArray(value.candidates)
+    Array.isArray(value.candidates) &&
+    (value.orphanedApkKeys === undefined ||
+      Array.isArray(value.orphanedApkKeys))
   );
 }
 

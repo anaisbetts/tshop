@@ -33,6 +33,7 @@ import {
   handleDumpAsset,
   handleRestoreCheckBlobs,
 } from "./routes/dump";
+import { handleRunGc } from "./routes/gc";
 import {
   handleAlertItem,
   handleAlertsCollection,
@@ -44,7 +45,6 @@ import {
   handleOverview,
   handlePublishHistory,
   handleRevokeToken,
-  handleRunGc,
   handleSetCurrentClientRelease,
   handleTokensCollection,
 } from "./routes/ops";

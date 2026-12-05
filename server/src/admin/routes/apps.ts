@@ -49,6 +49,12 @@ import {
   mapAppRow,
 } from "../mappers";
 import type { AppAssetDbRow, AppCertDbRow, AppDbRow } from "../mappers";
+import {
+  collectAssetKeysFromRow,
+  deleteUnreferencedApkKeys,
+  deleteUnreferencedAssetKeys,
+} from "./gc";
+import type { AssetKeySourceRow } from "./gc";
 
 const DELIST_GC_GRACE_DAYS = 7;
 
@@ -1003,6 +1009,27 @@ async function deleteApp(
   }
 
   const now = nowIso();
+  const [variantRows, assetRows] = await Promise.all([
+    queryAll<VariantKeyRow>(
+      env.CATALOG_DB,
+      SELECT_PRESENT_VARIANTS_FOR_APP_SQL,
+      [packageName],
+    ),
+    queryAll<AssetKeySourceRow>(
+      env.CATALOG_DB,
+      "SELECT raw_r2_key, webp_sha256, thumb_webp_sha256 FROM app_assets WHERE package_name = ?",
+      [packageName],
+    ),
+  ]);
+
+  const candidateApkKeys = new Set(variantRows.map((row) => row.r2_key));
+  const candidateAssetKeys = new Set<string>();
+  for (const asset of assetRows) {
+    for (const key of collectAssetKeysFromRow(asset)) {
+      candidateAssetKeys.add(key);
+    }
+  }
+
   await executeSql(
     env.CATALOG_DB,
     "UPDATE apps SET approved_release_id = NULL, previous_release_id = NULL WHERE package_name = ?",
@@ -1047,6 +1074,11 @@ async function deleteApp(
     packageName,
   ]);
 
+  const [deletedApkKeys, deletedAssetKeys] = await Promise.all([
+    deleteUnreferencedApkKeys(env, candidateApkKeys),
+    deleteUnreferencedAssetKeys(env, candidateAssetKeys),
+  ]);
+
   const deletedApp = mapAppRow(existingRow);
   await recordAuditLog(env.CATALOG_DB, {
     actor: auth.actor,
@@ -1054,7 +1086,12 @@ async function deleteApp(
     targetType: "app",
     targetId: packageName,
     reason: reasonResult.value,
-    diff: { packageName, deletedApp: toJsonObject(deletedApp) },
+    diff: {
+      packageName,
+      deletedApp: toJsonObject(deletedApp),
+      deletedApkKeys,
+      deletedAssetKeys,
+    },
     createdAt: now,
   });
 

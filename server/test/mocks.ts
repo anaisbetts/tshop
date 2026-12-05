@@ -27,6 +27,7 @@ interface StoredR2Entry {
   etag: string;
   httpEtag: string;
   httpMetadata: R2HTTPMetadata;
+  uploaded: Date;
 }
 
 interface PendingMultipartUpload {
@@ -85,6 +86,7 @@ export class MockR2Bucket {
     body: Uint8Array | string,
     etag?: string,
     httpMetadata: R2HTTPMetadata = {},
+    uploaded: Date = new Date("2026-04-01T00:00:00Z"),
   ): StoredR2Entry {
     const bytes =
       typeof body === "string" ? new TextEncoder().encode(body) : body;
@@ -94,6 +96,7 @@ export class MockR2Bucket {
       etag: rawEtag,
       httpEtag: `"${rawEtag}"`,
       httpMetadata,
+      uploaded,
     };
     this.store.set(key, entry);
     return entry;
@@ -532,7 +535,7 @@ function buildR2Object(
     etag: entry.etag,
     httpEtag: entry.httpEtag,
     checksums: { toJSON: () => ({}) },
-    uploaded: new Date("2026-04-01T00:00:00Z"),
+    uploaded: entry.uploaded,
     httpMetadata: entry.httpMetadata,
     customMetadata: {},
     range,
