@@ -4,8 +4,11 @@ import type {
   CreateReleaseVariantInput,
   DeleteReleaseResponse,
   JsonValue,
+  ListQuarantinedReleasesResponse,
   ListReleasesResponse,
   PromoteReleaseResponse,
+  QuarantinedReleaseItem,
+  RejectReleaseResponse,
   ReleaseState,
   RollbackAppResponse,
 } from "@tshop/shared";
@@ -23,6 +26,7 @@ import {
   nowIso,
   parseJsonObjectBody,
   parseOptionalJsonObjectBody,
+  queryAll,
   queryOne,
   readJsonObjectField,
   readLocalizedString,
@@ -96,6 +100,17 @@ RETURNING *`;
 const MARK_RELEASE_ROLLED_BACK_SQL = `UPDATE releases
 SET state = 'rolled_back', superseded_at = ?
 WHERE id = ?`;
+
+const MARK_RELEASE_REJECTED_SQL = `UPDATE releases
+SET state = 'rejected'
+WHERE id = ?
+  AND package_name = ?
+RETURNING *`;
+
+const SELECT_QUARANTINED_RELEASES_SQL = `SELECT *
+FROM releases
+WHERE state = 'quarantined'
+ORDER BY created_at DESC, id DESC`;
 
 const STAMP_RELEASE_VARIANTS_GC_SQL = `UPDATE release_variants
 SET r2_gc_after = ?
@@ -255,6 +270,144 @@ export async function handlePromoteAppRelease(
     release,
     previousReleaseId,
   };
+  return adminJson(payload, 200);
+}
+
+export async function handleRejectAppRelease(
+  request: Request,
+  env: AdminEnv,
+  auth: AuthContext,
+  packageName: string,
+  releaseId: number,
+): Promise<Response> {
+  if (request.method !== "POST") {
+    return adminMethodNotAllowed("POST");
+  }
+
+  const appRow = await getAppRow(env.CATALOG_DB, packageName);
+  if (appRow === null) {
+    return adminError("not_found", `App "${packageName}" not found.`, 404);
+  }
+
+  const releaseRow = await queryOne<ReleaseDbRow>(
+    env.CATALOG_DB,
+    SELECT_RELEASE_BY_ID_SQL,
+    [releaseId, packageName],
+  );
+  if (releaseRow === null) {
+    return adminError(
+      "not_found",
+      `Release ${releaseId} not found for "${packageName}".`,
+      404,
+    );
+  }
+
+  if (releaseRow.state !== "candidate" && releaseRow.state !== "quarantined") {
+    return adminError(
+      "conflict",
+      `Release ${releaseId} is in state "${releaseRow.state}"; only candidate or quarantined releases can be rejected.`,
+      409,
+    );
+  }
+
+  const bodyResult = await parseJsonObjectBody(request);
+  if (!bodyResult.ok) {
+    return bodyResult.response;
+  }
+
+  const reasonResult = readRequiredReason(bodyResult.value);
+  if (!reasonResult.ok) {
+    return reasonResult.response;
+  }
+
+  const now = nowIso();
+  const updated = await queryOne<ReleaseDbRow>(
+    env.CATALOG_DB,
+    MARK_RELEASE_REJECTED_SQL,
+    [releaseId, packageName],
+  );
+  if (updated === null) {
+    return adminError("internal_error", "Failed to reject release.", 500);
+  }
+
+  const release = await loadReleaseWithVariantsById(env.CATALOG_DB, updated);
+  await recordAuditLog(env.CATALOG_DB, {
+    actor: auth.actor,
+    action: "release.reject",
+    targetType: "release",
+    targetId: String(release.id),
+    reason: reasonResult.value,
+    diff: {
+      packageName,
+      previousState: releaseRow.state,
+      state: "rejected",
+      versionCode: release.versionCode,
+      versionName: release.versionName,
+    },
+    createdAt: now,
+  });
+
+  const payload: RejectReleaseResponse = { release };
+  return adminJson(payload, 200);
+}
+
+export async function handleListQuarantinedReleases(
+  request: Request,
+  env: AdminEnv,
+): Promise<Response> {
+  if (request.method !== "GET") {
+    return adminMethodNotAllowed("GET");
+  }
+
+  const releaseRows = await queryAll<ReleaseDbRow>(
+    env.CATALOG_DB,
+    SELECT_QUARANTINED_RELEASES_SQL,
+  );
+  if (releaseRows.length === 0) {
+    const payload: ListQuarantinedReleasesResponse = { releases: [] };
+    return adminJson(payload, 200);
+  }
+
+  const [appRows, iconRows] = await Promise.all([
+    queryAll<AppDbRow>(env.CATALOG_DB, "SELECT * FROM apps"),
+    queryAll<{ package_name: string; webp_sha256: string }>(
+      env.CATALOG_DB,
+      "SELECT package_name, webp_sha256 FROM app_assets WHERE kind = 'icon'",
+    ),
+  ]);
+
+  const appByPkg = new Map(
+    appRows.map((row) => [row.package_name, mapAppRow(row)]),
+  );
+  const iconByPkg = new Map(
+    iconRows.map((row) => [row.package_name, row.webp_sha256]),
+  );
+
+  const items: Array<QuarantinedReleaseItem> = [];
+  for (const row of releaseRows) {
+    const app = appByPkg.get(row.package_name);
+    if (app === undefined) {
+      continue;
+    }
+    const release = await loadReleaseWithVariantsById(env.CATALOG_DB, row);
+    items.push({
+      release,
+      app: {
+        packageName: app.packageName,
+        slug: app.slug,
+        name: app.name,
+        primaryCategory: app.primaryCategory,
+        status: app.status,
+        rehostMode: app.rehostMode,
+        backdropColors: app.backdropColors,
+        backdropAngle: app.backdropAngle,
+        iconScale: app.iconScale,
+        iconWebpSha256: iconByPkg.get(app.packageName) ?? null,
+      },
+    });
+  }
+
+  const payload: ListQuarantinedReleasesResponse = { releases: items };
   return adminJson(payload, 200);
 }
 

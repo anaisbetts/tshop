@@ -1,7 +1,8 @@
 # tShop v1 server architecture
 
-> Catalog storage, analytics, release watching, signing, and agent-assisted
-> ingest — built on Cloudflare Workers, D1, R2, Pages, and `boat.dev`.
+> Catalog storage, analytics, release validation, signing, and unified Worker
+> runtime — built on Cloudflare Workers, D1, R2, and a local `tshop` CLI /
+> Admin Console (with future scheduled jobs via `boat.dev`).
 
 This document is the infrastructure and backend architecture plan deferred by
 [01-prd.md](01-prd.md), [02-screens.md](02-screens.md),
@@ -17,93 +18,94 @@ apps are ingested and maintained day to day.
 
 The runtime contract from [02-screens.md](02-screens.md) stays intact: **the
 client has no live catalog API.** At runtime, handhelds fetch static, signed
-files from Cloudflare Pages and download immutable APKs through a single
-completion-counting Worker in front of R2. Everything dynamic—curation,
-agent-assisted ingest, release watching, APK validation, signing, and
-publishing—happens behind the scenes between Cloudflare D1 and ephemeral
-`boat.dev` Linux sandboxes.
+files (`/pointer.json`, `/catalog/*`, `/art/*`, `/stats/*`) and download
+immutable APKs (`/apk/*`, `/tshop.apk`) from a **single unified Void Worker**
+(`tshop.dev` in production, `staging.tshop.dev` in staging, `127.0.0.1:8787` in
+local dev) backed by R2 and D1. Day-to-day curation, artwork transcoding, APK
+validation, Ed25519 signing, and publishing (`admin-r2`) run locally via the
+`tshop` CLI and `tshop admin` console (see [07-admin-console.md](07-admin-console.md)).
+Unattended scheduled jobs (6-hour release watching and daily stats/backup
+publishes) are deferred and will run as fire-and-forget `boat.dev` VMs
+triggered by a Cloudflare Cron executing the same `tshop` CLI commands against
+`/api/admin/*`.
 
 ```mermaid
 flowchart TB
     subgraph Client["Handheld / Web Demo"]
         App["tShop Flutter Client"]
-        Browser["External Browser (Stats)"]
+        Browser["External Browser (Stats / Demo)"]
     end
 
-    subgraph Edge["Cloudflare Edge (Public Runtime)"]
-        Pages["Cloudflare Pages\npointer.json · catalog-<sha>.json\nstats.html · stats.json · WebP art"]
-        DlWorker["Download Worker (dl.tshop...)\nFixedLengthStream · Range 206\nCount full 200s only"]
+    subgraph Local["Operator Machine (127.0.0.1)"]
+        AdminUi["tshop admin (Local Console)\n& tshop CLI"]
+        Op["1Password (op)\nEd25519 Signing Keys"]
+    end
+
+    subgraph Edge["Unified Void Worker (tshop.dev / staging.tshop.dev)"]
+        Public["Public Storefront & Downloads\n/ · /demo · /pointer.json · /catalog/* · /art/*\n/stats/* · /apk/* · /tshop.apk"]
+        CliAuth["/auth/cli\n(Path-scoped Cloudflare Access)"]
+        AdminApi["/api/admin/* & /api/auth/*\n(Bearer Token Auth only)"]
         CdnDegrade["Emergency Degrade Host (cdn.tshop...)\nCached R2 · Uncounted (off by default)"]
     end
 
-    subgraph Control["Cloudflare Control Plane"]
-        Access["Cloudflare Access (Zero Trust)"]
-        AdminWorker["Admin & Orchestrator Worker\n(admin.tshop...)"]
-        KillCron["Hourly Kill-Switch Cron\n(GraphQL -> WAF block)"]
+    subgraph Storage["Cloudflare Storage"]
         CatalogD1[("D1: tshop-catalog\n(Authoritative source of truth)")]
         AnalyticsD1[("D1: tshop-analytics\n(Completions only)")]
         ApkR2[("R2: tshop-apks (private)\n<sha256>.apk (N and N-1)")]
-        AssetR2[("R2: tshop-assets (private)\nRaw art · WebP archive · D1 backups")]
-        Email["Email Alerting\n(Cloudflare Email Service / API)"]
+        AssetR2[("R2: tshop-assets (private)\nPublished catalog/art · Raw art · D1 backups")]
     end
 
-    subgraph Boat["boat.dev Sandboxes (Billed per second, stopped when idle)"]
-        WorkerBoat["tshop-worker Snapshot\nUbuntu · aapt2 · apksigner · libvips\nChrome · gh · Adapters · Agent"]
-        SignerBoat["tshop-signer Snapshot (Locked Down)\nMinimal Ubuntu · Ed25519 Private Key\nNo browsers · No scrapers · No agents"]
+    subgraph FutureCron["Future Scheduled Automation"]
+        CronBoat["Fire-and-forget Boat Cron\n(runs tshop CLI commands)"]
     end
 
-    App -- "Static GET + ETag/304" --> Pages
-    App -- "GET /apk/<sha>.apk?r=install|update" --> DlWorker
+    App -- "Static GET + ETag/304" --> Public
+    App -- "GET /apk/<sha>.apk?r=install|update" --> Public
     App -. "Emergency degrade only" .-> CdnDegrade
-    Browser --> Pages
+    Browser --> Public
 
-    DlWorker -- "Stream bytes" --> ApkR2
-    DlWorker -- "Upsert (sha256, day, intent)" --> AnalyticsD1
+    Public <--> AssetR2
+    Public -- "Stream bytes" --> ApkR2
+    Public -- "Upsert (sha256, day, intent)" --> AnalyticsD1
     CdnDegrade -. "Cached read" .-> ApkR2
 
-    Access --> AdminWorker
-    AdminWorker <--> CatalogD1
-    AdminWorker -- "Read counts" --> AnalyticsD1
-    AdminWorker <--> AssetR2
-    AdminWorker -- "Alert emails" --> Email
-    KillCron -- "WAF rule + alert" --> Email
+    AdminUi -- "Interactive login" --> CliAuth
+    AdminUi -- "Bearer cli_token" --> AdminApi
+    AdminUi -- "Sign pointer.json" --> Op
+    CronBoat -. "Future: Bearer token" .-> AdminApi
 
-    AdminWorker -- "Dispatch ingest / watch / art jobs" --> WorkerBoat
-    WorkerBoat -- "Upload APKs & art" --> ApkR2
-    WorkerBoat -- "Upload raw/WebP art" --> AssetR2
-    WorkerBoat -- "Job-scoped token callback" --> AdminWorker
-
-    AdminWorker -- "Dispatch publish job" --> SignerBoat
-    SignerBoat -- "Verify APKs exist" --> ApkR2
-    SignerBoat -- "Read art & write D1 backup" --> AssetR2
-    SignerBoat -- "Sign pointer.json & wrangler pages deploy" --> Pages
-    SignerBoat -- "Publish receipt callback" --> AdminWorker
+    AdminApi <--> CatalogD1
+    AdminApi -- "Read counts" --> AnalyticsD1
+    AdminApi <--> ApkR2
+    AdminApi <--> AssetR2
 ```
 
 ### Trust boundaries
 
-Four strict isolation boundaries keep a bug or compromise in one layer from
-reaching the rest:
+Three practical isolation boundaries protect the runtime and signing pipeline:
 
-1. **Public download Worker has zero catalog access.** `dl.tshop...` holds only
-   a read binding to `tshop-apks` and a write binding to `tshop-analytics`. It
-   cannot read or mutate `tshop-catalog`, cannot invoke `boat.dev`, and has no
-   signing keys.
-2. **Untrusted scraping/APK inspection never touches signing keys.**
-   `tshop-worker` runs HTML scrapers, `aapt2`, `apksigner`, Chrome, and AI
-   ingest agents on untrusted upstream inputs. It never holds the Ed25519
-   signing key and never holds direct D1 credentials—it reports results back to
-   `admin.tshop...` using a single-use, job-scoped callback token (15-minute
-   TTL) that can only update the job it was issued for.
-3. **Signing happens in a separate, stripped-down `boat.dev` image.**
-   `tshop-signer` contains no browsers, scrapers, or agent harnesses, and uses
-   a separate scoped Boat API token so a compromised worker sandbox cannot fork
-   or inspect it. Its Ed25519 private key is provided via Boat secrets (or a
-   dedicated locked snapshot), and it enforces independent publish invariants
-   before signing anything.
-4. **Admin UI and API sit behind Cloudflare Access.** Every request to
-   `admin.tshop...` (outside signed job callbacks) requires a valid Cloudflare
-   Access JWT verified by the Admin Worker.
+1. **Unified Worker with Bearer-gated Admin API** *(consciously relaxes an
+   earlier separate-Worker split between `/apk/*` and `CATALOG_DB` in favor of
+   100% staging/production parity on a single Void Worker)*:
+   - Public storefront & download routes (`/`, `/demo`, `/pointer.json`,
+     `/catalog/*`, `/art/*`, `/apk/*`, `/tshop.apk`, `/stats/*`) read only from
+     `ASSETS_BUCKET`, `APKS_BUCKET`, and `ANALYTICS_DB` and never touch
+     `CATALOG_DB`.
+   - `/api/admin/*` accepts only validated Bearer tokens (`cli_token`,
+     `ci_client_release`) — or loopback `DEV_AUTH_MODE=1` in local dev — and
+     never accepts browser cookies.
+   - `/auth/cli` sits behind a path-scoped Cloudflare Access rule
+     (`staging.tshop.dev/auth/cli` / `tshop.dev/auth/cli`) and only issues
+     short-lived single-use codes redeemed at `/api/auth/exchange`.
+2. **Ed25519 signing keys never enter Cloudflare:** The Worker, D1, and R2
+   never hold signing private keys. Catalog signing happens locally via
+   1Password (`op`) on `tshop publish` / `tshop admin` (or via a dedicated
+   signing secret in CI / future signing sandbox), enforcing all 6 publish
+   invariants before signing `pointer.json`.
+3. **Deterministic APK & artwork processing:** `aapt2`, `apksigner`, all 11
+   validation gates, and `Bun.Image` WebP transcoding run locally inside `cli/`
+   (or in a future ephemeral `boat.dev` sandbox for scheduled runs), never in
+   the Cloudflare Worker or browser.
 
 ---
 

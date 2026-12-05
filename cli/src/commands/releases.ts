@@ -1,5 +1,6 @@
 import type {
   AddCertRequest,
+  AdminClient,
   CreateReleaseRequest,
   CreateReleaseVariantInput,
   Localized,
@@ -23,7 +24,6 @@ import {
   requireStringFlag,
 } from "../args";
 import type { CliContext } from "../args";
-import type { AdminClient } from "../client";
 import { getHelpText } from "../help";
 import { formatBytes, formatTable, printResult } from "../output";
 import type { PreparedClientApk } from "./ops";
@@ -47,6 +47,9 @@ export async function handleReleases(
       return;
     case "promote":
       await handleReleasesPromote(ctx, rest);
+      return;
+    case "reject":
+      await handleReleasesReject(ctx, rest);
       return;
     case "rollback":
       await handleReleasesRollback(ctx, rest);
@@ -469,6 +472,33 @@ async function handleReleasesPromote(
     response,
     (res) =>
       `Promoted release #${res.release.id} (${res.release.versionName}) for ${packageName}.`,
+  );
+}
+
+async function handleReleasesReject(
+  ctx: CliContext,
+  argv: ReadonlyArray<string>,
+): Promise<void> {
+  const parsed = parseCommandArgs(argv, {
+    reason: { type: "string" },
+  });
+  const packageName = requirePositional(parsed, 0, "package");
+  const releaseId = parsePositiveIntegerValue(
+    requirePositional(parsed, 1, "release-id"),
+    "release-id",
+  );
+  const reason = requireStringFlag(parsed, "reason");
+
+  const client = await ctx.getClient();
+  const response = await client.rejectRelease(packageName, releaseId, {
+    reason,
+  });
+
+  printResult(
+    ctx.output,
+    response,
+    (res) =>
+      `Rejected release #${res.release.id} (${res.release.versionName}) for ${packageName}.`,
   );
 }
 

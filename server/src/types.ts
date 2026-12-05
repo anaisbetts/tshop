@@ -1,6 +1,5 @@
 /**
- * Public download Worker bindings.
- * Enforces Trust Boundary #1: strictly ZERO `CATALOG_DB` binding.
+ * Download handler bindings.
  */
 export interface DlEnv {
   ANALYTICS_DB: D1Database;
@@ -9,7 +8,7 @@ export interface DlEnv {
 }
 
 /**
- * Admin & orchestrator Worker bindings.
+ * Unified tShop Worker bindings (public storefront, downloads, and Bearer-gated Admin API).
  */
 export interface AdminEnv {
   CATALOG_DB: D1Database;
@@ -20,13 +19,8 @@ export interface AdminEnv {
   CF_ACCESS_AUD?: string;
   CI_CLIENT_RELEASE_TOKEN?: string;
   DEV_AUTH_MODE?: string;
-  TSHOP_ADMIN_HOSTS?: string;
-  TSHOP_ADMIN_ORIGIN?: string;
 }
 
-/**
- * Combined local development Worker bindings.
- */
 export type Env = AdminEnv;
 
 /**

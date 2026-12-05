@@ -7,30 +7,23 @@
     "dev": "vp dev --host 0.0.0.0 --port 8787",
     "build": "vp build",
     "build:staging": "bun run build && bun run scripts/assemble-staging-assets.ts",
-    "deploy": "bun run deploy:dl && bun run deploy:admin",
-    "deploy:dl": "wrangler deploy --config wrangler.dl.jsonc",
-    "deploy:admin": "wrangler deploy --config wrangler.admin.jsonc",
     "deploy:staging": "bun run build:staging && wrangler deploy --config wrangler.staging.jsonc",
-    "fate:generate": "vp exec fate generate",
-    "prepare:void": "vp exec void prepare && vp exec fate generate",
+    "prepare:void": "vp exec void prepare",
     "check": "vp check",
     "fmt": "vp fmt",
     "lint": "vp lint",
     "typecheck": "tsc --noEmit",
     "test": "vp test run",
-    "db:migrate": "wrangler d1 migrations apply tshop-catalog --local --config wrangler.admin.jsonc && wrangler d1 migrations apply tshop-analytics --local --config wrangler.admin.jsonc",
+    "db:migrate": "bun run prepare:void && wrangler d1 migrations apply tshop-catalog --local --config .void-wrangler.jsonc && wrangler d1 migrations apply tshop-analytics --local --config .void-wrangler.jsonc",
     "db:migrate:staging": "wrangler d1 migrations apply tshop-catalog-staging --remote --config wrangler.staging.jsonc && wrangler d1 migrations apply tshop-analytics-staging --remote --config wrangler.staging.jsonc",
     "seed": "bun run scripts/seed.ts"
   },
   "dependencies": {
-    "@nkzw/fate": "^2.3.0",
     "@tshop/shared": "workspace:*",
     "@void/react": "^1.12.2",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "react-fate": "^2.3.0",
-    "void": "^1.12.2",
-    "void-fate": "^2.3.0"
+    "void": "^1.12.2"
   },
   "devDependencies": {
     "@cloudflare/oxlint-config": "^0.2.0",

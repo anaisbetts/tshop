@@ -53,7 +53,7 @@ self-updated across three isolated channels.
 | `minClientVersionCode` floor | Ignored | Enforced | Enforced |
 | Android APK signing | Debug keystore (local) | Release keystore (`ANDROID_KEYSTORE_*`) | Release keystore (`ANDROID_KEYSTORE_*`) |
 | Build trigger | Local `./flutterw run` / `--debug` | GitHub Actions push to `main` (or `workflow_dispatch`) | GitHub Actions `release: [published]` |
-| Publish destination | None (developer runs locally) | `https://staging.tshop.dev` (`admin-r2`) | `https://tshop.dev` (Pages / production pipeline) |
+| Publish destination | None (developer runs locally) | `https://staging.tshop.dev` (`admin-r2`) | `https://tshop.dev` (`admin-r2`) |
 
 ---
 
@@ -180,11 +180,10 @@ client self-updates are managed separately from catalog apps in D1's
 
 ### Scoped CI authentication (`CI_CLIENT_RELEASE_TOKEN`)
 
-`admin.staging.tshop.dev/api/admin/*` runs directly on the Cloudflare Worker
-(Cloudflare Access protects `admin.staging.tshop.dev`, with a Bypass policy on
-`admin.staging.tshop.dev/api/*` so Bearer tokens reach the Worker). Interactive
-`cli_tokens` expire after 30 days, and `job_tokens` are publish-only (blocked on
-APK uploads and `client_releases`).
+`staging.tshop.dev/api/admin/*` (and `tshop.dev/api/admin/*`) run directly on
+the unified Cloudflare Worker. Cloudflare Access protects **only** `/auth/cli`
+(no `/api/*` Bypass policy is needed), so Bearer tokens reach `/api/admin/*`
+directly. Interactive `cli_tokens` expire after 30 days.
 
 To support unattended, least-privilege CI releases:
 
@@ -221,10 +220,8 @@ For direct sideloading from a browser or device (without parsing
 When a client release is marked current (`POST /api/admin/client-releases` with
 `setCurrent: true`, or `POST /api/admin/client-releases/:versionCode/set-current`),
 the admin handler writes a small JSON pointer at `client/current.json` in
-`APKS_BUCKET` (`{ sha256, versionCode, versionName }`). Both the combined
-staging/dev Worker (`server/src/index.ts`) and the isolated download Worker
-(`server/src/dl-worker.ts`, preserving Trust Boundary #1 with zero `CATALOG_DB`
-binding) stream the current client APK directly with:
+`APKS_BUCKET` (`{ sha256, versionCode, versionName }`). The unified Void Worker
+streams the current client APK directly with:
 
 - `Content-Type: application/vnd.android.package-archive`
 - `Content-Disposition: attachment; filename="tshop-<versionName>.apk"`
@@ -262,7 +259,7 @@ flowchart LR
    - Downloads the staging APK, computes its SHA-256, and registers it:
      ```bash
      bun run cli/src/bin.ts \
-       --url https://admin.staging.tshop.dev \
+       --url https://staging.tshop.dev \
        --token "$TSHOP_STAGING_CI_TOKEN" \
        store client add "$APK_PATH" \
        --upstream-url "https://staging.tshop.dev/apk/${APK_SHA256}.apk" \
@@ -273,7 +270,7 @@ flowchart LR
    - Publishes the updated staging catalog and signed `pointer.json` to R2:
      ```bash
      bun run cli/src/bin.ts \
-       --url https://admin.staging.tshop.dev \
+       --url https://staging.tshop.dev \
        --token "$TSHOP_STAGING_CI_TOKEN" \
        publish \
        --target admin-r2 \
@@ -298,11 +295,9 @@ When production `tshop.dev` infrastructure is ready:
      `upstreamUrl` points to the immutable GitHub Release download URL (honoring
      Privacy Mode without touching `tshop.dev`).
    - Registers the APK via `tshop store client add --set-current` against
-     production Admin API using a production `CI_CLIENT_RELEASE_TOKEN`.
-   - Triggers a production catalog publish through the production signing
-     pipeline (`tshop-signer` or production publish job — production Ed25519
-     private key need not reside in GitHub Actions if `tshop-signer` handles
-     production signing).
+     `https://tshop.dev` using a production `CI_CLIENT_RELEASE_TOKEN`.
+   - Publishes the production catalog snapshot to `https://tshop.dev` using
+     `tshop publish --target admin-r2` with the production signing key.
 
 ---
 

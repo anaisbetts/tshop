@@ -1,5 +1,9 @@
 import { readFile } from "node:fs/promises";
-import type { AssetKind } from "@tshop/shared";
+import type {
+  AssetKind,
+  AssetMetadataUpdateInput,
+  ReorderAppAssetsRequest,
+} from "@tshop/shared";
 import {
   CliUsageError,
   parseCommandArgs,
@@ -29,6 +33,9 @@ export async function handleAssets(
       return;
     case "add":
       await handleAssetsAdd(ctx, rest);
+      return;
+    case "reorder":
+      await handleAssetsReorder(ctx, rest);
       return;
     case "remove":
       await handleAssetsRemove(ctx, rest);
@@ -140,6 +147,64 @@ async function handleAssetsAdd(
     (res) =>
       `Added ${res.asset.kind} asset #${res.asset.id} for ${packageName} (${res.asset.width}x${res.asset.height}, webp ${res.asset.webpSha256.slice(0, 12)}${res.asset.thumbWebpSha256 ? `, thumb ${res.asset.thumbWebpSha256.slice(0, 12)}` : ""}).`,
   );
+}
+
+async function handleAssetsReorder(
+  ctx: CliContext,
+  argv: ReadonlyArray<string>,
+): Promise<void> {
+  const parsed = parseCommandArgs(argv, {
+    "asset-id": { type: "string" },
+    "source-url": { type: "string" },
+    rights: { type: "string" },
+  });
+  const packageName = requirePositional(parsed, 0, "package");
+  const screenshotIds = parsed.positionals
+    .slice(1)
+    .map((raw, idx) => parsePositiveIntegerValue(raw, `asset-id[${idx}]`));
+
+  const metadataAssetId = parsed.strings["asset-id"]
+    ? parsePositiveIntegerValue(parsed.strings["asset-id"], "--asset-id")
+    : undefined;
+  const sourceUrl = parsed.strings["source-url"];
+  const rightsBasis = parsed.strings.rights;
+
+  const updates: Array<AssetMetadataUpdateInput> | undefined =
+    metadataAssetId !== undefined ? [{ assetId: metadataAssetId }] : undefined;
+  if (updates !== undefined) {
+    if (sourceUrl !== undefined) {
+      updates[0].sourceUrl = sourceUrl;
+    }
+    if (rightsBasis !== undefined) {
+      updates[0].rightsBasis = rightsBasis;
+    }
+  }
+
+  if (
+    screenshotIds.length === 0 &&
+    (updates === undefined ||
+      (sourceUrl === undefined && rightsBasis === undefined))
+  ) {
+    throw new CliUsageError(
+      "Provide ordered screenshot <asset-id...> arguments and/or --asset-id with --source-url/--rights.",
+    );
+  }
+
+  const request: ReorderAppAssetsRequest = {};
+  if (screenshotIds.length > 0) {
+    request.assetIds = screenshotIds;
+  }
+  if (updates !== undefined) {
+    request.updates = updates;
+  }
+
+  const client = await ctx.getClient();
+  const response = await client.reorderAssets(packageName, request);
+
+  printResult(ctx.output, response, (res) => {
+    const shots = res.assets.filter((asset) => asset.kind === "screenshot");
+    return `Updated assets for ${packageName} (${shots.length} screenshot(s) ordered).`;
+  });
 }
 
 async function handleAssetsRemove(

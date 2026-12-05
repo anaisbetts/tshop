@@ -1,5 +1,9 @@
 #!/usr/bin/env bun
-import { PublishInvariantError } from "@tshop/shared";
+import {
+  AdminApiError,
+  AdminClient,
+  PublishInvariantError,
+} from "@tshop/shared";
 import type {
   AdminErrorCode,
   InvariantViolation,
@@ -13,7 +17,7 @@ import type {
   CommandRunOptions,
   CommandRunResult,
 } from "./args";
-import { AdminApiError, AdminClient } from "./client";
+import { handleAdmin } from "./commands/admin";
 import { handleApps } from "./commands/apps";
 import { handleAssets } from "./commands/assets";
 import { handleLogin, handleLogout, handleWhoami } from "./commands/auth";
@@ -117,6 +121,9 @@ export async function runCli(
     };
 
     switch (command) {
+      case "admin":
+        await handleAdmin(ctx, commandArgs);
+        return 0;
       case "login":
         await handleLogin(ctx, commandArgs);
         return 0;

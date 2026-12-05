@@ -1,6 +1,5 @@
 import cloudflare from "@cloudflare/oxlint-config/vite-plus";
 import { voidReact } from "@void/react/plugin";
-import { fate } from "react-fate/vite";
 import { defineConfig } from "vite-plus";
 import { voidPlugin } from "void";
 
@@ -10,17 +9,9 @@ const WRANGLER_PERSIST_DIR = ".wrangler/state";
 const isTest = process.env.NODE_ENV === "test" || Boolean(process.env.VITEST);
 
 export default defineConfig({
-  environments: {
-    void_worker: {
-      optimizeDeps: {
-        exclude: ["void-fate"],
-      },
-    },
-  },
   fmt: {
     ignorePatterns: [
       "dist/**",
-      ".fate/**",
       ".void/**",
       ".wrangler/**",
       ".cloudflare/**",
@@ -44,7 +35,6 @@ export default defineConfig({
     ignorePatterns: [
       ...(cloudflare.ignorePatterns ?? []),
       "**/dist/**",
-      "**/.fate/**",
       "**/.void/**",
       "**/.wrangler/**",
       "**/.cloudflare/**",
@@ -75,10 +65,6 @@ export default defineConfig({
   plugins: isTest
     ? []
     : [
-        fate({
-          module: "./src/fate/server.ts",
-          transport: "void",
-        }),
         voidPlugin({
           persistTo: WRANGLER_PERSIST_DIR,
         }),
@@ -89,9 +75,6 @@ export default defineConfig({
     cors: false,
     host: DEV_HOST,
     port: DEV_PORT,
-  },
-  ssr: {
-    noExternal: ["void-fate"],
   },
   test: {
     include: ["test/**/*.test.ts"],

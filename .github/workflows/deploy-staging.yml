@@ -153,7 +153,7 @@ jobs:
             --file "$RUNNER_TEMP/staging-web-demo.tar.gz" \
             --content-type application/gzip
 
-      - name: Generate Void and Fate types
+      - name: Generate Void types
         run: bun run --cwd server prepare:void
 
       - name: Build staging server and assemble assets
@@ -195,45 +195,43 @@ jobs:
             echo "Root attempt $attempt failed; retrying..."
             sleep 3
           done
-          for blocked_path in /admin /auth/cli /api/auth/whoami; do
-            for attempt in 1 2 3 4 5; do
-              blocked_status="$(curl -s -o /dev/null -w '%{http_code}' "https://staging.tshop.dev${blocked_path}" || true)"
-              if [[ "$blocked_status" == "404" ]]; then
-                echo "Staging public host blocks ${blocked_path} (HTTP 404)"
-                break
-              fi
-              if [[ "$attempt" -eq 5 ]]; then
-                echo "::error::Staging public host ${blocked_path} check failed (expected 404, got $blocked_status)"
-                exit 1
-              fi
-              echo "Blocked ${blocked_path} attempt $attempt got HTTP $blocked_status; retrying..."
-              sleep 3
-            done
-          done
           for attempt in 1 2 3 4 5; do
-            admin_status="$(curl -s -o /dev/null -w '%{http_code}' https://admin.staging.tshop.dev/ || true)"
-            if [[ "$admin_status" == "401" || "$admin_status" == "302" ]]; then
-              echo "Admin subdomain Cloudflare Access gate check passed (HTTP $admin_status)"
+            admin_page_status="$(curl -s -o /dev/null -w '%{http_code}' https://staging.tshop.dev/admin || true)"
+            if [[ "$admin_page_status" == "404" ]]; then
+              echo "Staging /admin check passed (HTTP 404 — hosted admin UI removed)"
               break
             fi
             if [[ "$attempt" -eq 5 ]]; then
-              echo "::error::Admin subdomain gate check failed (expected 302 or 401, got $admin_status)"
+              echo "::error::Staging /admin check failed (expected 404, got $admin_page_status)"
               exit 1
             fi
-            echo "Admin subdomain gate attempt $attempt got HTTP $admin_status; retrying..."
+            echo "/admin attempt $attempt got HTTP $admin_page_status; retrying..."
             sleep 3
           done
           for attempt in 1 2 3 4 5; do
-            admin_api_status="$(curl -s -o /dev/null -w '%{http_code}' https://admin.staging.tshop.dev/api/auth/whoami || true)"
-            if [[ "$admin_api_status" == "401" ]]; then
-              echo "Admin subdomain /api/* bypass check passed (HTTP 401 from Worker)"
+            auth_cli_status="$(curl -s -o /dev/null -w '%{http_code}' https://staging.tshop.dev/auth/cli || true)"
+            if [[ "$auth_cli_status" == "302" || "$auth_cli_status" == "401" ]]; then
+              echo "Staging /auth/cli Cloudflare Access gate check passed (HTTP $auth_cli_status)"
               break
             fi
             if [[ "$attempt" -eq 5 ]]; then
-              echo "::error::Admin subdomain /api/auth/whoami check failed (expected 401 from Worker, got $admin_api_status)"
+              echo "::error::Staging /auth/cli gate check failed (expected 302 or 401, got $auth_cli_status)"
               exit 1
             fi
-            echo "Admin API attempt $attempt got HTTP $admin_api_status; retrying..."
+            echo "/auth/cli attempt $attempt got HTTP $auth_cli_status; retrying..."
+            sleep 3
+          done
+          for attempt in 1 2 3 4 5; do
+            admin_api_status="$(curl -s -o /dev/null -w '%{http_code}' https://staging.tshop.dev/api/auth/whoami || true)"
+            if [[ "$admin_api_status" == "401" ]]; then
+              echo "Staging /api/auth/whoami Bearer gate check passed (HTTP 401 from Worker)"
+              break
+            fi
+            if [[ "$attempt" -eq 5 ]]; then
+              echo "::error::Staging /api/auth/whoami check failed (expected 401 from Worker, got $admin_api_status)"
+              exit 1
+            fi
+            echo "/api/auth/whoami attempt $attempt got HTTP $admin_api_status; retrying..."
             sleep 3
           done
           for attempt in 1 2 3 4 5; do

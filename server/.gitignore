@@ -1,7 +1,6 @@
 node_modules/
 .wrangler/
 .seed-cache/
-.fate/
 .void/
 .void-wrangler.jsonc
 .cloudflare/

@@ -22,6 +22,7 @@ import {
   isValidSha256,
 } from "@tshop/shared";
 import type {
+  AdminClient,
   CatalogDumpManifest,
   CatalogRestoreResponse,
   DumpAnalyticsTableName,
@@ -41,7 +42,6 @@ import {
   requirePositional,
 } from "../args";
 import type { CliContext } from "../args";
-import type { AdminClient } from "../client";
 import { getHelpText } from "../help";
 import { formatBytes, printResult } from "../output";
 

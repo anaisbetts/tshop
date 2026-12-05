@@ -1,7 +1,11 @@
 import { readFile } from "node:fs/promises";
 import { normalizeLocalizedString } from "@tshop/shared";
-import type { JsonObject, JsonValue, Localized } from "@tshop/shared";
-import type { AdminClient } from "./client";
+import type {
+  AdminClient,
+  JsonObject,
+  JsonValue,
+  Localized,
+} from "@tshop/shared";
 import type { GlobalCliOptions, ResolvedConnection } from "./config";
 import type { OutputWriter } from "./output";
 

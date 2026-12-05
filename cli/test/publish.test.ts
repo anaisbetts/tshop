@@ -3,6 +3,7 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
+  AdminClient,
   DEV_PUBLIC_KEY_BASE64,
   derivePublicKeyBase64,
   generateEd25519KeyPair,
@@ -10,6 +11,8 @@ import {
   verifyPointer,
 } from "@tshop/shared";
 import type { Pointer } from "@tshop/shared";
+import { downloadUrlToTempFile } from "../src/apk/upload";
+import { preflightCatalog, runPublishWorkflow } from "../src/commands/publish";
 import { isLoopbackUrl } from "../src/config";
 import { createMockAdminHarness, runCliCapture } from "./mock-admin-server";
 import type { MockAdminState } from "./mock-admin-server";
@@ -609,6 +612,92 @@ describe("tshop publish end-to-end pipeline", () => {
         }
       ).publicKeyBase64,
     ).toBe(stagingCreated.publicKeyBase64);
+
+    // 7. Reverse fallback: apex/staging host (<host>) also finds a legacy admin.<host> 1Password item.
+    const apexFallbackPubkeyRes = await runCliCapture(
+      ["--json", "publish", "keys", "pubkey", "--op", "https://tshop.example"],
+      {
+        fetch: fetchFn,
+        configDir: join(tempDir, "cfg"),
+        env: {},
+        runCommand: mockOpRunner,
+      },
+    );
+    expect(apexFallbackPubkeyRes.exitCode).toBe(0);
+    expect(
+      (
+        JSON.parse(apexFallbackPubkeyRes.stdout) as {
+          publicKeyBase64: string;
+        }
+      ).publicKeyBase64,
+    ).toBe(created.publicKeyBase64);
+  });
+
+  it("runs preflightCatalog with 6-invariant checklist, shelf preview, and progress events", async () => {
+    const { fetchFn, state } = createMockAdminHarness({ cliToken: TEST_TOKEN });
+    seedPublishableApp(state);
+    const client = new AdminClient({
+      baseUrl: LOCAL_ADMIN_URL,
+      token: TEST_TOKEN,
+      fetchFn,
+    });
+
+    const preflight = await preflightCatalog(client, {
+      generatedAt: "2026-12-03T12:00:00.000Z",
+    });
+    expect(preflight.ok).toBe(true);
+    expect(preflight.invariants).toHaveLength(6);
+    expect(preflight.invariants.every((inv) => inv.ok)).toBe(true);
+    expect(preflight.entryCount).toBe(1);
+    expect(preflight.verifiedApkCount).toBe(1);
+    expect(preflight.shelves).toHaveLength(1);
+    expect(preflight.shelves[0]?.entries[0]?.packageName).toBe(
+      "org.example.emu",
+    );
+
+    const steps: Array<string> = [];
+    const result = await runPublishWorkflow({
+      client,
+      targetUrl: LOCAL_ADMIN_URL,
+      cwd: tempDir,
+      env: {},
+      runCommand: async () => ({ exitCode: 0, stdout: "", stderr: "" }),
+      generatedAt: "2026-12-03T12:05:00.000Z",
+      onProgress: (ev) => {
+        steps.push(ev.step);
+      },
+    });
+    expect(result.dryRun).toBe(false);
+    expect(steps).toEqual([
+      "bundle",
+      "compile",
+      "verify_apks",
+      "invariants",
+      "stats",
+      "signing",
+      "deploy",
+      "receipt",
+    ]);
+
+    // Verify downloadUrlToTempFile streams bytes safely and cleans up.
+    const downloaded = await downloadUrlToTempFile(
+      "https://example.org/test.apk",
+      {
+        fetchFn: async () =>
+          new Response(new Uint8Array([1, 2, 3, 4]), {
+            status: 200,
+            headers: {
+              "Content-Type": "application/vnd.android.package-archive",
+              "Content-Length": "4",
+            },
+          }),
+      },
+    );
+    expect(downloaded.sizeBytes).toBe(4);
+    expect(await readFile(downloaded.filePath)).toEqual(
+      Buffer.from([1, 2, 3, 4]),
+    );
+    await downloaded.cleanup();
   });
 });
 

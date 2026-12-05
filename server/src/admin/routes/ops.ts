@@ -1,6 +1,9 @@
 import type {
+  AdminCliToken,
+  AdminOverviewResponse,
   AlertSeverity,
   AlertStatus,
+  CliTokenStatus,
   CreateCapabilityTagResponse,
   CreateClientReleaseResponse,
   DegradeMode,
@@ -12,10 +15,13 @@ import type {
   ListCapabilityTagsResponse,
   ListClientReleasesResponse,
   ListPublishHistoryResponse,
+  ListTokensResponse,
+  RevokeTokenResponse,
   RunGcResponse,
   SetCurrentClientReleaseResponse,
   StoreRuntimeSettings,
   UpdateAlertResponse,
+  UpdateCapabilityTagResponse,
   UpdateDegradeSettingsResponse,
 } from "@tshop/shared";
 import { isValidSha256 } from "@tshop/shared";
@@ -32,6 +38,7 @@ import {
   parseJsonObjectBody,
   parseLimitParam,
   parseOptionalJsonObjectBody,
+  parsePositiveIntParam,
   queryAll,
   queryOne,
   readLocalizedString,
@@ -161,11 +168,6 @@ const MARK_VARIANT_GC_DELETED_SQL = `UPDATE release_variants
 SET r2_present = 0
 WHERE id = ?`;
 
-const SELECT_PUBLISH_HISTORY_SQL = `SELECT *
-FROM publish_history
-ORDER BY generated_at DESC, id DESC
-LIMIT ?`;
-
 const SELECT_ALERT_BY_ID_SQL = `SELECT *
 FROM ops_alerts
 WHERE id = ?
@@ -176,6 +178,29 @@ SET status = ?, resolved_at = ?
 WHERE id = ?
 RETURNING *`;
 
+const SELECT_CLI_TOKENS_SQL = `SELECT id, actor, label, created_at, expires_at, last_used_at, revoked_at
+FROM cli_tokens
+ORDER BY created_at DESC`;
+
+const SELECT_CLI_TOKEN_BY_ID_SQL = `SELECT id, actor, label, created_at, expires_at, last_used_at, revoked_at
+FROM cli_tokens
+WHERE id = ?
+LIMIT 1`;
+
+const REVOKE_CLI_TOKEN_BY_ID_SQL = `UPDATE cli_tokens
+SET revoked_at = ?
+WHERE id = ?
+  AND revoked_at IS NULL
+RETURNING id`;
+
+const NON_PUBLISH_AUDIT_MUTATION_ACTIONS = new Set([
+  "publish.receipt",
+  "auth.cli_token_issued",
+  "auth.cli_token_revoked",
+  "gc.run",
+  "alert.update",
+]);
+
 interface GcCandidateDbRow {
   variant_id: number;
   release_id: number;
@@ -183,6 +208,202 @@ interface GcCandidateDbRow {
   sha256: string;
   r2_key: string;
   r2_gc_after: string;
+}
+
+interface CliTokenListDbRow {
+  id: string;
+  actor: string;
+  label: string | null;
+  created_at: string;
+  expires_at: string;
+  last_used_at: string | null;
+  revoked_at: string | null;
+}
+
+export async function handleOverview(
+  request: Request,
+  env: AdminEnv,
+): Promise<Response> {
+  if (request.method !== "GET") {
+    return adminMethodNotAllowed("GET");
+  }
+
+  const [
+    appCounts,
+    quarantinedRow,
+    alertCounts,
+    latestPublishRow,
+    latestAuditRows,
+  ] = await Promise.all([
+    queryAll<{ status: string; count: number }>(
+      env.CATALOG_DB,
+      "SELECT status, COUNT(*) AS count FROM apps GROUP BY status",
+    ),
+    queryOne<{ count: number }>(
+      env.CATALOG_DB,
+      "SELECT COUNT(*) AS count FROM releases WHERE state = 'quarantined'",
+    ),
+    queryAll<{ severity: string; count: number }>(
+      env.CATALOG_DB,
+      "SELECT severity, COUNT(*) AS count FROM ops_alerts WHERE status != 'resolved' GROUP BY severity",
+    ),
+    queryOne<PublishHistoryDbRow>(
+      env.CATALOG_DB,
+      "SELECT * FROM publish_history ORDER BY generated_at DESC, id DESC LIMIT 1",
+    ),
+    queryAll<{ action: string; created_at: string }>(
+      env.CATALOG_DB,
+      "SELECT action, created_at FROM audit_log ORDER BY created_at DESC, id DESC LIMIT 50",
+    ),
+  ]);
+
+  let published = 0;
+  let draft = 0;
+  let delisted = 0;
+  for (const row of appCounts) {
+    const count = Number(row.count);
+    if (row.status === "published") {
+      published = count;
+    } else if (row.status === "draft") {
+      draft = count;
+    } else if (row.status === "delisted") {
+      delisted = count;
+    }
+  }
+
+  let critical = 0;
+  let warning = 0;
+  let info = 0;
+  for (const row of alertCounts) {
+    const count = Number(row.count);
+    if (row.severity === "critical") {
+      critical = count;
+    } else if (row.severity === "warning") {
+      warning = count;
+    } else if (row.severity === "info") {
+      info = count;
+    }
+  }
+
+  const latestPublish =
+    latestPublishRow === null ? null : mapPublishHistoryRow(latestPublishRow);
+  const latestMutationRow = latestAuditRows.find(
+    (row) => !NON_PUBLISH_AUDIT_MUTATION_ACTIONS.has(row.action),
+  );
+  const latestMutationAt = latestMutationRow?.created_at ?? null;
+  const hasUnpublishedChanges =
+    latestPublish === null
+      ? published > 0 || latestMutationAt !== null
+      : latestMutationAt !== null &&
+        latestMutationAt > latestPublish.generatedAt;
+
+  const payload: AdminOverviewResponse = {
+    apps: {
+      total: published + draft + delisted,
+      published,
+      draft,
+      delisted,
+    },
+    quarantinedReleasesCount: Number(quarantinedRow?.count ?? 0),
+    openAlerts: {
+      total: critical + warning + info,
+      critical,
+      warning,
+      info,
+    },
+    latestPublish,
+    latestMutationAt,
+    hasUnpublishedChanges,
+  };
+  return adminJson(payload, 200);
+}
+
+export async function handleTokensCollection(
+  request: Request,
+  env: AdminEnv,
+): Promise<Response> {
+  if (request.method !== "GET") {
+    return adminMethodNotAllowed("GET");
+  }
+
+  const url = new URL(request.url);
+  const includeRevokedParam = url.searchParams.get("includeRevoked");
+  const includeRevoked =
+    includeRevokedParam === "1" ||
+    includeRevokedParam?.toLowerCase() === "true";
+
+  const rows = await queryAll<CliTokenListDbRow>(
+    env.CATALOG_DB,
+    SELECT_CLI_TOKENS_SQL,
+  );
+  const now = nowIso();
+  const tokens: Array<AdminCliToken> = [];
+  for (const row of rows) {
+    const status: CliTokenStatus =
+      row.revoked_at !== null
+        ? "revoked"
+        : row.expires_at <= now
+          ? "expired"
+          : "active";
+    if (!includeRevoked && status === "revoked") {
+      continue;
+    }
+    tokens.push({
+      id: row.id,
+      actor: row.actor,
+      label: row.label,
+      createdAt: row.created_at,
+      expiresAt: row.expires_at,
+      lastUsedAt: row.last_used_at,
+      revokedAt: row.revoked_at,
+      status,
+    });
+  }
+
+  const payload: ListTokensResponse = { tokens };
+  return adminJson(payload, 200);
+}
+
+export async function handleRevokeToken(
+  request: Request,
+  env: AdminEnv,
+  auth: AuthContext,
+  tokenId: string,
+): Promise<Response> {
+  if (request.method !== "DELETE") {
+    return adminMethodNotAllowed("DELETE");
+  }
+
+  const existing = await queryOne<CliTokenListDbRow>(
+    env.CATALOG_DB,
+    SELECT_CLI_TOKEN_BY_ID_SQL,
+    [tokenId],
+  );
+  if (existing === null) {
+    return adminError("not_found", `CLI token "${tokenId}" not found.`, 404);
+  }
+
+  const now = nowIso();
+  if (existing.revoked_at === null) {
+    await queryOne<{ id: string }>(env.CATALOG_DB, REVOKE_CLI_TOKEN_BY_ID_SQL, [
+      now,
+      tokenId,
+    ]);
+    await recordAuditLog(env.CATALOG_DB, {
+      actor: auth.actor,
+      action: "auth.cli_token_revoked",
+      targetType: "cli_token",
+      targetId: tokenId,
+      diff: {
+        revokedActor: existing.actor,
+        label: existing.label,
+      },
+      createdAt: now,
+    });
+  }
+
+  const payload: RevokeTokenResponse = { revoked: true, tokenId };
+  return adminJson(payload, 200);
 }
 
 export async function handleCapabilityTagsCollection(
@@ -200,16 +421,118 @@ export async function handleCapabilityTagsCollection(
   }
 }
 
-export async function handleDeleteCapabilityTag(
+export async function handleCapabilityTagItem(
   request: Request,
   env: AdminEnv,
   auth: AuthContext,
   tag: string,
 ): Promise<Response> {
-  if (request.method !== "DELETE") {
-    return adminMethodNotAllowed("DELETE");
+  switch (request.method) {
+    case "PATCH":
+      return updateCapabilityTag(request, env, auth, tag);
+    case "DELETE":
+      return deleteCapabilityTag(env, auth, tag);
+    default:
+      return adminMethodNotAllowed("PATCH, DELETE");
+  }
+}
+
+async function updateCapabilityTag(
+  request: Request,
+  env: AdminEnv,
+  auth: AuthContext,
+  tag: string,
+): Promise<Response> {
+  const existing = await queryOne<CapabilityTagDbRow>(
+    env.CATALOG_DB,
+    SELECT_CAPABILITY_TAG_BY_NAME_SQL,
+    [tag],
+  );
+  if (existing === null) {
+    return adminError("not_found", `Capability tag "${tag}" not found.`, 404);
   }
 
+  const bodyResult = await parseJsonObjectBody(request);
+  if (!bodyResult.ok) {
+    return bodyResult.response;
+  }
+  const body = bodyResult.value;
+
+  const assignments: Array<string> = [];
+  const params: Array<unknown> = [];
+
+  if (body.label !== undefined) {
+    const labelResult = readLocalizedString(body.label, "label");
+    if (!labelResult.ok) {
+      return labelResult.response;
+    }
+    assignments.push("label_i18n = ?");
+    params.push(JSON.stringify(labelResult.value));
+  }
+
+  if (body.minClientVersionCode !== undefined) {
+    const minClientResult = readRequiredInt(body, "minClientVersionCode", 1);
+    if (!minClientResult.ok) {
+      return minClientResult.response;
+    }
+    assignments.push("min_client_version_code = ?");
+    params.push(minClientResult.value);
+  }
+
+  if (assignments.length === 0) {
+    return adminError(
+      "bad_request",
+      'Provide at least one of "label" or "minClientVersionCode" to update.',
+      400,
+    );
+  }
+
+  const reasonResult = readOptionalString(body, "reason");
+  if (!reasonResult.ok) {
+    return reasonResult.response;
+  }
+  const trimmedReason =
+    reasonResult.value !== undefined && reasonResult.value.trim().length > 0
+      ? reasonResult.value.trim()
+      : null;
+
+  params.push(tag);
+  const updated = await queryOne<CapabilityTagDbRow>(
+    env.CATALOG_DB,
+    `UPDATE capability_tags SET ${assignments.join(", ")} WHERE tag = ? RETURNING *`,
+    params,
+  );
+  if (updated === null) {
+    return adminError(
+      "internal_error",
+      "Failed to update capability tag.",
+      500,
+    );
+  }
+
+  const before = mapCapabilityTagRow(existing);
+  const capabilityTag = mapCapabilityTagRow(updated);
+  await recordAuditLog(env.CATALOG_DB, {
+    actor: auth.actor,
+    action: "capability_tag.update",
+    targetType: "capability_tag",
+    targetId: tag,
+    reason: trimmedReason,
+    diff: {
+      before: toJsonObject(before),
+      after: toJsonObject(capabilityTag),
+    },
+  });
+
+  const payload: UpdateCapabilityTagResponse = { capabilityTag };
+  return adminJson(payload, 200);
+}
+
+async function deleteCapabilityTag(
+  env: AdminEnv,
+  auth: AuthContext,
+  tag: string,
+): Promise<Response> {
   const existing = await queryOne<CapabilityTagDbRow>(
     env.CATALOG_DB,
     SELECT_CAPABILITY_TAG_BY_NAME_SQL,
@@ -468,14 +791,45 @@ export async function handlePublishHistory(
     return limitResult.response;
   }
 
+  const cursorResult = parseOptionalCursorParam(url.searchParams.get("cursor"));
+  if (!cursorResult.ok) {
+    return cursorResult.response;
+  }
+
+  const conditions: Array<string> = [];
+  const params: Array<unknown> = [];
+  if (cursorResult.value !== null) {
+    const cursorRow = await queryOne<{ generated_at: string; id: number }>(
+      env.CATALOG_DB,
+      "SELECT generated_at, id FROM publish_history WHERE id = ? LIMIT 1",
+      [cursorResult.value],
+    );
+    if (cursorRow !== null) {
+      conditions.push("(generated_at < ? OR (generated_at = ? AND id < ?))");
+      params.push(cursorRow.generated_at, cursorRow.generated_at, cursorRow.id);
+    } else {
+      conditions.push("id < ?");
+      params.push(cursorResult.value);
+    }
+  }
+
+  const whereClause =
+    conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "";
+  params.push(limitResult.value + 1);
   const rows = await queryAll<PublishHistoryDbRow>(
     env.CATALOG_DB,
-    SELECT_PUBLISH_HISTORY_SQL,
-    [limitResult.value],
+    `SELECT * FROM publish_history ${whereClause} ORDER BY generated_at DESC, id DESC LIMIT ?`,
+    params,
   );
 
+  const hasMore = rows.length > limitResult.value;
+  const page = hasMore ? rows.slice(0, limitResult.value) : rows;
+  const history = page.map(mapPublishHistoryRow);
+  const nextCursor = hasMore ? (history.at(-1)?.id ?? null) : null;
+
   const payload: ListPublishHistoryResponse = {
-    history: rows.map(mapPublishHistoryRow),
+    history,
+    nextCursor,
   };
   return adminJson(payload, 200);
 }
@@ -498,36 +852,67 @@ export async function handleAuditLog(
     return limitResult.response;
   }
 
+  const cursorResult = parseOptionalCursorParam(url.searchParams.get("cursor"));
+  if (!cursorResult.ok) {
+    return cursorResult.response;
+  }
+
   const packageName =
     url.searchParams.get("packageName")?.trim() ??
     url.searchParams.get("package")?.trim() ??
     "";
+  const action = url.searchParams.get("action")?.trim() ?? "";
+  const actor = url.searchParams.get("actor")?.trim() ?? "";
 
-  let rows: Array<AuditLogDbRow>;
+  const conditions: Array<string> = [];
+  const params: Array<unknown> = [];
+
   if (packageName.length > 0) {
-    rows = await queryAll<AuditLogDbRow>(
-      env.CATALOG_DB,
-      `SELECT *
-FROM audit_log
-WHERE target_id = ?
-   OR json_extract(diff_json, '$.packageName') = ?
-ORDER BY created_at DESC, id DESC
-LIMIT ?`,
-      [packageName, packageName, limitResult.value],
+    conditions.push(
+      "(target_id = ? OR json_extract(diff_json, '$.packageName') = ?)",
     );
-  } else {
-    rows = await queryAll<AuditLogDbRow>(
+    params.push(packageName, packageName);
+  }
+  if (action.length > 0) {
+    conditions.push("action = ?");
+    params.push(action);
+  }
+  if (actor.length > 0) {
+    conditions.push("actor = ?");
+    params.push(actor);
+  }
+  if (cursorResult.value !== null) {
+    const cursorRow = await queryOne<{ created_at: string; id: number }>(
       env.CATALOG_DB,
-      `SELECT *
-FROM audit_log
-ORDER BY created_at DESC, id DESC
-LIMIT ?`,
-      [limitResult.value],
+      "SELECT created_at, id FROM audit_log WHERE id = ? LIMIT 1",
+      [cursorResult.value],
     );
+    if (cursorRow !== null) {
+      conditions.push("(created_at < ? OR (created_at = ? AND id < ?))");
+      params.push(cursorRow.created_at, cursorRow.created_at, cursorRow.id);
+    } else {
+      conditions.push("id < ?");
+      params.push(cursorResult.value);
+    }
   }
 
+  const whereClause =
+    conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "";
+  params.push(limitResult.value + 1);
+  const rows = await queryAll<AuditLogDbRow>(
+    env.CATALOG_DB,
+    `SELECT * FROM audit_log ${whereClause} ORDER BY created_at DESC, id DESC LIMIT ?`,
+    params,
+  );
+
+  const hasMore = rows.length > limitResult.value;
+  const page = hasMore ? rows.slice(0, limitResult.value) : rows;
+  const entries = page.map(mapAuditLogRow);
+  const nextCursor = hasMore ? (entries.at(-1)?.id ?? null) : null;
+
   const payload: ListAuditLogResponse = {
-    entries: rows.map(mapAuditLogRow),
+    entries,
+    nextCursor,
   };
   return adminJson(payload, 200);
 }
@@ -548,6 +933,11 @@ export async function handleAlertsCollection(
   );
   if (!limitResult.ok) {
     return limitResult.response;
+  }
+
+  const cursorResult = parseOptionalCursorParam(url.searchParams.get("cursor"));
+  if (!cursorResult.ok) {
+    return cursorResult.response;
   }
 
   const statusParam = url.searchParams.get("status");
@@ -573,9 +963,24 @@ export async function handleAlertsCollection(
     params.push(parsed.value);
   }
 
+  if (cursorResult.value !== null) {
+    const cursorRow = await queryOne<{ created_at: string; id: number }>(
+      env.CATALOG_DB,
+      "SELECT created_at, id FROM ops_alerts WHERE id = ? LIMIT 1",
+      [cursorResult.value],
+    );
+    if (cursorRow !== null) {
+      conditions.push("(created_at < ? OR (created_at = ? AND id < ?))");
+      params.push(cursorRow.created_at, cursorRow.created_at, cursorRow.id);
+    } else {
+      conditions.push("id < ?");
+      params.push(cursorResult.value);
+    }
+  }
+
   const whereClause =
     conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "";
-  params.push(limitResult.value);
+  params.push(limitResult.value + 1);
 
   const rows = await queryAll<OpsAlertDbRow>(
     env.CATALOG_DB,
@@ -583,7 +988,12 @@ export async function handleAlertsCollection(
     params,
   );
 
-  const payload: ListAlertsResponse = { alerts: rows.map(mapOpsAlertRow) };
+  const hasMore = rows.length > limitResult.value;
+  const page = hasMore ? rows.slice(0, limitResult.value) : rows;
+  const alerts = page.map(mapOpsAlertRow);
+  const nextCursor = hasMore ? (alerts.at(-1)?.id ?? null) : null;
+
+  const payload: ListAlertsResponse = { alerts, nextCursor };
   return adminJson(payload, 200);
 }
 
@@ -1125,4 +1535,24 @@ function parseAlertSeverity(value: unknown): ParseResult<AlertSeverity> {
         ),
       };
   }
+}
+
+function parseOptionalCursorParam(
+  raw: string | null,
+): ParseResult<number | null> {
+  if (raw === null || raw.trim().length === 0) {
+    return { ok: true, value: null };
+  }
+  const parsed = parsePositiveIntParam(raw.trim());
+  if (parsed === null) {
+    return {
+      ok: false,
+      response: adminError(
+        "bad_request",
+        `Invalid cursor "${raw}". Expected a positive integer.`,
+        400,
+      ),
+    };
+  }
+  return { ok: true, value: parsed };
 }

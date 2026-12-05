@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { deflateSync } from "node:zlib";
 import { APK_SINGLE_SHOT_MAX_BYTES, sha256Hex } from "@tshop/shared";
+import { AdminClient } from "@tshop/shared";
 import {
   AndroidBuildToolsError,
   discoverAndroidBuildTools,
@@ -27,7 +28,6 @@ import {
   SCREENSHOT_THUMB_WIDTH,
   processArtwork,
 } from "../src/art/process";
-import { AdminClient } from "../src/client";
 import { createMockAdminHarness, runCliCapture } from "./mock-admin-server";
 
 const ADMIN_URL = "http://127.0.0.1:8787";
