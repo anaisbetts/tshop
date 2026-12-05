@@ -691,6 +691,68 @@ void main() {
     );
 
     testWidgets(
+      'orders disabled unmet-capability apps at the end in Grid and Details views',
+      (tester) async {
+        _setViewport(tester, _thorSize);
+        final sample = _buildSampleCatalog();
+        final dolphin = sample.entryByPackageName('org.dolphinemu.dolphinemu')!;
+        final ppsspp = sample.entryByPackageName('org.ppsspp.ppsspp')!;
+        final gatedDolphin = CatalogEntry(
+          packageName: dolphin.packageName,
+          slug: dolphin.slug,
+          rank: dolphin.rank,
+          name: dolphin.name,
+          publisher: dolphin.publisher,
+          category: dolphin.category,
+          searchTags: dolphin.searchTags,
+          summary: dolphin.summary,
+          description: dolphin.description,
+          compatNotes: dolphin.compatNotes,
+          homepageUrl: dolphin.homepageUrl,
+          rehostMode: dolphin.rehostMode,
+          landing: dolphin.landing,
+          allowedSigningCerts: dolphin.allowedSigningCerts,
+          capabilities: const <String>['vulkan-1.1'],
+          tile: dolphin.tile,
+          featureUrl: dolphin.featureUrl,
+          screenshots: dolphin.screenshots,
+          release: dolphin.release,
+          changelogs: dolphin.changelogs,
+        );
+        final catalog = CatalogDocument(
+          schemaVersion: sample.schemaVersion,
+          generatedAt: sample.generatedAt,
+          apkBaseUrl: sample.apkBaseUrl,
+          capabilityTags: sample.capabilityTags,
+          categories: <CatalogCategoryFrame>[
+            CatalogCategoryFrame(
+              id: 'emulators',
+              name: LocalizedText(const <String, String>{'en': 'Emulators'}),
+              entries: <String>[gatedDolphin.packageName, ppsspp.packageName],
+            ),
+          ],
+          entries: <CatalogEntry>[gatedDolphin, ppsspp],
+        );
+
+        await _pumpBrowseApp(
+          tester,
+          catalogNotifier: _FakeCatalogNotifier(
+            AsyncData<CatalogState>(_catalogState(catalog)),
+          ),
+        );
+
+        final gridLabels = tester.widgetList<TshopTile>(find.byType(TshopTile)).map((tile) => tile.semanticLabel).toList();
+        expect(gridLabels, <String>['PPSSPP', 'Dolphin']);
+
+        await _pressKey(tester, LogicalKeyboardKey.keyX);
+        await tester.pump();
+
+        final detailTitles = tester.widgetList<TshopDetailTile>(find.byType(TshopDetailTile)).map((tile) => tile.title).toList();
+        expect(detailTitles, <String>['PPSSPP', 'Dolphin']);
+      },
+    );
+
+    testWidgets(
       'active search in Details view hides view toggle hint, clears search on '
       'X without leaving Details, and uses BrowseDetailEmptyFrame for 0 matches',
       (tester) async {
@@ -856,6 +918,143 @@ void main() {
         expect(shelves.first.id, 'pc-emulation');
         expect(shelves.first.label, 'PC Emulation');
         expect(shelves.first.entries, <CatalogEntry>[customEntry]);
+      },
+    );
+
+    test(
+      'buildBrowseShelves places disabled items at the end while preserving '
+      'relative order',
+      () {
+        final sample = _buildSampleCatalog();
+        final base = sample.entryByPackageName('app.wayfinder')!;
+
+        CatalogEntry makeVariant({
+          required String packageName,
+          required String category,
+          required List<String> capabilities,
+        }) {
+          return CatalogEntry(
+            packageName: packageName,
+            slug: packageName,
+            rank: 1,
+            name: LocalizedText(<String, String>{'en': packageName}),
+            publisher: base.publisher,
+            category: category,
+            searchTags: const <String>[],
+            summary: base.summary,
+            description: base.description,
+            compatNotes: base.compatNotes,
+            homepageUrl: base.homepageUrl,
+            rehostMode: base.rehostMode,
+            landing: base.landing,
+            allowedSigningCerts: base.allowedSigningCerts,
+            capabilities: capabilities,
+            tile: base.tile,
+            featureUrl: base.featureUrl,
+            screenshots: base.screenshots,
+            release: base.release,
+            changelogs: base.changelogs,
+          );
+        }
+
+        final disabledFirst = makeVariant(
+          packageName: 'app.disabled.first',
+          category: 'emulators',
+          capabilities: const <String>['retroid-pocket'],
+        );
+        final enabledFirst = makeVariant(
+          packageName: 'app.enabled.first',
+          category: 'emulators',
+          capabilities: const <String>['dual-screen'],
+        );
+        final disabledSecond = makeVariant(
+          packageName: 'app.disabled.second',
+          category: 'emulators',
+          capabilities: const <String>['camera'],
+        );
+        final enabledSecond = makeVariant(
+          packageName: 'app.enabled.second',
+          category: 'emulators',
+          capabilities: const <String>[],
+        );
+        final leftoverDisabled = makeVariant(
+          packageName: 'app.leftover.disabled',
+          category: 'extras',
+          capabilities: const <String>['camera'],
+        );
+        final leftoverEnabled = makeVariant(
+          packageName: 'app.leftover.enabled',
+          category: 'extras',
+          capabilities: const <String>['touchscreen'],
+        );
+
+        final catalog = CatalogDocument(
+          schemaVersion: sample.schemaVersion,
+          generatedAt: sample.generatedAt,
+          apkBaseUrl: sample.apkBaseUrl,
+          capabilityTags: sample.capabilityTags,
+          categories: <CatalogCategoryFrame>[
+            CatalogCategoryFrame(
+              id: 'emulators',
+              name: LocalizedText(const <String, String>{'en': 'Emulators'}),
+              entries: <String>[
+                disabledFirst.packageName,
+                enabledFirst.packageName,
+                disabledSecond.packageName,
+                enabledSecond.packageName,
+              ],
+            ),
+          ],
+          entries: <CatalogEntry>[
+            disabledFirst,
+            enabledFirst,
+            disabledSecond,
+            enabledSecond,
+            leftoverDisabled,
+            leftoverEnabled,
+          ],
+        );
+
+        final shelves = buildBrowseShelves(
+          catalog,
+          metCapabilities: const <String>{'dual-screen', 'touchscreen'},
+        );
+        expect(shelves.length, 2);
+        expect(
+          shelves[0].entries.map((entry) => entry.packageName).toList(),
+          <String>[
+            'app.enabled.first',
+            'app.enabled.second',
+            'app.disabled.first',
+            'app.disabled.second',
+          ],
+        );
+        expect(
+          shelves[1].entries.map((entry) => entry.packageName).toList(),
+          <String>[
+            'app.leftover.enabled',
+            'app.leftover.disabled',
+          ],
+        );
+
+        final allMetShelves = buildBrowseShelves(
+          catalog,
+          metCapabilities: const <String>{
+            'retroid-pocket',
+            'dual-screen',
+            'camera',
+            'touchscreen',
+          },
+        );
+        expect(
+          allMetShelves[0].entries.map((entry) => entry.packageName).toList(),
+          <String>[
+            'app.disabled.first',
+            'app.enabled.first',
+            'app.disabled.second',
+            'app.enabled.second',
+          ],
+        );
       },
     );
 

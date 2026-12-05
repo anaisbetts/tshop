@@ -14,6 +14,15 @@ const _stubDeviceInfo = DeviceInfo(
   hasPServiceBridge: false,
 );
 
+/// Hardware capabilities pretended by demo hosts (Linux, web, and other
+/// non-Android targets), matching an AYN Thor handheld.
+const Set<String> demoDeviceCapabilities = <String>{
+  'ayn-thor',
+  'dual-screen',
+  'high-ram',
+  'touchscreen',
+};
+
 /// Thrown when a device-only action is invoked on a host that cannot
 /// do it. The web demo always throws this for install, uninstall, and
 /// open.
@@ -283,7 +292,8 @@ abstract interface class AppServices {
   /// Packages on the device. Empty on the web demo.
   Future<List<InstalledPackage>> scanInstalled();
 
-  /// Capability tags this device meets. Empty on the web demo.
+  /// Capability tags this device meets. Demo hosts report
+  /// [demoDeviceCapabilities].
   Future<Set<String>> metCapabilities();
 
   /// Whether the app currently holds Android's "Install unknown apps" grant.
@@ -370,8 +380,8 @@ final class StubAppServices implements AppServices {
 
   @override
   Future<Set<String>> metCapabilities() async {
-    talker.info('demo: no device capabilities');
-    return const <String>{};
+    talker.info('demo: reporting AYN Thor device capabilities');
+    return demoDeviceCapabilities;
   }
 
   @override

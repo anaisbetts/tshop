@@ -310,37 +310,57 @@ LibraryViewModel buildLibraryViewModel({
     }
   }
 
+  final orderedUpdateItems = _orderDisabledLast(updateItems);
+  final orderedUpToDateItems = _orderDisabledLast(upToDateItems);
+  final orderedOtherSourceItems = _orderDisabledLast(otherSourceItems);
+
   final shelves = <LibraryShelfGroup>[
     if (queueItems.isNotEmpty)
       LibraryShelfGroup(
         shelfId: LibraryShelfId.queue,
         items: queueItems,
       ),
-    if (updateItems.isNotEmpty)
+    if (orderedUpdateItems.isNotEmpty)
       LibraryShelfGroup(
         shelfId: LibraryShelfId.updates,
-        items: updateItems,
+        items: orderedUpdateItems,
         hasUpdateAllLead: true,
       ),
-    if (upToDateItems.isNotEmpty)
+    if (orderedUpToDateItems.isNotEmpty)
       LibraryShelfGroup(
         shelfId: LibraryShelfId.upToDate,
-        items: upToDateItems,
+        items: orderedUpToDateItems,
       ),
-    if (otherSourceItems.isNotEmpty)
+    if (orderedOtherSourceItems.isNotEmpty)
       LibraryShelfGroup(
         shelfId: LibraryShelfId.otherSource,
-        items: otherSourceItems,
+        items: orderedOtherSourceItems,
       ),
   ];
 
   return LibraryViewModel(
     shelves: shelves,
     updateEntries: <CatalogEntry>[
-      for (final item in updateItems) item.entry,
+      for (final item in orderedUpdateItems) item.entry,
     ],
     itemsByPackageName: itemsByPackageName,
   );
+}
+
+List<LibraryEntryItem> _orderDisabledLast(List<LibraryEntryItem> items) {
+  final enabled = <LibraryEntryItem>[];
+  final disabled = <LibraryEntryItem>[];
+  for (final item in items) {
+    if (item.state.hasUnmetCapabilities) {
+      disabled.add(item);
+    } else {
+      enabled.add(item);
+    }
+  }
+  if (enabled.isEmpty || disabled.isEmpty) {
+    return items;
+  }
+  return <LibraryEntryItem>[...enabled, ...disabled];
 }
 
 /// Maps an [AppCatalogStatus] to its corresponding [TileStatus].

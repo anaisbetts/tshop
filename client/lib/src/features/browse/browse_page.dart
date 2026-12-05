@@ -172,6 +172,7 @@ class BrowsePage extends HookConsumerWidget {
             catalogState.catalog,
             query: activeQuery,
             locale: locale,
+            metCapabilities: metCapabilities,
           );
     final hasRemoteIcons = shelves.any(
       (shelf) => shelf.entries.any((entry) => entry.tile.iconUrl.trim().isNotEmpty),

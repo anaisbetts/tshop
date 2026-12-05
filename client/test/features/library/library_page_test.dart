@@ -1138,6 +1138,162 @@ void main() {
         expect(tester.takeException(), isNull);
       },
     );
+
+    test(
+      'buildLibraryViewModel places disabled items at the end of each shelf',
+      () {
+        final updateDisabled = _makeEntry(
+          packageName: 'org.example.update.disabled',
+          name: 'Update Disabled',
+          category: 'Emulators',
+          iconAsset: '',
+          versionCode: 2,
+          sha256: 'a' * 64,
+          capabilities: const <String>['camera'],
+        );
+        final updateEnabled = _makeEntry(
+          packageName: 'org.example.update.enabled',
+          name: 'Update Enabled',
+          category: 'Emulators',
+          iconAsset: '',
+          versionCode: 2,
+          sha256: 'b' * 64,
+          capabilities: const <String>['dual-screen'],
+        );
+        final currentDisabled = _makeEntry(
+          packageName: 'org.example.current.disabled',
+          name: 'Current Disabled',
+          category: 'Utilities',
+          iconAsset: '',
+          versionCode: 2,
+          sha256: 'c' * 64,
+          capabilities: const <String>['retroid-pocket'],
+        );
+        final currentEnabled = _makeEntry(
+          packageName: 'org.example.current.enabled',
+          name: 'Current Enabled',
+          category: 'Utilities',
+          iconAsset: '',
+          versionCode: 2,
+          sha256: 'd' * 64,
+        );
+        final otherDisabled = _makeEntry(
+          packageName: 'org.example.other.disabled',
+          name: 'Other Disabled',
+          category: 'Games',
+          iconAsset: '',
+          versionCode: 2,
+          sha256: 'e' * 64,
+          capabilities: const <String>['camera'],
+        );
+        final otherEnabled = _makeEntry(
+          packageName: 'org.example.other.enabled',
+          name: 'Other Enabled',
+          category: 'Games',
+          iconAsset: '',
+          versionCode: 2,
+          sha256: 'f' * 64,
+        );
+
+        final doc = CatalogDocument(
+          schemaVersion: 1,
+          generatedAt: DateTime.utc(2026, 11, 27),
+          apkBaseUrl: '/apk',
+          capabilityTags: const <CatalogCapabilityTag>[],
+          categories: const <CatalogCategoryFrame>[],
+          entries: <CatalogEntry>[
+            updateDisabled,
+            updateEnabled,
+            currentDisabled,
+            currentEnabled,
+            otherDisabled,
+            otherEnabled,
+          ],
+        );
+
+        final vm = buildLibraryViewModel(
+          catalog: doc,
+          installedPackages: const <String, InstalledPackage>{
+            'org.example.update.disabled': InstalledPackage(
+              packageName: 'org.example.update.disabled',
+              versionCode: 1,
+              signingSha256: _trustedCert,
+            ),
+            'org.example.update.enabled': InstalledPackage(
+              packageName: 'org.example.update.enabled',
+              versionCode: 1,
+              signingSha256: _trustedCert,
+            ),
+            'org.example.current.disabled': InstalledPackage(
+              packageName: 'org.example.current.disabled',
+              versionCode: 2,
+              signingSha256: _trustedCert,
+            ),
+            'org.example.current.enabled': InstalledPackage(
+              packageName: 'org.example.current.enabled',
+              versionCode: 2,
+              signingSha256: _trustedCert,
+            ),
+            'org.example.other.disabled': InstalledPackage(
+              packageName: 'org.example.other.disabled',
+              versionCode: 2,
+              signingSha256: _foreignCert,
+            ),
+            'org.example.other.enabled': InstalledPackage(
+              packageName: 'org.example.other.enabled',
+              versionCode: 2,
+              signingSha256: _foreignCert,
+            ),
+          },
+          queue: InstallQueueState(),
+          metCapabilities: const <String>{'dual-screen'},
+          deviceInfo: const DeviceInfo(
+            supportedAbis: <String>['arm64-v8a'],
+            sdkInt: 34,
+            hasPServiceBridge: false,
+          ),
+        );
+
+        final updatesShelf = vm.shelves.firstWhere(
+          (shelf) => shelf.shelfId == LibraryShelfId.updates,
+        );
+        final upToDateShelf = vm.shelves.firstWhere(
+          (shelf) => shelf.shelfId == LibraryShelfId.upToDate,
+        );
+        final otherShelf = vm.shelves.firstWhere(
+          (shelf) => shelf.shelfId == LibraryShelfId.otherSource,
+        );
+
+        expect(
+          updatesShelf.items.map((item) => item.entry.packageName).toList(),
+          <String>[
+            'org.example.update.enabled',
+            'org.example.update.disabled',
+          ],
+        );
+        expect(
+          vm.updateEntries.map((entry) => entry.packageName).toList(),
+          <String>[
+            'org.example.update.enabled',
+            'org.example.update.disabled',
+          ],
+        );
+        expect(
+          upToDateShelf.items.map((item) => item.entry.packageName).toList(),
+          <String>[
+            'org.example.current.enabled',
+            'org.example.current.disabled',
+          ],
+        );
+        expect(
+          otherShelf.items.map((item) => item.entry.packageName).toList(),
+          <String>[
+            'org.example.other.enabled',
+            'org.example.other.disabled',
+          ],
+        );
+      },
+    );
   });
 }
 
@@ -1270,6 +1426,7 @@ CatalogEntry _makeEntry({
   required int versionCode,
   required String sha256,
   String summary = 'A great handheld app.',
+  List<String> capabilities = const <String>[],
 }) {
   return CatalogEntry(
     packageName: packageName,
@@ -1286,7 +1443,7 @@ CatalogEntry _makeEntry({
     homepageUrl: 'https://example.com',
     rehostMode: RehostMode.rehost,
     allowedSigningCerts: const <String>[_trustedCert],
-    capabilities: const <String>[],
+    capabilities: capabilities,
     tile: CatalogTile(
       iconUrl: iconAsset,
       backdropColors: const <String>['#233A7A', '#142453'],

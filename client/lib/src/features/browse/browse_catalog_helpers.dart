@@ -224,10 +224,15 @@ final class ResilientTileIconProvider extends ImageProvider<ResilientTileIconPro
 
 /// Groups [catalog] entries into non-empty [BrowseCategoryShelf]s in catalog
 /// order, optionally filtered by [query].
+///
+/// Entries with unmet device capabilities (compared against [metCapabilities])
+/// are placed at the end of their shelf while preserving relative catalog order
+/// within enabled and disabled groups.
 List<BrowseCategoryShelf> buildBrowseShelves(
   CatalogDocument catalog, {
   String? query,
   String locale = defaultCatalogLocale,
+  Set<String> metCapabilities = const <String>{},
 }) {
   final needle = query?.trim() ?? '';
   final entryByPackage = <String, CatalogEntry>{
@@ -277,7 +282,7 @@ List<BrowseCategoryShelf> buildBrowseShelves(
         BrowseCategoryShelf(
           id: frame.id,
           label: frameLabel,
-          entries: matched,
+          entries: _orderDisabledLast(matched, metCapabilities),
         ),
       );
     }
@@ -299,12 +304,34 @@ List<BrowseCategoryShelf> buildBrowseShelves(
       BrowseCategoryShelf(
         id: group.key,
         label: group.key,
-        entries: group.value,
+        entries: _orderDisabledLast(group.value, metCapabilities),
       ),
     );
   }
 
   return shelves;
+}
+
+List<CatalogEntry> _orderDisabledLast(
+  List<CatalogEntry> entries,
+  Set<String> metCapabilities,
+) {
+  final enabled = <CatalogEntry>[];
+  final disabled = <CatalogEntry>[];
+  for (final entry in entries) {
+    final hasUnmet = entry.capabilities.any(
+      (cap) => !metCapabilities.contains(cap),
+    );
+    if (hasUnmet) {
+      disabled.add(entry);
+    } else {
+      enabled.add(entry);
+    }
+  }
+  if (enabled.isEmpty || disabled.isEmpty) {
+    return entries;
+  }
+  return <CatalogEntry>[...enabled, ...disabled];
 }
 
 /// Returns `true` when [entry] matches the user's search [query].

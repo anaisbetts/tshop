@@ -51,7 +51,16 @@ void main() {
       ),
     );
     expect(await services.scanInstalled(), isEmpty);
-    expect(await services.metCapabilities(), isEmpty);
+    expect(
+      await services.metCapabilities(),
+      const <String>{
+        'ayn-thor',
+        'dual-screen',
+        'high-ram',
+        'touchscreen',
+      },
+    );
+    expect(await services.metCapabilities(), demoDeviceCapabilities);
     expect(await services.canRequestPackageInstalls(), isFalse);
   });
 
