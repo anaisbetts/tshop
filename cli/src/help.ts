@@ -725,13 +725,26 @@ EXAMPLES:
   tshop store degrade on --reason "R2 egress incident"
   tshop store degrade off --reason "Incident resolved"`;
 
-const STORE_GC_HELP = `tshop store gc — Garbage-collect unreferenced/expired APK objects in R2
+const STORE_GC_HELP = `tshop store gc — Garbage-collect expired releases, client builds, and stale R2 objects
 
 USAGE:
   tshop store gc [--dry-run]
 
+DESCRIPTION:
+  Runs full store garbage collection across D1 and both R2 buckets:
+    - Expired superseded, rolled-back, delisted, rejected, and stale (>7d)
+      candidate release variant APKs (always preserving approved + previous)
+    - Orphaned <sha256>.apk objects in APKS_BUCKET (>1h old, unreferenced)
+    - Old app release DB rows beyond the last 10 per app (plus expired
+      rejected, rolled-back, and abandoned candidate rows)
+    - Old tShop client_releases beyond the last 10 (always preserving current)
+      along with their unreferenced R2 APKs
+    - Stale public/catalog/ snapshots beyond the last 10 publishes (+ pointer)
+    - Old backups/<YYYY-MM-DD>/ snapshots beyond the latest 30 backup dates
+    - Orphaned public/art/ and raw/ objects in ASSETS_BUCKET (>7d old)
+
 OPTIONS:
-  --dry-run   List eligible R2 APK objects without deleting anything.
+  --dry-run   Preview every eligible item without deleting anything.
 
 EXAMPLES:
   tshop store gc --dry-run
@@ -878,7 +891,7 @@ SUBCOMMAND GROUPS:
   tags      <list|add|set|remove>         Manage capability tag definitions
   client    <list|add|set-current>        Manage tShop client self-update releases
   degrade   <status|on|off>               View or toggle APK download degrade mode
-  gc        [--dry-run]                   Garbage-collect expired R2 APK objects
+  gc        [--dry-run]                   Garbage-collect expired releases, client builds, and stale R2 objects
   audit     [--package <pkg>] [--limit N] Query the admin audit log
   alerts    <list|ack|resolve>            Triage anomaly and operational alerts
   tokens    <list|revoke>                 List and revoke CLI bearer tokens

@@ -929,6 +929,12 @@ async function handleMockRequest(
       dryRun: body.dryRun === true,
       deletedCount: 0,
       candidates: [],
+      orphanedApkKeys: [],
+      prunedReleases: [],
+      prunedClientReleases: [],
+      prunedCatalogKeys: [],
+      prunedBackupKeys: [],
+      orphanedAssetKeys: [],
     });
   }
 

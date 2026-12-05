@@ -78,11 +78,12 @@ export function SystemScreen() {
     mutationFn: (dryRun: boolean) => getAdminClient().runGc({ dryRun }),
     onSuccess: (res) => {
       setGcResult(res);
+      const total = countGcItems(res);
       notifications.show({
         title: res.dryRun ? "GC Dry-Run Complete" : "GC Executed",
         message: res.dryRun
-          ? `${res.candidates.length} candidate APK(s) eligible.`
-          : `Deleted ${res.deletedCount} of ${res.candidates.length} candidate APK(s).`,
+          ? `${total} item(s) eligible for cleanup.`
+          : `Cleaned up ${total} item(s) across D1 and R2.`,
         color: "blue",
       });
     },
@@ -190,9 +191,10 @@ export function SystemScreen() {
       <Card withBorder p="md" radius="md">
         <Group justify="space-between" mb="sm">
           <div>
-            <Title order={4}>R2 APK Garbage Collection</Title>
+            <Title order={4}>Release &amp; R2 Garbage Collection</Title>
             <Text size="xs" c="dimmed">
-              Delete unreferenced or expired APK objects from R2.
+              Prune expired app/client releases (keeping the last 10), orphaned
+              APKs &amp; artwork, stale catalogs, and old backups.
             </Text>
           </div>
           <Group>
@@ -215,12 +217,35 @@ export function SystemScreen() {
         </Group>
 
         {gcResult ? (
-          <Stack gap="xs">
+          <Stack gap="sm">
             <Text size="sm">
               {gcResult.dryRun
-                ? `Dry-run found ${gcResult.candidates.length} eligible APK object(s).`
-                : `Deleted ${gcResult.deletedCount} of ${gcResult.candidates.length} candidate APK object(s).`}
+                ? `Dry-run found ${countGcItems(gcResult)} eligible item(s).`
+                : `Cleaned up ${countGcItems(gcResult)} item(s).`}
             </Text>
+            <Group gap="xs" wrap="wrap">
+              <Badge variant="light">
+                Variant APKs: {gcResult.candidates.length}
+              </Badge>
+              <Badge variant="light">
+                Orphaned APKs: {(gcResult.orphanedApkKeys ?? []).length}
+              </Badge>
+              <Badge variant="light">
+                App Releases: {(gcResult.prunedReleases ?? []).length}
+              </Badge>
+              <Badge variant="light">
+                Client Releases: {(gcResult.prunedClientReleases ?? []).length}
+              </Badge>
+              <Badge variant="light">
+                Catalogs: {(gcResult.prunedCatalogKeys ?? []).length}
+              </Badge>
+              <Badge variant="light">
+                Backups: {(gcResult.prunedBackupKeys ?? []).length}
+              </Badge>
+              <Badge variant="light">
+                Orphaned Assets: {(gcResult.orphanedAssetKeys ?? []).length}
+              </Badge>
+            </Group>
             {gcResult.candidates.length > 0 ? (
               <Table striped withTableBorder>
                 <Table.Thead>
@@ -240,6 +265,30 @@ export function SystemScreen() {
                         <code>{c.r2Key}</code>
                       </Table.Td>
                       <Table.Td>{formatShortDate(c.r2GcAfter)}</Table.Td>
+                    </Table.Tr>
+                  ))}
+                </Table.Tbody>
+              </Table>
+            ) : null}
+            {(gcResult.prunedClientReleases ?? []).length > 0 ? (
+              <Table striped withTableBorder>
+                <Table.Thead>
+                  <Table.Tr>
+                    <Table.Th>Client Version</Table.Th>
+                    <Table.Th>R2 Key</Table.Th>
+                    <Table.Th>Released</Table.Th>
+                  </Table.Tr>
+                </Table.Thead>
+                <Table.Tbody>
+                  {(gcResult.prunedClientReleases ?? []).map((c) => (
+                    <Table.Tr key={c.id}>
+                      <Table.Td>
+                        v{c.versionName} ({c.versionCode})
+                      </Table.Td>
+                      <Table.Td>
+                        <code>{c.r2Key}</code>
+                      </Table.Td>
+                      <Table.Td>{formatShortDate(c.releasedAt)}</Table.Td>
                     </Table.Tr>
                   ))}
                 </Table.Tbody>
@@ -319,5 +368,17 @@ export function SystemScreen() {
         </Table.ScrollContainer>
       </Card>
     </Stack>
+  );
+}
+
+function countGcItems(res: RunGcResponse): number {
+  return (
+    res.candidates.length +
+    (res.orphanedApkKeys ?? []).length +
+    (res.prunedReleases ?? []).length +
+    (res.prunedClientReleases ?? []).length +
+    (res.prunedCatalogKeys ?? []).length +
+    (res.prunedBackupKeys ?? []).length +
+    (res.orphanedAssetKeys ?? []).length
   );
 }
