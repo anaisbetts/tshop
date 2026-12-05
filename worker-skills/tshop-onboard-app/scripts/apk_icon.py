@@ -56,6 +56,12 @@ FILE_LINE_PATTERN = re.compile(r"\(([^)]*)\)\s*\(file\)\s+(\S+)")
 RESOURCE_LINE_PATTERN = re.compile(r"\s*resource 0x[0-9a-f]+")
 REF_ATTR_PATTERN = re.compile(r"\(0x[0-9a-f]+\)=@(0x[0-9a-f]+)")
 PATH_DATA_PATTERN = re.compile(r'pathData\(0x[0-9a-f]+\)="([^"]*)"')
+DRAWABLE_REF_PATTERN = re.compile(r"^@(0x[0-9a-f]+)$")
+GRADIENT_ELEMENT_PATTERN = re.compile(r"^\s*E: gradient\b", re.MULTILINE)
+GRADIENT_COLOUR_PATTERN = re.compile(r"color\(0x[0-9a-f]+\)=(#[0-9a-fA-F]{6,8})")
+GRADIENT_OFFSET_PATTERN = re.compile(r"offset\(0x[0-9a-f]+\)=([-\d.eE+]+)")
+SVG_COLOUR_PATTERN = re.compile(r"#[0-9a-fA-F]{6}(?:[0-9a-fA-F]{2})?")
+TRANSPARENT_SVG_PATTERN = re.compile(r"#[0-9a-fA-F]{6}00")
 
 
 def find_aapt2() -> str:
@@ -112,6 +118,12 @@ def android_color_to_svg(value: str) -> str:
     return value.strip()
 
 
+def rgba_to_svg(colour: tuple[int, int, int, int]) -> str:
+    """Format an RGBA tuple as the SVG #RRGGBBAA hexadecimal form."""
+    red, green, blue, alpha = colour
+    return f"#{red:02x}{green:02x}{blue:02x}{alpha:02x}"
+
+
 @dataclass(frozen=True)
 class VectorPath:
     """One <path> element of a VectorDrawable."""
@@ -123,20 +135,23 @@ class VectorPath:
 
     @property
     def is_stroked(self) -> bool:
-        return self.stroke is not None and self.stroke.lower() != "#00000000"
+        return self.stroke is not None and not TRANSPARENT_SVG_PATTERN.fullmatch(
+            self.stroke
+        )
 
     def to_svg(self) -> str | None:
+        """Emit one SVG <path>; both paints arrive already resolved to SVG form."""
         if self.is_stroked:
             width = self.stroke_width or "1"
             return (
                 f'<path d="{self.data}" fill="none" '
-                f'stroke="{android_color_to_svg(self.stroke or "#000000")}" '
+                f'stroke="{self.stroke}" '
                 f'stroke-width="{width}" stroke-linecap="round" '
                 f'stroke-linejoin="round"/>'
             )
-        if self.fill is None or self.fill.lower() in ("#00000000", "#00ffffff"):
+        if self.fill is None or TRANSPARENT_SVG_PATTERN.fullmatch(self.fill):
             return None
-        return f'<path d="{self.data}" fill="{android_color_to_svg(self.fill)}"/>'
+        return f'<path d="{self.data}" fill="{self.fill}"/>'
 
 
 class Apk:
@@ -252,19 +267,22 @@ class Apk:
 
     # -- vector rendering -------------------------------------------------
 
-    @staticmethod
-    def parse_vector(tree: str) -> tuple[float, float, list[VectorPath]]:
+    def parse_vector(
+        self, inner: str
+    ) -> tuple[float, float, list[VectorPath], list[str]]:
+        tree = self.xmltree(inner)
         viewport_width = re.search(r"viewportWidth\(0x[0-9a-f]+\)=([\d.]+)", tree)
         viewport_height = re.search(r"viewportHeight\(0x[0-9a-f]+\)=([\d.]+)", tree)
         width = float(viewport_width.group(1)) if viewport_width else 108.0
         height = float(viewport_height.group(1)) if viewport_height else 108.0
 
+        defs: list[str] = []
         paths: list[VectorPath] = []
         current: list[str] = []
         for line in tree.splitlines():
             if re.match(r"\s*E: ", line):
                 if current:
-                    paths.extend(Apk._paths_from_block(current))
+                    paths.extend(self._paths_from_block(current, defs))
                 # Attributes follow the element that owns them, so a block only
                 # belongs to a <path> if it opens with one. Anything else
                 # (group, clip-path) is skipped.
@@ -273,11 +291,10 @@ class Apk:
                 continue
             current.append(line)
         if current:
-            paths.extend(Apk._paths_from_block(current))
-        return width, height, paths
+            paths.extend(self._paths_from_block(current, defs))
+        return width, height, paths, defs
 
-    @staticmethod
-    def _paths_from_block(block: list[str]) -> list[VectorPath]:
+    def _paths_from_block(self, block: list[str], defs: list[str]) -> list[VectorPath]:
         text = "\n".join(block)
         data = PATH_DATA_PATTERN.search(text)
         if data is None:
@@ -288,23 +305,26 @@ class Apk:
         return [
             VectorPath(
                 data=data.group(1),
-                fill=fill.group(1) if fill else None,
-                stroke=stroke.group(1) if stroke else None,
+                fill=self.paint(fill.group(1) if fill else None, defs),
+                stroke=self.paint(stroke.group(1) if stroke else None, defs),
                 stroke_width=stroke_width.group(1) if stroke_width else None,
             )
         ]
 
     def render_vector(self, inner: str, size: int) -> Image.Image:
-        width, height, paths = self.parse_vector(self.xmltree(inner))
+        width, height, paths, defs = self.parse_vector(inner)
         body = [svg for svg in (path.to_svg() for path in paths) if svg]
-        svg = "\n".join(
-            [
-                f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {width} {height}" '
-                f'width="{size}" height="{size}">',
-                *body,
-                "</svg>",
-            ]
-        )
+        parts = [
+            (
+                f'<svg xmlns="http://www.w3.org/2000/svg" '
+                f'viewBox="0 0 {width} {height}" width="{size}" height="{size}">'
+            )
+        ]
+        if defs:
+            parts.append(f"<defs>{''.join(defs)}</defs>")
+        parts.extend(body)
+        parts.append("</svg>")
+        svg = "\n".join(parts)
         result = subprocess.run(
             ["rsvg-convert", "-w", str(size), "-h", str(size)],
             input=svg.encode(),
@@ -316,6 +336,129 @@ class Apk:
                 f"rsvg-convert failed for {inner}: {result.stderr.decode(errors='replace')}"
             )
         return Image.open(io.BytesIO(result.stdout)).convert("RGBA")
+
+    # -- paint resolution -------------------------------------------------
+
+    def paint(self, value: str | None, defs: list[str]) -> str | None:
+        """Resolve a fillColor/strokeColor value into an SVG paint string.
+
+        Icons routinely paint with `<aapt:attr>` gradients, which aapt2 factors
+        out into `drawable/$name__N` resources, so the path itself only holds a
+        reference (`@0x7f040000`). Passing that reference to rsvg as if it were
+        a colour does not merely lose the gradient: the unparseable paint aborts
+        the element, and `rsvg-convert` then returns a *black* frame for the
+        whole icon. Unresolvable paints therefore become None and the path is
+        dropped, which is visible in the output and easy to spot.
+        """
+        if value is None:
+            return None
+        value = value.strip()
+        reference = DRAWABLE_REF_PATTERN.match(value)
+        if reference is None:
+            if SVG_COLOUR_PATTERN.fullmatch(value) is None:
+                return None
+            # Literal colours are Android #AARRGGBB; SVG wants #RRGGBBAA.
+            return android_color_to_svg(value)
+        return self._referenced_paint(int(reference.group(1), 16), defs, 0)
+
+    def _referenced_paint(self, ref: int, defs: list[str], depth: int) -> str | None:
+        if depth > 4:
+            return None
+        block = self.resource_block(ref)
+        if not block:
+            return None
+
+        inner = self.best_variant(block)
+        if inner is None:
+            colour = self.colour_of(block)
+            return rgba_to_svg(colour) if colour is not None else None
+        if not inner.endswith(".xml"):
+            return None
+
+        tree = self.xmltree(inner)
+        if GRADIENT_ELEMENT_PATTERN.search(tree):
+            ident = f"paint{len(defs)}"
+            gradient = self._gradient_element(tree, ident)
+            if gradient is None:
+                return None
+            defs.append(gradient)
+            return f"url(#{ident})"
+
+        # <selector> and <layer-list> both wrap the drawable that really paints.
+        wrapped = REF_ATTR_PATTERN.search(tree)
+        if wrapped is not None:
+            return self._referenced_paint(int(wrapped.group(1), 16), defs, depth + 1)
+        return None
+
+    @staticmethod
+    def _gradient_element(tree: str, ident: str) -> str | None:
+        """Render one `<gradient>` drawable as an SVG gradient definition."""
+        stops: list[str] = []
+        for item in Apk._gradient_items(tree):
+            text = "\n".join(item)
+            colour = GRADIENT_COLOUR_PATTERN.search(text)
+            if colour is None:
+                continue
+            rgba = android_color_to_rgba(colour.group(1))
+            if rgba is None:
+                continue
+            red, green, blue, alpha = rgba
+            offset = GRADIENT_OFFSET_PATTERN.search(text)
+            stops.append(
+                f'<stop offset="{float(offset.group(1)) if offset else 0.0:g}" '
+                f'stop-color="#{red:02x}{green:02x}{blue:02x}" '
+                f'stop-opacity="{alpha / 255:.4f}"/>'
+            )
+        if not stops:
+            return None
+
+        geometry = Apk._gradient_geometry(tree)
+        if geometry is None:
+            return None
+        kind, attributes = geometry
+        return (
+            f'<{kind}Gradient id="{ident}" gradientUnits="userSpaceOnUse" '
+            f"{attributes}>{''.join(stops)}</{kind}Gradient>"
+        )
+
+    @staticmethod
+    def _gradient_geometry(tree: str) -> tuple[str, str] | None:
+        """Return the SVG gradient kind and its coordinate attributes."""
+        radius = Apk._coord(tree, "gradientRadius")
+        if radius is not None:
+            center_x = Apk._coord(tree, "centerX") or "0"
+            center_y = Apk._coord(tree, "centerY") or "0"
+            return ("radial", f'cx="{center_x}" cy="{center_y}" r="{radius}"')
+
+        start_x = Apk._coord(tree, "startX")
+        start_y = Apk._coord(tree, "startY")
+        end_x = Apk._coord(tree, "endX")
+        end_y = Apk._coord(tree, "endY")
+        if None in (start_x, start_y, end_x, end_y):
+            return None
+        return ("linear", f'x1="{start_x}" y1="{start_y}" x2="{end_x}" y2="{end_y}"')
+
+    @staticmethod
+    def _coord(tree: str, name: str) -> str | None:
+        match = re.search(rf"{name}\(0x[0-9a-f]+\)=([-\d.eE+]+)", tree)
+        return match.group(1) if match else None
+
+    @staticmethod
+    def _gradient_items(tree: str) -> list[list[str]]:
+        """Split a `<gradient>` tree into the attribute lines of each <item>."""
+        items: list[list[str]] = []
+        current: list[str] | None = None
+        for line in tree.splitlines():
+            if re.match(r"\s*E: ", line):
+                if current is not None:
+                    items.append(current)
+                current = [line] if "E: item" in line else None
+                continue
+            if current is not None:
+                current.append(line)
+        if current is not None:
+            items.append(current)
+        return items
 
     # -- resolution -------------------------------------------------------
 

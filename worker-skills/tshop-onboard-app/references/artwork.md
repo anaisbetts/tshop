@@ -46,7 +46,7 @@ all three shapes Android actually ships:
 Requires `aapt2` (finds it via `ANDROID_HOME`, `TSHOP_AAPT2_PATH`, or
 `~/Android/Sdk/build-tools`), `rsvg-convert`, and Pillow.
 
-**Two traps it encodes, both of which produce wrong output silently:**
+**Three traps it encodes, all of which produce wrong output silently:**
 
 - **Android colours are `#AARRGGBB`; SVG and PIL want `#RRGGBBAA`.** Feed one to
   the other and a teal "R" on navy renders magenta. Nothing errors.
@@ -54,6 +54,23 @@ Requires `aapt2` (finds it via `ANDROID_HOME`, `TSHOP_AAPT2_PATH`, or
   `res/bP.xml` while the table calls it `mipmap/ic_launcher`, so resources must
   be looked up **by file path**, not by name. A name-based lookup silently
   returns nothing and you get a white square.
+- **`fillColor`/`strokeColor` are usually *references*, not colours.** A gradient
+  written with `<aapt:attr>` is factored out by aapt2 into a
+  `drawable/$ic_launcher_foreground__0` resource, so the path only stores
+  `fillColor=@0x7f040004`. Handed to rsvg as a paint, that is not a colour and
+  not `none` — the element is dropped and `rsvg-convert` returns an **entirely
+  black** frame, so the failure looks like a broken upload rather than a bad
+  gradient. The script resolves references to a solid colour or an SVG
+  `<linearGradient>`/`<radialGradient>` (`gradientUnits="userSpaceOnUse"`, so
+  the drawable's own 108dp coordinates carry over) and drops anything it cannot
+  resolve.
+
+Check the result, not the file size: a broken icon is often a valid, opaque,
+*large* PNG.
+
+```bash
+magick icon.png -format 'colours=%k mean=%[mean]\n' info:   # colours=1 means flat
+```
 
 Also: attributes in `aapt2 dump xmltree` output follow the element they belong
 to, so a parser that accumulates attributes until it sees `pathData=` assigns

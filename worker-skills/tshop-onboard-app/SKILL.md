@@ -248,6 +248,7 @@ See `references/publish-and-recovery.md` for quarantine overrides, delisting,
 |---|---|
 | Blank or white store icon | Adaptive icon resolved by resource *name*; release APKs obfuscate names. Use `scripts/apk_icon.py`, which looks up by file path |
 | Icon came out magenta | Android `#AARRGGBB` fed to SVG/PIL as if it were `#RRGGBBAA` |
+| Store icon is solid black | Paths paint with gradient/colour *references* (`fillColor=@0x7f040000`); an unresolved paint makes rsvg drop the element and emit a black frame. Use `scripts/apk_icon.py`, then check `magick identify -format '%k'` — one colour means flat |
 | Icon letterform missing a stroke | `aapt2 xmltree` attributes follow their element; parse per-element, not per-attribute |
 | Two apps silently became one | Same `applicationId` (fork reusing its parent's). Check `aapt2 dump badging` before creating |
 | `capability_tags` invariant failure | A tag that is not in `store tags list`; use `[]` if nothing matches |
