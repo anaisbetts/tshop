@@ -23,7 +23,7 @@ permissions:
 jobs:
   deploy:
     name: Deploy Worker to staging.tshop.dev
-    runs-on: ${{ vars.BOAT_CI_SNAPSHOT && format('boat/from={0}', vars.BOAT_CI_SNAPSHOT) || 'boat' }}
+    runs-on: boat
     timeout-minutes: 15
     environment:
       name: staging
