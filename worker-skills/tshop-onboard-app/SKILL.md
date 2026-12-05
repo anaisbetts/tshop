@@ -1,148 +1,153 @@
 ---
 name: tshop-onboard-app
-description: Research an upstream Android app (GitHub repo, homepage, Google Play listing), vet its license/rehost eligibility, collect and visually verify artwork (icon, feature banner, screenshots), inspect APK signatures and metadata, and onboard and publish it to a tShop catalog using the `tshop` CLI. Use when asked to add, onboard, update, or publish an app to tShop (local, staging, or production).
+description: Research an upstream Android app (GitHub repo, homepage, Google Play listing), vet its license and rehost eligibility, decide rehost vs landing mode, collect and visually verify artwork (icon, feature banner, screenshots), inspect APK signatures and metadata, and onboard and publish it to a tShop catalog using the `tshop` CLI. Use when asked to add, onboard, update, or publish an app to tShop (local, staging, or production), or when working through the master import list in batches.
 ---
 
-# Onboard an App to tShop
+# Onboard an app to tShop
 
-End-to-end playbook for researching an Android app and adding it cleanly to a tShop catalog via the `tshop` CLI (`cli/`).
+End-to-end playbook for taking an Android app from "a URL in a list" to a live,
+signed catalog entry.
 
-## Prerequisites & Environment
+Supporting material in this skill directory:
 
-1. **Run the CLI from the repo root** using `./tshop` (do not run `bun tshop` from the repo root — Bun will try to parse the `./tshop` bash wrapper as JavaScript):
-   ```bash
-   ./tshop --url <ADMIN_URL> <command>
-   ```
-   Target URLs:
-   - Staging (currently active): `https://staging.tshop.dev`
-   - Local dev: `http://127.0.0.1:8787`
-   - Production (once launched): `https://tshop.dev`
-   - Always check `./tshop --help`, `./tshop apps --help`, or `./tshop publish --help` if unsure of flags.
+| Path | Contents |
+|---|---|
+| `scripts/master_list.py` | Parse the master import list into checked rows, in list order |
+| `scripts/apk_icon.py` | Render an APK's adaptive/vector/bitmap launcher icon to a 512px PNG |
+| `scripts/verify_publish.py` | HEAD every art and APK URL in the live catalog and check sizes |
+| `references/licensing-and-modes.md` | Rehost vs landing triage, what is not an app, package-id collisions |
+| `references/artwork.md` | Where icons actually come from, and the traps in rendering them |
+| `references/publish-and-recovery.md` | Signing key ids, quarantine overrides, delist/GC/rollback |
 
-2. **Verify auth and current catalog state first:**
+## Prerequisites
+
+1. **CLI invocation.** From the repo root use `./tshop` (a bash wrapper — do not
+   run it through `bun` from there, or Bun will try to parse the wrapper as JS).
+   From `cli/`, `bun tshop` works and is what the scripted examples here assume.
+   Targets: `https://staging.tshop.dev` (active), `http://127.0.0.1:8787`
+   (local), `https://tshop.dev` (not yet live).
+
+2. **Check auth and server state before writing anything:**
    ```bash
    ./tshop --url <ADMIN_URL> whoami
    ./tshop --url <ADMIN_URL> apps list
    ./tshop --url <ADMIN_URL> store categories list
    ./tshop --url <ADMIN_URL> store tags list
    ```
-   - `primaryCategory` must match an existing category slug from `store categories list` (add new categories first with `store categories add <slug> --name "<Name>"`).
-   - Never assign a `capabilities` tag that is not returned by `store tags list` — publish invariant #5 (`capability_tags`) rejects unknown tags. Use `[]` when no matching capability tags exist.
+   `primaryCategory` must be a slug from `store categories list`, and every
+   capability tag must come from `store tags list` or publish invariant
+   `capability_tags` fails. Read the real list from the server — the seeded set
+   has grown (`emulators`, `recomps`, `companions`, `pc-gaming`, `cloud-gaming`,
+   `original-games`, `info-reference`, `utilities`).
 
-3. **Android build-tools** (`aapt2` + `apksigner` >= 30, excluding `33.x`) are required for `apps releases inspect` and rehost `apps releases add` (not needed for `--landing` or metadata/asset commands).
-   - If `ANDROID_HOME` is unset in the shell, check `~/Android/Sdk/build-tools` and prefix APK commands with `ANDROID_HOME=$HOME/Android/Sdk` (or set both `TSHOP_AAPT2_PATH` and `TSHOP_APKSIGNER_PATH`).
+   **Capability tags are requirements, and the client requires every one of them**
+   (`browse_catalog_helpers.dart`). There is no OR semantics, so an entry demanding
+   two mutually exclusive device identities — `ayn-thor` together with
+   `retroid-pocket` — can never be satisfied and is sorted as disabled on every
+   device, permanently. Tag the requirement that actually matters (`dual-screen`)
+   and stop there.
 
-4. **Keep the git working tree clean:** Download APKs, candidate artwork, and temporary `app.json` files into a temp or scratch directory (e.g. `/tmp/tshop-onboard-<slug>/`), never inside the repository.
+3. **Android build-tools** (`aapt2`, `apksigner`) for inspecting and uploading
+   APKs. If `ANDROID_HOME` is unset, prefix commands with
+   `ANDROID_HOME=$HOME/Android/Sdk`. `--landing` releases and pure metadata work
+   need no build-tools.
 
----
+4. **Scratch space, never the repo.** Download APKs, candidate art and draft
+   `app.json` files under `/tmp/tshop-onboard-<slug>/`. `git status` should show
+   nothing in the repo when you are done.
 
-## Step 1: Investigate the Upstream Project
+## Working in batches
 
-Inspect all primary upstream sources before writing metadata or downloading APKs:
-- **Repository**: `README.md`, `LICENSE`, `THIRD_PARTY_NOTICES` (or similar), `app/build.gradle.kts` / `build.gradle`, `AndroidManifest.xml`, and `https://api.github.com/repos/<owner>/<repo>/releases/latest`.
-- **Official website**: homepage, compatibility pages, press/media assets, publisher name.
-- **Google Play Store listing** (if the app is on Play): official screenshots, 1024×500 feature graphic, and publisher name.
-
-### Decide `rehost` vs `landing` (Check License First!)
-
-Per `specs/03-hosting-and-bandwidth.md`, **always verify redistribution rights before downloading or uploading an APK**:
-
-- **`"rehostMode": "rehost"`** — Use when the license permits binary redistribution (e.g., `GPL-3.0-only`, `GPL-2.0-only`, `MIT`, `Apache-2.0`, `BSD-3-Clause`, `MPL-2.0`). Record any caveats (such as bundled proprietary shims or third-party notices) in `licenseNotes`.
-- **`"rehostMode": "landing"`** — Use when redistribution is prohibited or the app is paid/closed-source (e.g. `CC-BY-NC-ND-4.0`, `PolyForm-Strict-1.0.0`, proprietary/Patreon builds).
-  - Set `landingUrl` to the publisher's download/purchase page (distinct from `homepageUrl`).
-  - Set `landingReason` to a concise 1-line explanation shown under **Go to Publisher**.
-  - Skip APK download and cert registration; register version metadata with `apps releases add <pkg> --landing --version-name <name> [--version-code <int>] --promote`.
-
-### Select Release Channel & APK Variant(s)
-
-- Ship the latest **stable** release. Do not approve nightlies or prereleases as the catalog channel unless the project has no stable releases.
-- Check all assets attached to the release. Exclude non-handheld or specialty builds (for example, Quest XR builds like `*-legacy-xr.apk`, debug APKs, or non-APK archives).
-- If a release ships multiple valid variants:
-  - Distinct ABI splits (`arm64-v8a` vs `armeabi-v7a`) can be passed together with matching `--upstream-url` flags in the same order.
-  - User-selectable flavors (e.g. Vulkan vs OpenGL, Turnip vs standard) require `--user-choice` plus matching `--variant-label` and `--variant-note` flags for each APK.
-- Set `sourceType` (`github_release`, `json_feed`, `html_links`, `direct_url`, `custom`, or `none`) and `sourceConfig` so automated watchers match only the intended APK(s), e.g.:
-  ```json
-  "sourceType": "github_release",
-  "sourceConfig": {
-    "repo": "owner/repo",
-    "includePrereleases": false,
-    "assetRegex": "^app-v[0-9.]+\\.apk$"
-  }
-  ```
-
----
-
-## Step 2: Gather & Visually Verify Artwork
-
-`tshop apps assets add` transcodes locally via `Bun.Image` to WebP q85 and uploads raw + WebP (+ 480px thumb for screenshots) to R2.
-
-**Rule: Visually inspect every downloaded image before uploading.** Never upload uninspected URLs — Play Store pages contain unrelated "similar apps" icons, and GitHub repos often have outdated placeholders or YouTube thumbnails with play-button overlays.
-
-### 1. Icon (`--kind icon`, fit inside 512×512)
-Priority order for sourcing:
-1. High-res `ic_launcher-playstore.png` (512×512 PNG) in the repo (`app/src/main/ic_launcher-playstore.png`) or on the official site.
-2. Highest-density launcher icon (`app/src/main/res/mipmap-xxxhdpi/ic_launcher.*`).
-
-**Tile backdrop & `iconScale`:**
-- Check `app/src/main/res/drawable/ic_launcher_background.xml` (or `res/values/ic_launcher_background.xml`) for the app's exact official brand colors and gradient direction! For example, `<gradient android:startX="0" android:startY="0" android:endX="108" android:endY="108">` maps to `backdropAngle: 135` with the start and end hex colors in `backdropColors`.
-- Use `iconScale: 1` for full-bleed square icons without baked-in rounded corners. Use `iconScale > 1` (e.g. `1.08–1.15`) only when cropping baked-in rounded corners or padding.
-- Note that `backdropColors` + `backdropAngle` also power the Detail screen's blurred backdrop wash fallback when no feature graphic is set.
-
-### 2. Feature Graphic (`--kind feature`, max width 1600px)
-Rendered full-bleed (`BoxFit.cover`, ~250dp tall with a dark bottom scrim) as the hero banner on the App Detail screen.
-- **Best source**: Official Google Play 1024×500 feature graphic (embedded in the Play Store page's `AF_initDataCallback` `ds:5` block — request full resolution by appending `=s0` to the `play-lh.googleusercontent.com/...` URL and verify dimensions with `file`).
-- **Alternatives**: Clean official website hero banner or press kit artwork without video play buttons or heavy text overlays.
-- If no clean banner exists, omit `feature` — the Detail screen falls back cleanly to the tile backdrop wash.
-
-### 3. Screenshots (`--kind screenshot`, max width 1920px + 480px thumb)
-- **Google Play listing**: Extract `<img>` tags with `alt="Screenshot image"`, deduplicate base `play-lh.googleusercontent.com/<id>` URLs, and download full resolution with `=s0`.
-- **GitHub README / website**: Official `user-attachments/assets/...` or `docs/` screenshots.
-- Curate **3–6 crisp, non-redundant** screenshots and assign intentional `--order` (`0, 1, 2, ...`):
-  1. Main app UI / library / home view
-  2. Detail / settings / core workflow view
-  3. In-game / active runtime view (e.g. showing HUD, overlay, or emulation)
-  4. Secondary features / sign-in / onboarding screen
-
-### Provenance Fields
-Every `apps assets add` call requires accurate `--source-url` and `--rights`:
-- Repo asset: `--source-url "https://github.com/<owner>/<repo>/blob/<branch>/<path>" --rights "<SPDX> upstream repository (<owner>/<repo>)"`
-- Play Store asset: `--source-url "https://play.google.com/store/apps/details?id=<pkg>" --rights "Official <App> Google Play listing feature graphic"` (or `screenshot`)
-
----
-
-## Step 3: Inspect the APK Locally (Rehost Mode)
-
-Download the release APK(s) to your scratch directory and inspect them before registering the app or certs:
+The master list is a six-column markdown table where the first cell marks rows
+for import. "Do the next 10" means the next 10 **checked** rows:
 
 ```bash
-ANDROID_HOME=$HOME/Android/Sdk ./tshop apps releases inspect /tmp/tshop-onboard-<slug>/<file>.apk --json
+python3 worker-skills/tshop-onboard-app/scripts/master_list.py \
+  "<path>/Master Import List.md" --count          # totals by category
+python3 worker-skills/tshop-onboard-app/scripts/master_list.py \
+  "<path>/Master Import List.md" --from 51 --to 60 # the next ten
 ```
 
-Verify the ground-truth facts from the binary (never rely solely on READMEs):
-- `packageName` — exact Android application ID (must match `app.json`)
-- `versionCode` & `versionName`
-- `minSdk` & `targetSdk` — Gate 7 quarantines `targetSdk < 24`; mention the Android version corresponding to `minSdk` in `compatNotes`
-- `abis` — Gate 8 quarantines APKs missing `arm64-v8a`
-- `signature.verified` — must be `true` with `v2` or `v3` enabled (v1-only is rejected)
-- `signature.certFingerprints` — **check for multiple certs!** APKs using APK Signature Scheme v3.1 key rotation report **both** the rotated API 33+ cert and the legacy API 24–32 lineage cert. Register **every** verified cert with `apps certs add` (do not rely on `--allow-add-cert`, which only adds a single cert) so both older and newer Android devices match `allowedSigningCerts`.
-- `signingBlock.unknownBlockIds` — must be empty (Play Frosting or unrecognized block IDs trigger quarantine)
-- `manifest` — `debuggable`, `testOnly`, and `usesCleartextTraffic` must be `false`; check `sensitiveServices` (`VpnService`, `InputMethod`, `AccessibilityService`)
+Run research for a whole batch in parallel (`gh api` in a loop), then onboard
+serially. Research the entire batch before writing any metadata: licenses and
+package ids decide mode, and finding a collision late wastes the work.
 
-If `inspect` returns unexpected `null` or empty fields on a valid APK, verify directly with `aapt2 dump badging <apk>` and `apksigner verify --verbose --print-certs <apk>` to distinguish an APK issue from a CLI parser gap.
+**Publish once per batch**, not per app. The operator's instruction on this has
+been explicit, and it keeps the catalog history legible.
 
----
+## Step 1: Research the upstream
 
-## Step 4: Author Metadata & Onboard via CLI
+Use `gh` rather than raw `curl` — it carries auth, so API rate limits stop
+mattering, and `gh release download` handles large assets:
 
-### Category & Writing Guidelines
-- `primaryCategory`: lowercase category slug ID from `store categories list` (default seeded IDs: `emulators`, `frontends`, `games`, `utilities`, plus any custom categories such as `recomps`; create new categories with `store categories add <slug> --name "<Name>"`). (PC compatibility layers / runners such as Winlator and GameNative belong in `emulators` unless a dedicated category exists.)
-- `summary`: crisp one-liner describing what the app does on an Android handheld.
-- `description`: 2–3 clear, factual paragraphs (plain text only — no Markdown or HTML).
-- `compatNotes`: 2–4 concise bullets covering minimum Android version (`minSdk`), GPU/driver expectations, and controller/handheld UX.
-- `searchTags`: lowercase search terms users actually type (systems, storefronts, engines, upstream/fork names).
-- `seedRank`: positive integer controlling initial popularity ordering before live stats accumulate (lower ranks higher; e.g. `10`–`100`).
+```bash
+gh api repos/<owner>/<repo> --jq '.license.spdx_id, .stargazers_count, .archived, .default_branch'
+gh api "repos/<owner>/<repo>/releases?per_page=3" \
+  --jq '.[] | "\(.tag_name) pre=\(.prerelease) \(.published_at) " + ([.assets[]|"\(.name):\(.size/1048576|floor)M:dl\(.download_count)"]|join(", "))'
+gh api "repos/<owner>/<repo>/git/trees/HEAD?recursive=1" \
+  --jq '.tree[] | select(.type=="blob") | "\(.size) \(.path)"' | grep -iE "(logo|icon|screenshot).*\.(png|jpg|webp)$"
+```
 
-### Example `app.json`
+Read the README for what the app *requires* (your own game dump, a Steam copy, a
+PC-side converter) — that text becomes `compatNotes` and `licenseNotes`, and it is
+also how you confirm the project ships no game data.
+
+Pick the latest **stable** release; avoid prereleases unless the project has no
+stable (if it only ships prereleases, note it in a changelog bullet).
+
+## Step 2: Decide rehost vs landing
+
+Follow `references/licensing-and-modes.md`. The short version:
+
+- License permits redistribution (MIT, Apache, BSD, ISC, MPL, GPL family) → **rehost**.
+- `NOASSERTION` → read the LICENSE file; GitHub's detector misses valid text.
+- No license at all, redistributing is forbidden (PolyForm Strict), proprietary,
+  or paid/store-exclusive → **landing**: link out, host nothing, keep the entry.
+- No APK anywhere (a mod, a Lua pack, a Nexus SMAPI mod, a Reddit guide) → **not an app**, skip it.
+
+## Step 3: Download and inspect the APK
+
+```bash
+gh release download <tag> --repo <owner>/<repo> --pattern "<asset>" --clobber
+aapt2 dump badging app.apk | grep -E "^package:|^sdkVersion|^targetSdkVersion"
+```
+
+Confirm from the binary, never from the README:
+
+- **`packageName`** — the catalog key. **Check for collisions first**: two rows of
+  the master list shipped the same `applicationId` (a fork reusing its parent's),
+  and only one entry can exist. Search `apps list` for the id you are about to
+  create.
+- `versionCode` / `versionName` — quote them in your report; a `-debug` suffix or a
+  `com.example.*` package id is worth flagging to the operator.
+- `minSdk` — a manifest that omits `<uses-sdk minSdkVersion>` means API 1, and the
+  validator defaults it to 1 rather than rejecting the APK.
+- ABIs — arm64-only is normal and fine. Note 32-bit-only builds as unsupported.
+- Certificates — `apksigner verify --print-certs app.apk`; register **every** cert
+  (v3.1 rotation reports both the rotated and the lineage cert).
+
+Large or oddly packaged releases are normal in this ecosystem: APKs arrive inside
+`.zip` (extract it), `.7z`, `.tar.gz`, or as a tarball per platform. Download the
+container, extract the APK for the device, and point `--upstream-url` at the
+container that is actually published. Sizes up to 625 MB upload fine (chunked
+multipart over 50 MB) — allow generous command timeouts.
+
+## Step 4: Artwork
+
+Follow `references/artwork.md`. Minimum viable path for a modern app:
+
+```bash
+python3 worker-skills/tshop-onboard-app/scripts/apk_icon.py app.apk /tmp/tshop-onboard-<slug>/icon.png
+magick montage /tmp/tshop-onboard-<slug>/ic/*.png -tile 6x3 -background '#303030' \
+  -geometry 130x130+4+4 /tmp/sheet.png   # then actually look at it
+```
+
+Every image gets inspected before upload. Landing entries need an icon too —
+`entry_completeness` does not care that there is no binary.
+
+## Step 5: Author metadata
+
+`app.json` skeleton (`references/` has the landing variant):
 
 ```json
 {
@@ -152,151 +157,105 @@ If `inspect` returns unexpected `null` or empty fields on a valid APK, verify di
   "landingUrl": null,
   "landingReason": null,
   "name": { "en": "Example App" },
-  "summary": { "en": "Concise one-line summary for Android handhelds." },
-  "description": {
-    "en": [
-      "First paragraph describing core functionality.",
-      "Second paragraph covering handheld/controller UX and key features."
-    ]
-  },
-  "compatNotes": {
-    "en": [
-      "Requires Android 8.0+ (API 26) and an arm64-v8a device.",
-      "Full gamepad navigation supported."
-    ]
-  },
+  "summary": { "en": "One crisp line about what it does on a handheld." },
+  "description": { "en": ["Paragraph one.", "Paragraph two."] },
+  "compatNotes": { "en": ["Requires Android 8.0+ (API 26), arm64-v8a."] },
   "publisher": "Example Team",
   "homepageUrl": "https://example.org",
   "primaryCategory": "emulators",
-  "searchTags": ["emulator", "retro", "example"],
+  "searchTags": ["emulator", "retro"],
   "capabilities": [],
-  "backdropColors": ["#D74EE9", "#49D0EE"],
-  "backdropAngle": 135,
+  "backdropColors": ["#0E1B12", "#2E5C3A"],
+  "backdropAngle": 160,
   "iconScale": 1,
   "seedRank": 100,
   "editorialPin": null,
   "sourceType": "github_release",
-  "sourceConfig": {
-    "repo": "owner/repo",
-    "includePrereleases": false,
-    "assetRegex": "^example-v[0-9.]+\\.apk$"
-  },
+  "sourceConfig": { "repo": "owner/repo", "includePrereleases": false, "assetRegex": "^app-v[0-9.]+\\.apk$" },
   "licenseSpdx": "GPL-3.0-only",
-  "licenseNotes": null
+  "licenseNotes": "Ships the emulator only; no ROMs or BIOS are included."
 }
 ```
 
-### Execute the Onboarding Sequence (from the repo root)
+Writing rules that have held up:
 
-1. **Create or update the app record (starts in `draft` status):**
-   ```bash
-   ./tshop --url <ADMIN_URL> apps apply -f /tmp/tshop-onboard-<slug>/app.json \
-     --reason "Initial onboarding of <App>"
-   ```
+- `summary` is one line, no marketing. `description` is 2–3 plain-text paragraphs
+  (no Markdown), and the best ones lead with what the second screen is *for*.
+- `compatNotes` covers minimum Android version, GPU/driver expectations, and what
+  the user must supply.
+- For proprietary apps use `"licenseSpdx": "LicenseRef-Proprietary"`; for an
+  unlicensed-but-linkable project use `"NOASSERTION"`.
+- `searchTags` are the words people type, including fork and upstream names.
+- `capabilities` may only contain ids from `store tags list`; use `[]` otherwise.
+- `seedRank` orders the catalog before live stats exist. Keep increments of 10
+  between entries so anything can be slotted in later.
 
-2. **Register all verified signing certificates (rehost mode):**
-   ```bash
-   ./tshop --url <ADMIN_URL> apps certs add <pkg> <sha256> \
-     --label "Official release key" \
-     --reason "Verified from official upstream <version> release APK"
-   ```
-   Repeat for any v3.1 lineage certificate reported by `inspect`.
+## Step 6: Onboard
 
-3. **Upload icon, feature graphic (if available), and ordered screenshots:**
-   ```bash
-   ./tshop --url <ADMIN_URL> apps assets add <pkg> \
-     --kind icon -f /tmp/tshop-onboard-<slug>/icon.png \
-     --source-url "<url>" --rights "<rights>"
+```bash
+# 1. app record (starts as draft)
+./tshop --url <ADMIN_URL> apps apply -f /tmp/tshop-onboard-<slug>/app.json \
+  --reason "Initial onboarding of <App>"
 
-   ./tshop --url <ADMIN_URL> apps assets add <pkg> \
-     --kind feature -f /tmp/tshop-onboard-<slug>/feature.png \
-     --source-url "<url>" --rights "<rights>"
+# 2. every verified signing cert (rehost only)
+./tshop --url <ADMIN_URL> apps certs add <pkg> <sha256> \
+  --label "Official release key" --reason "Verified from official <version> release APK"
 
-   ./tshop --url <ADMIN_URL> apps assets add <pkg> \
-     --kind screenshot -f /tmp/tshop-onboard-<slug>/shot0.png --order 0 \
-     --source-url "<url>" --rights "<rights>"
-   ```
+# 3. artwork, in order
+./tshop --url <ADMIN_URL> apps assets add <pkg> --kind icon -f icon.png \
+  --source-url "<url>" --rights "<provenance>"
+./tshop --url <ADMIN_URL> apps assets add <pkg> --kind screenshot -f shot0.png --order 0 \
+  --source-url "<url>" --rights "<provenance>"
 
-4. **Validate, upload, and promote the release:**
-   - **Rehost mode:**
-     ```bash
-     ANDROID_HOME=$HOME/Android/Sdk ./tshop --url <ADMIN_URL> apps releases add <pkg> \
-       /tmp/tshop-onboard-<slug>/<file>.apk \
-       --upstream-url "<official-download-url>" \
-       --released-at "<ISO-8601-upstream-published_at>" \
-       --changelog "Clean user-facing bullet 1" \
-       --changelog "Clean user-facing bullet 2" \
-       --promote
-     ```
-     - Distill upstream release notes into 3–6 readable bullets (strip PR links, `@handles`, and HTML).
-     - APKs ≥ 50 MB automatically use 25 MB chunked R2 multipart uploads; large APKs (500 MB+) can take 1–2 minutes, so allow sufficient command timeout.
-     - If a quarantine gate fires legitimately, inspect the exact reason first and only pass `--override-quarantine --reason "<justification>"` after confirming it is safe.
-   - **Landing mode:**
-     ```bash
-     ./tshop --url <ADMIN_URL> apps releases add <pkg> --landing \
-       --version-name "<version>" \
-       --released-at "<ISO-8601>" \
-       --changelog "Summary of latest upstream release" \
-       --promote
-     ```
+# 4. release, validated and uploaded
+ANDROID_HOME=$HOME/Android/Sdk ./tshop --url <ADMIN_URL> apps releases add <pkg> app.apk \
+  --upstream-url "<official download url>" \
+  --released-at "<ISO-8601 upstream published_at>" \
+  --changelog "<user-facing bullet>" --changelog "<user-facing bullet>" \
+  --promote
 
-5. **Mark the app as `published`:**
-   ```bash
-   ./tshop --url <ADMIN_URL> apps publish <pkg> \
-     --reason "Launch <App> <version>"
-   ```
+# 5. into the catalog
+./tshop --url <ADMIN_URL> apps publish <pkg> --reason "Launch <App> <version>"
+```
 
----
+Flags that do not exist and will fail: `--note` on `apps releases add` (only
+`--changelog`), and `--version-code` is optional. Distil upstream notes into 3–6
+readable bullets — strip PR links, `@handles` and HTML.
 
-## Step 5: Verify & Publish the Signed Catalog Snapshot
+## Step 7: Publish and verify
 
-1. **Verify the app's D1/R2 state:**
-   ```bash
-   ./tshop --url <ADMIN_URL> apps get <pkg>
-   ./tshop --url <ADMIN_URL> apps assets list <pkg>
-   ./tshop --url <ADMIN_URL> apps certs list <pkg>
-   ./tshop --url <ADMIN_URL> apps releases list <pkg>
-   ```
+```bash
+./tshop --url <ADMIN_URL> publish --dry-run          # all six invariants, no key needed
+./tshop --url <ADMIN_URL> publish --key-id tshop-2026-11-30
+python3 worker-skills/tshop-onboard-app/scripts/verify_publish.py <ADMIN_URL>
+```
 
-2. **Dry-run the catalog publish** to verify all 6 hard invariants (`catalog_schema`, `apk_existence`, `entry_count_drop`, `monotonic_generated_at`, `capability_tags`, `entry_completeness`) without triggering a 1Password prompt:
-   ```bash
-   ./tshop --url <ADMIN_URL> publish --dry-run --allow-dev-key
-   ```
-   (Omit `--allow-dev-key` on localhost `http://127.0.0.1:8787`, or pass `--op` instead if you also want to verify 1Password key lookup.)
+- `--key-id` is the key **name** in the client's trusted map
+  (`tshop-2026-11-30` for staging, `tshop-dev-1` for local). Signing with a key id
+  the client does not trust produces a catalog that verifies nowhere.
+- `--op` pulls the private key from 1Password and may prompt; if it times out, hand
+  the operator the exact command rather than looping.
+- The dry-run passing means the invariants hold, **not** that every URL resolves.
+  Run `verify_publish.py` and expect it to check every icon, feature, screenshot,
+  thumb and APK variant (273 URLs at 58 entries).
 
-3. **Publish the signed catalog snapshot:**
-   - **Staging (`https://staging.tshop.dev`):**
-     ```bash
-     ./tshop --url https://staging.tshop.dev publish --op
-     ```
-   - **Production (`https://tshop.dev`, once launched)** — include `--backup`:
-     ```bash
-     ./tshop --url https://tshop.dev publish --op --backup
-     ```
-   - **Local dev** — uses the built-in dev key:
-     ```bash
-     ./tshop --url http://127.0.0.1:8787 publish
-     ```
+See `references/publish-and-recovery.md` for quarantine overrides, delisting,
+`store gc`, and how to take an entry back out.
 
-   > **1Password `--op` note:** `--op` invokes the 1Password CLI and may trigger an interactive desktop/biometric authorization prompt. If it exits with `authorization timeout`, do **not** retry in a loop — stop and give the user the exact publish command to run once they are ready to approve the prompt.
+## Common pitfalls
 
-4. **Verify the live `pointer.json` signature** after publish completes (the unified Worker serves `pointer.json` from the same `<ADMIN_URL>` origin):
-   ```bash
-   PUBKEY=$(./tshop --url <ADMIN_URL> publish keys pubkey --op)
-   ./tshop publish keys verify <ADMIN_URL>/pointer.json --pubkey "$PUBKEY"
-   ```
-   (On localhost `http://127.0.0.1:8787`, omit `--pubkey` — `keys verify` uses the built-in dev public key automatically.)
-
----
-
-## Common Pitfalls
-
-| Pitfall | Fix |
+| Symptom | Cause and fix |
 |---|---|
-| Running `bun tshop` from repo root fails with syntax error | Use `./tshop ...` from the repo root (do not invoke the `./tshop` bash wrapper through `bun`) |
-| `ENOTFOUND tshop.dev` | Production `https://tshop.dev` is not live yet; target `https://staging.tshop.dev` or `http://127.0.0.1:8787` |
-| `build_tools_error` on `inspect` or `releases add` | Prefix with `ANDROID_HOME=$HOME/Android/Sdk` (requires build-tools >= 30, != 33.x) |
-| Untrusted cert quarantine on v3.1 key-rotated APK | Register **all** certs shown by `apps releases inspect` via `apps certs add` before `apps releases add` |
-| `capability_tags` invariant failure on `publish` | Only use tags returned by `store tags list`; otherwise use `"capabilities": []` |
-| Play Store scraper grabs unrelated app icons | Filter strictly for `alt="Screenshot image"`, use `=s0` for full-res, and visually inspect every downloaded file |
-| `1Password authorization timeout` during `publish --op` | Stop and hand the exact `publish` command to the user so they can approve the 1Password prompt |
+| Blank or white store icon | Adaptive icon resolved by resource *name*; release APKs obfuscate names. Use `scripts/apk_icon.py`, which looks up by file path |
+| Icon came out magenta | Android `#AARRGGBB` fed to SVG/PIL as if it were `#RRGGBBAA` |
+| Icon letterform missing a stroke | `aapt2 xmltree` attributes follow their element; parse per-element, not per-attribute |
+| Two apps silently became one | Same `applicationId` (fork reusing its parent's). Check `aapt2 dump badging` before creating |
+| `capability_tags` invariant failure | A tag that is not in `store tags list`; use `[]` if nothing matches |
+| `entry_completeness` failure | A tile with no icon — landing entries included |
+| `Unknown flag "--note"` | Use `--changelog`; `apps releases add` has no `--note` |
+| Quarantined, APKs not uploaded | Read the exact reason; override only with `--override-quarantine --reason "<why it is safe>"` |
+| Client rejects a freshly published catalog | Signed with a key id absent from `trustedKeys` in `client/lib/src/catalog/catalog_verifier.dart` |
+| `build_tools_error` | `ANDROID_HOME=$HOME/Android/Sdk` prefix; build-tools >= 30 |
+| apksigner returns no cert fingerprints | Build-tools 37 changed its output format; the CLI parses all three historical shapes, so check `cli/src/apk/tools.ts` before blaming the APK |
+| Play Store scrape grabs the wrong icon | Filter for `alt="Screenshot image"`, append `=s0`, and look at every file |
+| Reddit links 403 in scripts | Reddit blocks non-browser UAs, and list links are sometimes placeholder ids; treat as unverifiable and say so |

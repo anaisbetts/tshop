@@ -48,7 +48,10 @@ class MainActivity : FlutterActivity() {
         EventChannel(messenger, INSTALL_EVENTS_CHANNEL)
             .setStreamHandler(
                 object : EventChannel.StreamHandler {
-                    override fun onListen(arguments: Any?, events: EventChannel.EventSink) {
+                    override fun onListen(
+                        arguments: Any?,
+                        events: EventChannel.EventSink,
+                    ) {
                         installEventSink = events
                     }
 
@@ -61,7 +64,10 @@ class MainActivity : FlutterActivity() {
         EventChannel(messenger, GAMEPAD_HAT_CHANNEL)
             .setStreamHandler(
                 object : EventChannel.StreamHandler {
-                    override fun onListen(arguments: Any?, events: EventChannel.EventSink) {
+                    override fun onListen(
+                        arguments: Any?,
+                        events: EventChannel.EventSink,
+                    ) {
                         lastHatX = 0
                         lastHatY = 0
                         gamepadHatSink = events
@@ -97,21 +103,54 @@ class MainActivity : FlutterActivity() {
         super.onDestroy()
     }
 
-    private fun handleMethodCall(call: MethodCall, result: MethodChannel.Result) {
+    private fun handleMethodCall(
+        call: MethodCall,
+        result: MethodChannel.Result,
+    ) {
         when (call.method) {
-            "deviceInfo" -> handleDeviceInfo(result)
-            "scanInstalled" -> handleScanInstalled(result)
-            "metCapabilities" -> handleMetCapabilities(result)
+            "deviceInfo" -> {
+                handleDeviceInfo(result)
+            }
+
+            "scanInstalled" -> {
+                handleScanInstalled(result)
+            }
+
+            "metCapabilities" -> {
+                handleMetCapabilities(result)
+            }
+
             "canRequestPackageInstalls" -> {
                 result.success(PackageScanner.canRequestPackageInstalls(applicationContext))
             }
-            "openInstallPermissionSettings" -> handleOpenInstallPermissionSettings(result)
-            "installApkFile" -> handleInstallApkFile(call, result)
-            "launchPendingConfirmation" -> handleLaunchPendingConfirmation(call, result)
-            "cancelPendingConfirmation" -> handleCancelPendingConfirmation(call, result)
-            "openInstalled" -> handleOpenInstalled(call, result)
-            "uninstallPackage" -> handleUninstallPackage(call, result)
-            else -> result.notImplemented()
+
+            "openInstallPermissionSettings" -> {
+                handleOpenInstallPermissionSettings(result)
+            }
+
+            "installApkFile" -> {
+                handleInstallApkFile(call, result)
+            }
+
+            "launchPendingConfirmation" -> {
+                handleLaunchPendingConfirmation(call, result)
+            }
+
+            "cancelPendingConfirmation" -> {
+                handleCancelPendingConfirmation(call, result)
+            }
+
+            "openInstalled" -> {
+                handleOpenInstalled(call, result)
+            }
+
+            "uninstallPackage" -> {
+                handleUninstallPackage(call, result)
+            }
+
+            else -> {
+                result.notImplemented()
+            }
         }
     }
 
@@ -166,7 +205,10 @@ class MainActivity : FlutterActivity() {
         }
     }
 
-    private fun handleInstallApkFile(call: MethodCall, result: MethodChannel.Result) {
+    private fun handleInstallApkFile(
+        call: MethodCall,
+        result: MethodChannel.Result,
+    ) {
         val packageName = call.argument<String>("packageName")?.trim().orEmpty()
         val filePath = call.argument<String>("filePath")?.trim().orEmpty()
         if (packageName.isEmpty() || filePath.isEmpty()) {
@@ -218,7 +260,10 @@ class MainActivity : FlutterActivity() {
         }
     }
 
-    private fun handleLaunchPendingConfirmation(call: MethodCall, result: MethodChannel.Result) {
+    private fun handleLaunchPendingConfirmation(
+        call: MethodCall,
+        result: MethodChannel.Result,
+    ) {
         val packageName = call.argument<String>("packageName")?.trim().orEmpty()
         if (packageName.isEmpty()) {
             result.error("INVALID_ARGS", "launchPendingConfirmation requires packageName", null)
@@ -227,7 +272,10 @@ class MainActivity : FlutterActivity() {
         result.success(PackageInstallerBridge.launchPendingConfirmation(this, packageName))
     }
 
-    private fun handleCancelPendingConfirmation(call: MethodCall, result: MethodChannel.Result) {
+    private fun handleCancelPendingConfirmation(
+        call: MethodCall,
+        result: MethodChannel.Result,
+    ) {
         val packageName = call.argument<String>("packageName")?.trim().orEmpty()
         if (packageName.isEmpty()) {
             result.error("INVALID_ARGS", "cancelPendingConfirmation requires packageName", null)
@@ -237,7 +285,10 @@ class MainActivity : FlutterActivity() {
         result.success(null)
     }
 
-    private fun handleOpenInstalled(call: MethodCall, result: MethodChannel.Result) {
+    private fun handleOpenInstalled(
+        call: MethodCall,
+        result: MethodChannel.Result,
+    ) {
         val packageName = call.argument<String>("packageName")?.trim().orEmpty()
         if (packageName.isEmpty()) {
             result.error("INVALID_ARGS", "openInstalled requires packageName", null)
@@ -250,7 +301,10 @@ class MainActivity : FlutterActivity() {
         }
     }
 
-    private fun handleUninstallPackage(call: MethodCall, result: MethodChannel.Result) {
+    private fun handleUninstallPackage(
+        call: MethodCall,
+        result: MethodChannel.Result,
+    ) {
         val packageName = call.argument<String>("packageName")?.trim().orEmpty()
         if (packageName.isEmpty()) {
             result.error("INVALID_ARGS", "uninstallPackage requires packageName", null)
@@ -270,7 +324,10 @@ class MainActivity : FlutterActivity() {
         }
     }
 
-    private fun emitGamepadHatEvent(x: Int, y: Int) {
+    private fun emitGamepadHatEvent(
+        x: Int,
+        y: Int,
+    ) {
         val payload = mapOf("x" to x, "y" to y)
         if (Looper.myLooper() == Looper.getMainLooper()) {
             gamepadHatSink?.success(payload)
@@ -281,13 +338,20 @@ class MainActivity : FlutterActivity() {
         }
     }
 
-    private fun postSuccess(result: MethodChannel.Result, value: Any?) {
+    private fun postSuccess(
+        result: MethodChannel.Result,
+        value: Any?,
+    ) {
         mainHandler.post {
             result.success(value)
         }
     }
 
-    private fun postError(result: MethodChannel.Result, code: String, message: String) {
+    private fun postError(
+        result: MethodChannel.Result,
+        code: String,
+        message: String,
+    ) {
         mainHandler.post {
             result.error(code, message, null)
         }
@@ -298,8 +362,9 @@ private fun isGamepadMotionSource(event: MotionEvent): Boolean =
     event.isFromSource(InputDevice.SOURCE_JOYSTICK) ||
         event.isFromSource(InputDevice.SOURCE_DPAD)
 
-private fun quantizeHatAxis(value: Float): Int = when {
-    value <= -HAT_AXIS_THRESHOLD -> -1
-    value >= HAT_AXIS_THRESHOLD -> 1
-    else -> 0
-}
+private fun quantizeHatAxis(value: Float): Int =
+    when {
+        value <= -HAT_AXIS_THRESHOLD -> -1
+        value >= HAT_AXIS_THRESHOLD -> 1
+        else -> 0
+    }
