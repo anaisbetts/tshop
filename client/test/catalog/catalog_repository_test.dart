@@ -455,6 +455,162 @@ void main() {
         'Thor Wayfinder v2',
       );
     });
+
+    test(
+      'silent refresh uses ETag 304 without state churn, updates on change, '
+      'and recovers from offline state',
+      () async {
+        final devKeyPair = await Ed25519().newKeyPairFromSeed(
+          base64Decode(_devSeedBase64),
+        );
+        final v1 = await _buildSignedFixture(
+          keyPair: devKeyPair,
+          generatedAtRaw: '2026-11-27T10:00:00Z',
+          entryName: 'Thor Wayfinder v1',
+        );
+        final v2 = await _buildSignedFixture(
+          keyPair: devKeyPair,
+          generatedAtRaw: '2026-11-27T11:00:00Z',
+          entryName: 'Thor Wayfinder v2',
+        );
+
+        var mode = 'v1';
+        final adapter = _FakeHttpClientAdapter((options) async {
+          if (mode == 'offline') {
+            throw DioException(
+              requestOptions: options,
+              type: DioExceptionType.connectionError,
+              message: 'Offline',
+            );
+          }
+          if (options.uri.path == '/pointer.json') {
+            if (mode == 'v1' && options.headers['If-None-Match'] == '"etag-v1"') {
+              return ResponseBody.fromBytes(const <int>[], 304);
+            }
+            if (mode == 'v1') {
+              return ResponseBody.fromBytes(
+                utf8.encode(v1.pointerJson),
+                200,
+                headers: <String, List<String>>{
+                  'etag': <String>['"etag-v1"'],
+                },
+              );
+            }
+            return ResponseBody.fromBytes(
+              utf8.encode(v2.pointerJson),
+              200,
+              headers: <String, List<String>>{
+                'etag': <String>['"etag-v2"'],
+              },
+            );
+          }
+          if (options.uri.path == v1.pointer.catalogUrl) {
+            return ResponseBody.fromBytes(v1.catalogBytes, 200);
+          }
+          return ResponseBody.fromBytes(v2.catalogBytes, 200);
+        });
+        final dio = Dio()..httpClientAdapter = adapter;
+        final repository = CatalogRepository(
+          dio: dio,
+          config: TshopConfig(catalogBaseUrl: Uri.parse('http://127.0.0.1:8787')),
+          verifier: CatalogVerifier(),
+        );
+
+        final container = ProviderContainer(
+          overrides: [
+            catalogRepositoryProvider.overrideWithValue(repository),
+          ],
+        );
+        addTearDown(container.dispose);
+
+        await container.read(catalogProvider.future);
+        expect(adapter.requests.length, 2);
+
+        var stateEmissions = 0;
+        container.listen<AsyncValue<CatalogState>>(
+          catalogProvider,
+          (_, _) => stateEmissions++,
+        );
+
+        // Silent refresh when unchanged -> 304, zero state emissions.
+        await container.read(catalogProvider.notifier).refresh(silent: true);
+        expect(adapter.requests.length, 3);
+        expect(adapter.requests.last.headers['If-None-Match'], '"etag-v1"');
+        expect(stateEmissions, 0);
+
+        // Network drops -> offline fallback updates state.
+        mode = 'offline';
+        await container.read(catalogProvider.notifier).refresh(silent: true);
+        expect(container.read(catalogProvider).requireValue.isOffline, isTrue);
+
+        // Network returns with unchanged catalog -> 304 clears offline flag.
+        mode = 'v1';
+        await container.read(catalogProvider.notifier).refresh(silent: true);
+        expect(container.read(catalogProvider).requireValue.isOffline, isFalse);
+
+        // Server publishes v2 -> silent refresh adopts v2 seamlessly.
+        mode = 'v2';
+        await container.read(catalogProvider.notifier).refresh(silent: true);
+        expect(
+          container.read(catalogEntryProvider('dev.anais.thorwayfinder'))?.name.resolve(),
+          'Thor Wayfinder v2',
+        );
+      },
+    );
+
+    test('concurrent non-forced refresh calls coalesce into one HTTP request', () async {
+      final devKeyPair = await Ed25519().newKeyPairFromSeed(
+        base64Decode(_devSeedBase64),
+      );
+      final v1 = await _buildSignedFixture(
+        keyPair: devKeyPair,
+        generatedAtRaw: '2026-11-27T10:00:00Z',
+        entryName: 'Thor Wayfinder v1',
+      );
+      var pointerRequests = 0;
+      final adapter = _FakeHttpClientAdapter((options) async {
+        if (options.uri.path == '/pointer.json') {
+          pointerRequests++;
+          await Future<void>.delayed(const Duration(milliseconds: 10));
+          if (options.headers['If-None-Match'] == '"etag-v1"') {
+            return ResponseBody.fromBytes(const <int>[], 304);
+          }
+          return ResponseBody.fromBytes(
+            utf8.encode(v1.pointerJson),
+            200,
+            headers: <String, List<String>>{
+              'etag': <String>['"etag-v1"'],
+            },
+          );
+        }
+        return ResponseBody.fromBytes(v1.catalogBytes, 200);
+      });
+      final dio = Dio()..httpClientAdapter = adapter;
+      final repository = CatalogRepository(
+        dio: dio,
+        config: TshopConfig(catalogBaseUrl: Uri.parse('http://127.0.0.1:8787')),
+        verifier: CatalogVerifier(),
+      );
+
+      final container = ProviderContainer(
+        overrides: [
+          catalogRepositoryProvider.overrideWithValue(repository),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      await container.read(catalogProvider.future);
+      expect(pointerRequests, 1);
+
+      final notifier = container.read(catalogProvider.notifier);
+      await Future.wait<void>(<Future<void>>[
+        notifier.refresh(silent: true),
+        notifier.refresh(silent: true),
+        notifier.refresh(silent: true),
+      ]);
+
+      expect(pointerRequests, 2);
+    });
   });
 }
 

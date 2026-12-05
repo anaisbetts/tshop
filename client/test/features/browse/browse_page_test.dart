@@ -1640,7 +1640,7 @@ final class _FakeCatalogNotifier extends CatalogNotifier {
   }
 
   @override
-  Future<void> refresh({bool forceRefresh = false}) async {
+  Future<void> refresh({bool forceRefresh = false, bool silent = false}) async {
     _refreshCalls++;
   }
 }

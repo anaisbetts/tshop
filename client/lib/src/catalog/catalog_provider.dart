@@ -108,8 +108,20 @@ class CatalogState {
   );
 }
 
+/// Default interval between periodic background catalog refresh checks while
+/// tShop is in the foreground.
+const Duration defaultCatalogRefreshInterval = Duration(minutes: 5);
+
+/// Interval between periodic background catalog refresh checks while tShop is
+/// in the foreground (overridable in tests).
+final catalogRefreshIntervalProvider = Provider<Duration>(
+  (ref) => defaultCatalogRefreshInterval,
+);
+
 /// Manages loading and refreshing the verified storefront catalog.
 class CatalogNotifier extends AsyncNotifier<CatalogState> {
+  Future<void>? _refreshInFlight;
+
   @override
   Future<CatalogState> build() async {
     final repository = ref.watch(catalogRepositoryProvider);
@@ -120,22 +132,76 @@ class CatalogNotifier extends AsyncNotifier<CatalogState> {
   /// Refreshes the catalog from the configured origin.
   ///
   /// Preserves the last verified catalog while refreshing or when a refresh
-  /// error occurs after an initial load.
-  Future<void> refresh({bool forceRefresh = false}) async {
+  /// error occurs after an initial load. When [silent] is `true`, skips
+  /// emitting an intermediate `isRefreshing` state and avoids redundant state
+  /// updates on an unchanged online `304 Not Modified` response.
+  Future<void> refresh({
+    bool forceRefresh = false,
+    bool silent = false,
+  }) async {
+    final inFlight = _refreshInFlight;
+    if (inFlight != null) {
+      if (!forceRefresh) {
+        return inFlight;
+      }
+      await inFlight.catchError((Object _) {});
+      if (!ref.mounted) {
+        return;
+      }
+    }
+
+    if (!forceRefresh && state.isLoading && state.value == null) {
+      return;
+    }
+
+    final future = _runRefresh(
+      forceRefresh: forceRefresh,
+      silent: silent,
+    );
+    _refreshInFlight = future;
+    try {
+      await future;
+    } finally {
+      if (identical(_refreshInFlight, future)) {
+        _refreshInFlight = null;
+      }
+    }
+  }
+
+  Future<void> _runRefresh({
+    required bool forceRefresh,
+    required bool silent,
+  }) async {
     final previous = state.value;
-    if (previous != null) {
-      state = AsyncData<CatalogState>(
-        previous.copyWith(isRefreshing: true, clearErrorMessage: true),
-      );
-    } else {
-      state = const AsyncLoading<CatalogState>();
+    if (!silent) {
+      if (previous != null) {
+        state = AsyncData<CatalogState>(
+          previous.copyWith(isRefreshing: true, clearErrorMessage: true),
+        );
+      } else {
+        state = const AsyncLoading<CatalogState>();
+      }
     }
 
     try {
       final repository = ref.read(catalogRepositoryProvider);
       final result = await repository.fetchCatalog(forceRefresh: forceRefresh);
+      if (!ref.mounted) {
+        return;
+      }
+      if (silent &&
+          previous != null &&
+          result.notModified &&
+          !previous.isOffline &&
+          previous.errorMessage == null &&
+          previous.requiredClientUpdate == result.requiredClientUpdate) {
+        return;
+      }
       state = AsyncData<CatalogState>(CatalogState.fromFetchResult(result));
     } on Object catch (error, stackTrace) {
+      if (!ref.mounted) {
+        return;
+      }
       if (previous != null) {
         state = AsyncData<CatalogState>(
           previous.copyWith(
@@ -144,7 +210,7 @@ class CatalogNotifier extends AsyncNotifier<CatalogState> {
             errorMessage: _formatCatalogError(error),
           ),
         );
-      } else {
+      } else if (!silent) {
         state = AsyncError<CatalogState>(error, stackTrace);
       }
     }

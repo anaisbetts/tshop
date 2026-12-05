@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_cache_manager/flutter_cache_manager.dart';
@@ -28,9 +30,21 @@ final class _FixedCatalogNotifier extends CatalogNotifier {
   _FixedCatalogNotifier(this._state);
 
   final CatalogState _state;
+  int _refreshCalls = 0;
+  final List<bool> _silentFlags = <bool>[];
+
+  int refreshCallCount() => _refreshCalls;
+
+  List<bool> recordedSilentFlags() => List<bool>.unmodifiable(_silentFlags);
 
   @override
   Future<CatalogState> build() async => _state;
+
+  @override
+  Future<void> refresh({bool forceRefresh = false, bool silent = false}) async {
+    _refreshCalls++;
+    _silentFlags.add(silent);
+  }
 }
 
 final class _FixedInstalledPackagesNotifier extends InstalledPackagesNotifier {
@@ -292,6 +306,108 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets('refreshes catalog silently on periodic timer while resumed and pauses while backgrounded', (tester) async {
+    const interval = Duration(minutes: 5);
+    final notifier = await _pumpTshopApp(tester, refreshInterval: interval);
+
+    // Cold start does not trigger a duplicate background refresh.
+    expect(notifier.refreshCallCount(), 0);
+
+    // One interval passes in the foreground -> silent refresh fires.
+    await tester.pump(interval);
+    expect(notifier.refreshCallCount(), 1);
+    expect(notifier.recordedSilentFlags(), <bool>[true]);
+
+    // Second interval passes -> fires again.
+    await tester.pump(interval);
+    expect(notifier.refreshCallCount(), 2);
+
+    // Backgrounding pauses the periodic timer.
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    await tester.pump();
+    await tester.pump(const Duration(minutes: 15));
+    expect(notifier.refreshCallCount(), 2);
+
+    // Resuming immediately refreshes once and restarts the periodic timer.
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pump();
+    expect(notifier.refreshCallCount(), 3);
+
+    await tester.pump(interval);
+    expect(notifier.refreshCallCount(), 4);
+
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('refreshes catalog silently when losing app focus and regaining it', (tester) async {
+    final notifier = await _pumpTshopApp(tester);
+    expect(notifier.refreshCallCount(), 0);
+
+    // Transient focus loss (inactive -> resumed) triggers a silent refresh.
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    await tester.pump();
+    expect(notifier.refreshCallCount(), 0);
+
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pump();
+    expect(notifier.refreshCallCount(), 1);
+    expect(notifier.recordedSilentFlags(), <bool>[true]);
+
+    // Full background cycle (inactive -> hidden -> paused -> hidden -> inactive -> resumed)
+    // triggers exactly one refresh upon regaining focus.
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    await tester.pump();
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pump();
+    expect(notifier.refreshCallCount(), 2);
+    expect(notifier.recordedSilentFlags(), <bool>[true, true]);
+
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('refreshes catalog silently whenever the Browse tab regains focus', (tester) async {
+    final notifier = await _pumpTshopApp(tester);
+    expect(notifier.refreshCallCount(), 0);
+
+    // Browse -> Library -> Settings should not trigger Browse focus refreshes.
+    await tester.tap(find.text('Library'));
+    await _pumpRouteTransition(tester);
+    expect(notifier.refreshCallCount(), 0);
+
+    await tester.tap(find.text('Settings'));
+    await _pumpRouteTransition(tester);
+    expect(notifier.refreshCallCount(), 0);
+
+    // Settings -> Browse regains Browse focus -> triggers silent refresh.
+    await tester.tap(find.text('Browse'));
+    await _pumpRouteTransition(tester);
+    expect(notifier.refreshCallCount(), 1);
+    expect(notifier.recordedSilentFlags(), <bool>[true]);
+
+    // Opening DetailPage and popping back to Browse also triggers a refresh.
+    final router = _routerOf(tester);
+    unawaited(router.push('/app/$_samplePackageName'));
+    await _pumpRouteTransition(tester);
+    expect(find.byType(DetailPage), findsOneWidget);
+    expect(notifier.refreshCallCount(), 1);
+
+    router.pop();
+    await _pumpRouteTransition(tester);
+    expect(find.byType(BrowsePage), findsOneWidget);
+    expect(notifier.refreshCallCount(), 2);
+    expect(notifier.recordedSilentFlags(), <bool>[true, true]);
+
+    expect(tester.takeException(), isNull);
+  });
 }
 
 Future<void> _pumpRouteTransition(WidgetTester tester) async {
@@ -300,23 +416,28 @@ Future<void> _pumpRouteTransition(WidgetTester tester) async {
   await tester.pump();
 }
 
-Future<void> _pumpTshopApp(WidgetTester tester) async {
+Future<_FixedCatalogNotifier> _pumpTshopApp(
+  WidgetTester tester, {
+  Duration? refreshInterval,
+}) async {
   tester.view.physicalSize = _testViewport;
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
 
   final catalogState = _buildCatalogState();
+  final catalogNotifier = _FixedCatalogNotifier(catalogState);
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
         tshopConfigProvider.overrideWithValue(
           TshopConfig(catalogBaseUrl: Uri.parse(_testCatalogBaseUrl)),
         ),
+        if (refreshInterval != null) catalogRefreshIntervalProvider.overrideWithValue(refreshInterval),
         appServicesProvider.overrideWithValue(
           StubAppServices(talker: Talker()),
         ),
         imageCacheProvider.overrideWithValue(_NoOpCacheManager()),
-        catalogProvider.overrideWith(() => _FixedCatalogNotifier(catalogState)),
+        catalogProvider.overrideWith(() => catalogNotifier),
         installedPackagesProvider.overrideWith(
           () => _FixedInstalledPackagesNotifier(
             const <String, InstalledPackage>{},
@@ -336,6 +457,7 @@ Future<void> _pumpTshopApp(WidgetTester tester) async {
   );
   await tester.pump();
   await tester.pump(const Duration(milliseconds: 50));
+  return catalogNotifier;
 }
 
 GoRouter _routerOf(WidgetTester tester) {

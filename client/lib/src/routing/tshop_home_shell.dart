@@ -135,6 +135,18 @@ class TshopHomeShell extends HookConsumerWidget {
     }
 
     final activeDestination = selectedDestination.value;
+    final routeIsCurrent = ModalRoute.of(context)?.isCurrent ?? true;
+    final isBrowseFocused = activeDestination == TshopDestination.browse && routeIsCurrent;
+    final wasBrowseFocused = useRef<bool>(isBrowseFocused);
+
+    useEffect(() {
+      final previouslyFocused = wasBrowseFocused.value;
+      wasBrowseFocused.value = isBrowseFocused;
+      if (!previouslyFocused && isBrowseFocused) {
+        unawaited(ref.read(catalogProvider.notifier).refresh(silent: true));
+      }
+      return null;
+    }, <Object?>[isBrowseFocused]);
 
     return Scaffold(
       body: Stack(

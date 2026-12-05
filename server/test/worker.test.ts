@@ -104,6 +104,7 @@ describe("static routes (/pointer.json, /catalog/*, /art/*)", () => {
     expect(first.headers.get("Cache-Control")).toBe("public, max-age=60");
     expect(first.headers.get("ETag")).toBe(stored.httpEtag);
     expect(first.headers.get("Access-Control-Allow-Origin")).toBe("*");
+    expect(first.headers.get("Access-Control-Expose-Headers")).toBe("ETag");
     expect(await first.text()).toBe(payload);
 
     const notModified = await worker.fetch(
@@ -117,6 +118,9 @@ describe("static routes (/pointer.json, /catalog/*, /art/*)", () => {
     expect(notModified.headers.get("ETag")).toBe(stored.httpEtag);
     expect(notModified.headers.get("Cache-Control")).toBe("public, max-age=60");
     expect(notModified.headers.get("Access-Control-Allow-Origin")).toBe("*");
+    expect(notModified.headers.get("Access-Control-Expose-Headers")).toBe(
+      "ETag",
+    );
     expect(await notModified.text()).toBe("");
 
     const weakNotModified = await worker.fetch(
