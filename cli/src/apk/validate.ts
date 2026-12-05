@@ -365,7 +365,11 @@ export async function validateReleaseApks(
       );
       continue;
     }
-    if (zip.nestedApks.length > 0) {
+    // A split bundle always carries several nested APKs (.apks splits under
+    // splits/, .xapk config splits at the root). A single nested .apk is app
+    // payload that ships as an asset, such as the helper APK DroidDeck uses to
+    // publish launcher shortcuts, so it must not be rejected here.
+    if (zip.nestedApks.length > 1) {
       containerErrors.push(
         `"${file.candidate.filePath}" contains nested APK archive(s) (${zip.nestedApks.join(", ")}); split bundles (.xapk/.apks/.apkm) are rejected.`,
       );

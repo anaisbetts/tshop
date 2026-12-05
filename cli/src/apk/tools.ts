@@ -221,7 +221,11 @@ export function parseAapt2Badging(stdout: string): Aapt2BadgingInfo {
     packageName,
     versionCode,
     versionName,
-    minSdk: minSdkMatch ? Number.parseInt(minSdkMatch[1], 10) : null,
+    // A manifest that omits <uses-sdk android:minSdkVersion> makes the app
+    // installable from API 1 onwards; aapt2 prints no sdkVersion line at all in
+    // that case. Only targetSdk is genuinely required, since it decides whether
+    // modern Android will install the APK.
+    minSdk: minSdkMatch ? Number.parseInt(minSdkMatch[1], 10) : 1,
     targetSdk: targetSdkMatch ? Number.parseInt(targetSdkMatch[1], 10) : null,
     abis,
     permissions: [...permissions].sort(),

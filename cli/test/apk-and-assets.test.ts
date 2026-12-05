@@ -170,6 +170,27 @@ describe("Android build-tools strict discovery and non-APK command independence"
     expect(verified.certFingerprints).toEqual([TRUSTED_CERT, UNTRUSTED_CERT]);
   });
 
+  it("defaults a manifest with no minSdkVersion to API 1 but still requires targetSdk", () => {
+    // Android treats a missing <uses-sdk android:minSdkVersion> as API 1, and
+    // aapt2 prints no sdkVersion line at all. Jesty Thor Fix ships this way.
+    const badging = parseAapt2Badging(
+      [
+        "package: name='com.thor.displaypowertest' versionCode='87' versionName='1.7.7'",
+        "targetSdkVersion:'25'",
+      ].join("\n"),
+    );
+    expect(badging.minSdk).toBe(1);
+    expect(badging.targetSdk).toBe(25);
+
+    const noTarget = parseAapt2Badging(
+      ["package: name='org.example.app' versionCode='1' versionName='1.0'"].join(
+        "\n",
+      ),
+    );
+    expect(noTarget.minSdk).toBe(1);
+    expect(noTarget.targetSdk).toBeNull();
+  });
+
   it("parses apksigner 37+ per-scheme signer output", () => {
     const verified = parseApksignerVerifyOutput(
       true,
@@ -274,6 +295,72 @@ describe("11-gate APK validation and single-shot vs multipart upload", () => {
     expect(res.outcome).toBe("pass");
     expect(res.quarantineReasons).not.toContain("unknown_signing_block_id");
     expect(res.gates.find((g) => g.gate === 5)?.status).toBe("pass");
+  });
+
+  it("accepts a single nested APK asset but still rejects a multi-APK split bundle", async () => {
+    const mockRunner = () =>
+      createMockApkToolRunner({
+        packageName: "org.example.emu",
+        versionCode: 10,
+        versionName: "1.0.0",
+        minSdk: 26,
+        targetSdk: 35,
+        abis: ["arm64-v8a"],
+        certSha256: TRUSTED_CERT,
+      });
+
+    // A single nested .apk is app payload (DroidDeck ships assets/shortcuts.apk).
+    const withAsset = join(tempDir, "single-nested-asset.apk");
+    await writeFile(
+      withAsset,
+      buildMinimalApkZip({
+        extraEntries: [
+          { name: "assets/shortcuts.apk", data: buildMinimalApkZip() },
+        ],
+      }),
+    );
+    const okRes = await validateReleaseApks({
+      packageName: "org.example.emu",
+      candidates: [
+        { filePath: withAsset, upstreamUrl: "https://example.org/asset.apk" },
+      ],
+      activeCerts: [makeActiveCert(TRUSTED_CERT)],
+      approvedRelease: null,
+      variantsAreUserChoice: false,
+      allowAddCert: false,
+      changelog: null,
+      tools: MOCK_TOOLS,
+      runCommand: mockRunner(),
+    });
+    expect(okRes.outcome).toBe("pass");
+    expect(okRes.gates.find((g) => g.gate === 2)?.status).toBe("pass");
+
+    // Several nested APKs is the .xapk/.apks split-bundle shape: still rejected.
+    const withBundle = join(tempDir, "multi-nested-bundle.apk");
+    await writeFile(
+      withBundle,
+      buildMinimalApkZip({
+        extraEntries: [
+          { name: "splits/base-master.apk", data: buildMinimalApkZip() },
+          { name: "splits/base-arm64_v8a.apk", data: buildMinimalApkZip() },
+        ],
+      }),
+    );
+    const badRes = await validateReleaseApks({
+      packageName: "org.example.emu",
+      candidates: [
+        { filePath: withBundle, upstreamUrl: "https://example.org/bundle.apk" },
+      ],
+      activeCerts: [makeActiveCert(TRUSTED_CERT)],
+      approvedRelease: null,
+      variantsAreUserChoice: false,
+      allowAddCert: false,
+      changelog: null,
+      tools: MOCK_TOOLS,
+      runCommand: mockRunner(),
+    });
+    expect(badRes.outcome).toBe("reject");
+    expect(badRes.gates.find((g) => g.gate === 2)?.status).toBe("reject");
   });
 
   it("hard-rejects .xapk bundles, missing resources.arsc, package mismatch, and debuggable/testOnly/cleartext flags", async () => {
