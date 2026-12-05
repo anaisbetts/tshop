@@ -903,8 +903,22 @@ void main() {
         }
       });
 
-      final controller = StreamController<Uint8List>();
-      addTearDown(controller.close);
+      final streamListened = Completer<void>();
+      final firstChunkReceived = Completer<void>();
+      final controller = StreamController<Uint8List>(
+        onListen: () {
+          if (!streamListened.isCompleted) {
+            streamListened.complete();
+          }
+        },
+      );
+      addTearDown(() async {
+        if (controller.hasListener) {
+          await controller.close();
+        } else if (!controller.isClosed) {
+          unawaited(controller.close());
+        }
+      });
 
       final adapter = _StreamHttpAdapter((options) async {
         return ResponseBody(controller.stream, 200);
@@ -921,12 +935,17 @@ void main() {
         uri: Uri.parse('http://127.0.0.1:8787/apk/${'e' * 64}.apk'),
         expectedSha256: 'e' * 64,
         expectedSizeBytes: 4096,
+        onProgress: (received, total) {
+          if (received > 0 && !firstChunkReceived.isCompleted) {
+            firstChunkReceived.complete();
+          }
+        },
         cancelToken: cancelToken,
       );
 
-      await _pumpMicrotasks();
+      await streamListened.future;
       controller.add(Uint8List.fromList(<int>[1, 2, 3, 4]));
-      await _pumpMicrotasks();
+      await firstChunkReceived.future;
       cancelToken.cancel('User cancelled');
 
       await expectLater(future, throwsA(isA<DioException>()));
