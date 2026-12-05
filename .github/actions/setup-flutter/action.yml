@@ -1,0 +1,75 @@
+name: Set up Flutter (FVM)
+description: Set up FVM, Flutter SDK, and pub dependencies with snapshot detection and split caches
+
+inputs:
+  working-directory:
+    description: Flutter project directory containing .fvmrc and pubspec.lock
+    required: false
+    default: client
+
+runs:
+  using: composite
+  steps:
+    - name: Detect pre-installed Flutter SDK
+      id: detect
+      shell: bash
+      env:
+        CLIENT_DIR: ${{ inputs.working-directory }}
+      run: |
+        flutter_version="$(jq -r '.flutter' "${CLIENT_DIR}/.fvmrc")"
+        echo "version=${flutter_version}" >> "$GITHUB_OUTPUT"
+
+        if [[ -x "$HOME/fvm/bin/fvm" && -d "$HOME/fvm/versions/${flutter_version}" ]]; then
+          echo "$HOME/fvm/bin" >> "$GITHUB_PATH"
+          echo "sdk_ready=true" >> "$GITHUB_OUTPUT"
+        else
+          echo "sdk_ready=false" >> "$GITHUB_OUTPUT"
+        fi
+
+        if [[ -d "$HOME/.pub-cache/hosted" ]]; then
+          echo "pub_ready=true" >> "$GITHUB_OUTPUT"
+        else
+          echo "pub_ready=false" >> "$GITHUB_OUTPUT"
+        fi
+
+    - name: Cache FVM and Flutter SDK
+      id: flutter-cache
+      if: steps.detect.outputs.sdk_ready != 'true'
+      uses: actions/cache@v5
+      with:
+        path: |
+          ~/fvm/bin
+          ~/fvm/versions
+        key: ${{ runner.os }}-flutter-sdk-v1-${{ hashFiles(format('{0}/.fvmrc', inputs.working-directory)) }}
+
+    - name: Ensure FVM is installed
+      if: steps.detect.outputs.sdk_ready != 'true'
+      shell: bash
+      run: |
+        if [[ ! -x "$HOME/fvm/bin/fvm" ]]; then
+          curl -fsSL https://fvm.app/install.sh | bash
+        fi
+        echo "$HOME/fvm/bin" >> "$GITHUB_PATH"
+
+    - name: Cache pub dependencies
+      if: steps.detect.outputs.pub_ready != 'true'
+      uses: actions/cache@v5
+      with:
+        path: ~/.pub-cache
+        key: ${{ runner.os }}-pub-v1-${{ hashFiles(format('{0}/pubspec.lock', inputs.working-directory)) }}
+        restore-keys: |
+          ${{ runner.os }}-pub-v1-
+
+    - name: Install Flutter SDK and resolve pub packages
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      env:
+        FLUTTER_SUPPRESS_ANALYTICS: "true"
+        SDK_READY: ${{ steps.detect.outputs.sdk_ready }}
+        FLUTTER_CACHE_HIT: ${{ steps.flutter-cache.outputs.cache-hit }}
+      run: |
+        fvm install --skip-pub-get
+        if [[ "$SDK_READY" != "true" && "$FLUTTER_CACHE_HIT" != "true" ]]; then
+          ./flutterw precache --web --android --no-linux --no-ios --no-macos --no-windows --no-fuchsia
+        fi
+        ./flutterw pub get --offline || ./flutterw pub get

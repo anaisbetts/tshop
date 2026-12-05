@@ -1,0 +1,33 @@
+name: Set up Bun
+description: Use pre-installed Bun when the pinned version matches, otherwise install via oven-sh/setup-bun
+
+inputs:
+  bun-version:
+    description: Required Bun version
+    required: false
+    default: '1.4.5'
+
+runs:
+  using: composite
+  steps:
+    - name: Detect pre-installed Bun
+      id: detect
+      shell: bash
+      env:
+        REQUIRED_BUN_VERSION: ${{ inputs.bun-version }}
+      run: |
+        if [[ -x "$HOME/.bun/bin/bun" ]]; then
+          echo "$HOME/.bun/bin" >> "$GITHUB_PATH"
+          export PATH="$HOME/.bun/bin:$PATH"
+        fi
+        if command -v bun >/dev/null 2>&1 && [[ "$(bun --version)" == "$REQUIRED_BUN_VERSION" ]]; then
+          echo "ready=true" >> "$GITHUB_OUTPUT"
+        else
+          echo "ready=false" >> "$GITHUB_OUTPUT"
+        fi
+
+    - name: Install Bun
+      if: steps.detect.outputs.ready != 'true'
+      uses: oven-sh/setup-bun@v2
+      with:
+        bun-version: ${{ inputs.bun-version }}

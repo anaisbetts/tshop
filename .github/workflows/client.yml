@@ -15,52 +15,70 @@ on:
 permissions:
   contents: read
 
+env:
+  FLUTTER_SUPPRESS_ANALYTICS: 'true'
+
 jobs:
-  check-and-build:
-    name: Check and build
-    runs-on: boat
-    timeout-minutes: 30
+  check:
+    name: Format, analyze, and test
+    runs-on: ${{ vars.BOAT_CI_SNAPSHOT && format('boat/from={0}', vars.BOAT_CI_SNAPSHOT) || 'boat' }}
+    timeout-minutes: 15
     defaults:
       run:
         working-directory: client
     steps:
-      - uses: actions/checkout@v4
-        with:
-          # versionCode is the git commit count.
-          fetch-depth: 0
+      - uses: actions/checkout@v6
 
-      - name: Install FVM
-        working-directory: ${{ github.workspace }}
+      - uses: ./.github/actions/setup-flutter
+
+      - name: Detect pre-warmed Dart analyzer cache
+        id: dart-cache-detect
         run: |
-          curl -fsSL https://fvm.app/install.sh | bash
-          echo "$HOME/fvm/bin" >> "$GITHUB_PATH"
+          if [[ -d "$HOME/.dartServer/.analysis-driver" ]]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          fi
 
-      - uses: actions/cache@v4
+      - name: Cache Dart analyzer state
+        if: steps.dart-cache-detect.outputs.ready != 'true'
+        uses: actions/cache@v5
         with:
-          path: |
-            ~/fvm/versions
-            ~/.pub-cache
-          key: ${{ runner.os }}-fvm-${{ hashFiles('client/.fvmrc', 'client/pubspec.lock') }}
+          path: ~/.dartServer
+          key: ${{ runner.os }}-dart-analyzer-v1-${{ hashFiles('client/.fvmrc', 'client/pubspec.lock', 'client/analysis_options.yaml') }}
           restore-keys: |
-            ${{ runner.os }}-fvm-
+            ${{ runner.os }}-dart-analyzer-v1-
 
-      - name: Install Flutter SDK
-        run: fvm install
+      - name: Format check
+        run: ./dartw format --set-exit-if-changed .
 
-      - run: ./flutterw pub get
-      - run: ./dartw format --set-exit-if-changed .
-      - run: ./flutterw analyze --fatal-infos
-      - run: ./flutterw test
+      - name: Analyze
+        run: ./flutterw analyze --no-pub --fatal-infos
+
+      - name: Test
+        run: ./flutterw test --no-pub
+
+  build-web:
+    name: Build staging web app
+    runs-on: ${{ vars.BOAT_CI_SNAPSHOT && format('boat/from={0}', vars.BOAT_CI_SNAPSHOT) || 'boat' }}
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: client
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: ./.github/actions/setup-flutter
 
       - name: Build staging web app
         env:
           TSHOP_TRUSTED_KEY_ID: ${{ vars.TSHOP_STAGING_TRUSTED_KEY_ID }}
           TSHOP_TRUSTED_PUBLIC_KEY: ${{ vars.TSHOP_STAGING_TRUSTED_PUBLIC_KEY }}
-        run: ./scripts/build-staging.sh web
+        run: ./scripts/build-staging.sh web --no-pub
 
       - name: Upload staging web artifact
         if: inputs.upload_artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: tshop-staging-web
           path: client/build/web
@@ -68,33 +86,25 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-      - name: Set up JDK 21
-        if: inputs.build_apk
-        uses: actions/setup-java@v4
+  build-apk:
+    name: Build staging APK
+    if: inputs.build_apk
+    runs-on: ${{ vars.BOAT_CI_SNAPSHOT && format('boat-large/from={0}', vars.BOAT_CI_SNAPSHOT) || 'boat-large' }}
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: client
+    steps:
+      - uses: actions/checkout@v6
         with:
-          distribution: temurin
-          java-version: '21'
+          # versionCode is the git commit count.
+          fetch-depth: 0
 
-      - name: Set up Android SDK
-        if: inputs.build_apk
-        uses: android-actions/setup-android@v3
-        with:
-          packages: platform-tools
-          log-accepted-android-sdk-licenses: false
+      - uses: ./.github/actions/setup-flutter
 
-      - name: Cache Gradle
-        if: inputs.build_apk
-        uses: actions/cache@v4
-        with:
-          path: |
-            ~/.gradle/caches
-            ~/.gradle/wrapper
-          key: ${{ runner.os }}-gradle-${{ hashFiles('client/android/gradle/wrapper/gradle-wrapper.properties', 'client/android/**/*.gradle.kts', 'client/pubspec.lock') }}
-          restore-keys: |
-            ${{ runner.os }}-gradle-
+      - uses: ./.github/actions/setup-android-build
 
       - name: Decode signing keystore
-        if: inputs.build_apk
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
         run: |
@@ -110,22 +120,21 @@ jobs:
           fi
 
       - name: Build staging APK
-        if: inputs.build_apk
         env:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
           TSHOP_TRUSTED_KEY_ID: ${{ vars.TSHOP_STAGING_TRUSTED_KEY_ID }}
           TSHOP_TRUSTED_PUBLIC_KEY: ${{ vars.TSHOP_STAGING_TRUSTED_PUBLIC_KEY }}
-        run: ./scripts/build-staging.sh apk
+        run: ./scripts/build-staging.sh apk --no-pub
 
       - name: Clean up signing keystore
-        if: always() && inputs.build_apk
+        if: always()
         run: rm -f "$RUNNER_TEMP/release.jks"
 
       - name: Upload staging APK artifact
-        if: inputs.build_apk && inputs.upload_artifacts
-        uses: actions/upload-artifact@v4
+        if: inputs.upload_artifacts
+        uses: actions/upload-artifact@v6
         with:
           name: tshop-staging-android-apk
           path: client/build/app/outputs/flutter-apk/app-release.apk

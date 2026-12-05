@@ -9,14 +9,12 @@ permissions:
 jobs:
   check:
     name: Check and test
-    runs-on: boat
+    runs-on: ${{ vars.BOAT_CI_SNAPSHOT && format('boat/from={0}', vars.BOAT_CI_SNAPSHOT) || 'boat' }}
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
 
-      - uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: 1.4.5
+      - uses: ./.github/actions/setup-bun
 
       - name: Install dependencies
         run: bun install --frozen-lockfile

@@ -3,9 +3,10 @@ set -euo pipefail
 
 target="${1:-}"
 if [[ "$target" != "web" && "$target" != "apk" ]]; then
-  echo "Usage: $0 <web|apk>" >&2
+  echo "Usage: $0 <web|apk> [extra flutter build args...]" >&2
   exit 1
 fi
+shift
 
 client_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$client_dir"
@@ -20,10 +21,10 @@ fi
 
 case "$target" in
   web)
-    ./flutterw build web --no-wasm-dry-run --base-href /demo/ "${defines[@]}"
+    ./flutterw build web --no-wasm-dry-run --base-href /demo/ "${defines[@]}" "$@"
     rm -f build/web/.last_build_id
     ;;
   apk)
-    ./flutterw build apk --release "${defines[@]}"
+    ./flutterw build apk --release "${defines[@]}" "$@"
     ;;
 esac

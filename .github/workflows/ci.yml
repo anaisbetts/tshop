@@ -31,21 +31,17 @@ permissions:
 jobs:
   changes:
     name: Detect changed packages
-    runs-on: boat
+    if: github.event_name == 'pull_request'
+    runs-on: boat-small
     timeout-minutes: 5
     outputs:
-      workspace: ${{ steps.plan.outputs.workspace }}
-      server_deploy: ${{ steps.plan.outputs.server_deploy }}
-      client: ${{ steps.plan.outputs.client }}
-      build_apk: ${{ steps.plan.outputs.build_apk }}
-      upload_artifacts: ${{ steps.plan.outputs.upload_artifacts }}
-      deploy_staging: ${{ steps.plan.outputs.deploy_staging }}
-      publish_client: ${{ steps.plan.outputs.publish_client }}
+      workspace: ${{ steps.filter.outputs.workspace }}
+      client: ${{ steps.filter.outputs.client }}
+      build_apk: ${{ steps.filter.outputs.client_android }}
     steps:
       - name: Detect path changes
         id: filter
-        if: github.event_name == 'pull_request'
-        uses: dorny/paths-filter@v3
+        uses: dorny/paths-filter@v4
         with:
           filters: |
             workspace:
@@ -54,22 +50,18 @@ jobs:
               - 'shared/**'
               - 'server/**'
               - 'cli/**'
+              - '.github/actions/setup-bun/**'
               - '.github/workflows/ci.yml'
               - '.github/workflows/server.yml'
-              - '.github/workflows/deploy-staging.yml'
-            server_deploy:
-              - 'package.json'
-              - 'bun.lock'
-              - 'shared/**'
-              - 'server/**'
-              - '.github/workflows/ci.yml'
               - '.github/workflows/deploy-staging.yml'
             client:
               - 'package.json'
               - 'client/**'
+              - '.github/actions/setup-flutter/**'
+              - '.github/actions/setup-android-build/**'
               - '.github/workflows/ci.yml'
               - '.github/workflows/client.yml'
-              - '.github/workflows/publish-staging-client.yml'
+              - '.github/workflows/deploy-staging.yml'
             client_android:
               - 'package.json'
               - 'client/android/**'
@@ -77,106 +69,40 @@ jobs:
               - 'client/pubspec.lock'
               - 'client/.fvmrc'
               - 'client/scripts/**'
+              - '.github/actions/setup-flutter/**'
+              - '.github/actions/setup-android-build/**'
               - '.github/workflows/ci.yml'
               - '.github/workflows/client.yml'
-              - '.github/workflows/publish-staging-client.yml'
-
-      - name: Compute dispatch plan
-        id: plan
-        env:
-          EVENT_NAME: ${{ github.event_name }}
-          INPUT_SERVER: ${{ inputs.server }}
-          INPUT_CLIENT: ${{ inputs.client }}
-          INPUT_DEPLOY_STAGING: ${{ inputs.deploy_staging }}
-          FILTER_WORKSPACE: ${{ steps.filter.outputs.workspace }}
-          FILTER_SERVER_DEPLOY: ${{ steps.filter.outputs.server_deploy }}
-          FILTER_CLIENT: ${{ steps.filter.outputs.client }}
-          FILTER_CLIENT_ANDROID: ${{ steps.filter.outputs.client_android }}
-        run: |
-          workspace="false"
-          server_deploy="false"
-          client="false"
-          build_apk="false"
-          upload_artifacts="false"
-          deploy_staging="false"
-          publish_client="false"
-
-          if [[ "$EVENT_NAME" == "workflow_dispatch" ]]; then
-            run_server="$INPUT_SERVER"
-            run_client="$INPUT_CLIENT"
-            if [[ "$run_server" != "true" && "$run_client" != "true" ]]; then
-              run_server="true"
-              run_client="true"
-            fi
-
-            workspace="$run_server"
-            server_deploy="$run_server"
-            client="$run_client"
-            build_apk="$run_client"
-
-            if [[ "$INPUT_DEPLOY_STAGING" == "true" ]]; then
-              if [[ "$server_deploy" == "true" || "$client" == "true" ]]; then
-                deploy_staging="true"
-              fi
-              if [[ "$client" == "true" ]]; then
-                upload_artifacts="true"
-                publish_client="true"
-              fi
-            fi
-          elif [[ "$EVENT_NAME" == "push" ]]; then
-            workspace="true"
-            server_deploy="true"
-            client="true"
-            build_apk="true"
-            upload_artifacts="true"
-            deploy_staging="true"
-            publish_client="true"
-          else
-            workspace="${FILTER_WORKSPACE:-false}"
-            server_deploy="${FILTER_SERVER_DEPLOY:-false}"
-            client="${FILTER_CLIENT:-false}"
-            if [[ "$client" == "true" && "${FILTER_CLIENT_ANDROID:-false}" == "true" ]]; then
-              build_apk="true"
-            fi
-          fi
-
-          {
-            echo "workspace=${workspace}"
-            echo "server_deploy=${server_deploy}"
-            echo "client=${client}"
-            echo "build_apk=${build_apk}"
-            echo "upload_artifacts=${upload_artifacts}"
-            echo "deploy_staging=${deploy_staging}"
-            echo "publish_client=${publish_client}"
-          } >> "$GITHUB_OUTPUT"
-
-          {
-            echo "### CI Dispatch Plan (\`${EVENT_NAME}\`)"
-            echo ""
-            echo "| Target | Run |"
-            echo "| --- | --- |"
-            echo "| Server / workspace checks | \`${workspace}\` |"
-            echo "| Client checks + web build | \`${client}\` |"
-            echo "| Client Android APK build | \`${build_apk}\` |"
-            echo "| Upload staging artifacts | \`${upload_artifacts}\` |"
-            echo "| Deploy staging Worker | \`${deploy_staging}\` (migrations: \`${server_deploy}\`) |"
-            echo "| Publish staging client + catalog | \`${publish_client}\` |"
-          } >> "$GITHUB_STEP_SUMMARY"
+              - '.github/workflows/deploy-staging.yml'
 
   server:
     name: Server
     needs: changes
-    if: needs.changes.outputs.workspace == 'true'
+    if: >-
+      always() &&
+      !cancelled() &&
+      (
+        github.event_name == 'push' ||
+        (github.event_name == 'workflow_dispatch' && (inputs.server || !inputs.client)) ||
+        (github.event_name == 'pull_request' && needs.changes.result == 'success' && needs.changes.outputs.workspace == 'true')
+      )
     uses: ./.github/workflows/server.yml
 
   client:
     name: Client
     needs: changes
-    if: needs.changes.outputs.client == 'true'
+    if: >-
+      always() &&
+      !cancelled() &&
+      (
+        github.event_name == 'push' ||
+        (github.event_name == 'workflow_dispatch' && (inputs.client || !inputs.server)) ||
+        (github.event_name == 'pull_request' && needs.changes.result == 'success' && needs.changes.outputs.client == 'true')
+      )
     uses: ./.github/workflows/client.yml
     with:
-      build_apk: ${{ needs.changes.outputs.build_apk == 'true' }}
-      upload_artifacts: ${{ needs.changes.outputs.upload_artifacts == 'true' }}
+      build_apk: ${{ github.event_name == 'push' || github.event_name == 'workflow_dispatch' || needs.changes.outputs.build_apk == 'true' }}
+      upload_artifacts: ${{ github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.deploy_staging) }}
     secrets: inherit
 
   deploy-staging:
@@ -185,22 +111,12 @@ jobs:
     if: >-
       always() &&
       !cancelled() &&
-      needs.changes.result == 'success' &&
-      needs.changes.outputs.deploy_staging == 'true' &&
+      (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.deploy_staging)) &&
       (needs.server.result == 'success' || needs.server.result == 'skipped') &&
       (needs.client.result == 'success' || needs.client.result == 'skipped')
     uses: ./.github/workflows/deploy-staging.yml
     with:
-      run_migrations: ${{ needs.changes.outputs.server_deploy == 'true' }}
-      has_web_artifact: ${{ needs.changes.outputs.client == 'true' }}
-    secrets: inherit
-
-  publish-staging-client:
-    name: Publish Staging Client
-    needs: [changes, client, deploy-staging]
-    if: >-
-      needs.changes.outputs.publish_client == 'true' &&
-      needs.client.result == 'success' &&
-      needs.deploy-staging.result == 'success'
-    uses: ./.github/workflows/publish-staging-client.yml
+      run_migrations: ${{ github.event_name == 'push' || inputs.server || !inputs.client }}
+      has_web_artifact: ${{ github.event_name == 'push' || inputs.client || !inputs.server }}
+      publish_client: ${{ github.event_name == 'push' || inputs.client || !inputs.server }}
     secrets: inherit

@@ -1,0 +1,92 @@
+name: Set up Android build toolchain
+description: Set up JDK 21, Android SDK/NDK/CMake, and Gradle caches with snapshot detection
+
+inputs:
+  client-directory:
+    description: Flutter client directory containing .fvmrc, pubspec.lock, and android/
+    required: false
+    default: client
+
+runs:
+  using: composite
+  steps:
+    - name: Detect pre-installed JDK 21 and Android toolchain
+      id: detect
+      shell: bash
+      run: |
+        if [[ -x "/opt/tshop-ci/jdk-21/bin/java" ]]; then
+          echo "JAVA_HOME=/opt/tshop-ci/jdk-21" >> "$GITHUB_ENV"
+          echo "/opt/tshop-ci/jdk-21/bin" >> "$GITHUB_PATH"
+          echo "jdk_ready=true" >> "$GITHUB_OUTPUT"
+        elif command -v java >/dev/null 2>&1 && java -version 2>&1 | grep -q 'version "21\.'; then
+          echo "jdk_ready=true" >> "$GITHUB_OUTPUT"
+        else
+          echo "jdk_ready=false" >> "$GITHUB_OUTPUT"
+        fi
+
+        if [[ -d "$HOME/.android/sdk/licenses" && -d "$HOME/.android/sdk/platform-tools" && -d "$HOME/.android/sdk/ndk" ]]; then
+          echo "sdk_ready=true" >> "$GITHUB_OUTPUT"
+        else
+          echo "sdk_ready=false" >> "$GITHUB_OUTPUT"
+        fi
+
+        if [[ -d "$HOME/.gradle/wrapper/dists" && -d "$HOME/.gradle/caches" ]]; then
+          echo "gradle_ready=true" >> "$GITHUB_OUTPUT"
+        else
+          echo "gradle_ready=false" >> "$GITHUB_OUTPUT"
+        fi
+
+    - name: Set up JDK 21
+      if: steps.detect.outputs.jdk_ready != 'true'
+      uses: actions/setup-java@v5
+      with:
+        distribution: temurin
+        java-version: '21'
+
+    - name: Cache Android SDK and NDK
+      id: android-sdk-cache
+      if: steps.detect.outputs.sdk_ready != 'true'
+      uses: actions/cache@v5
+      with:
+        path: ~/.android/sdk
+        key: ${{ runner.os }}-android-sdk-v1-${{ hashFiles(format('{0}/.fvmrc', inputs.client-directory), format('{0}/android/app/build.gradle.kts', inputs.client-directory), format('{0}/android/settings.gradle.kts', inputs.client-directory)) }}
+        restore-keys: |
+          ${{ runner.os }}-android-sdk-v1-
+
+    - name: Check restored Android SDK
+      id: sdk-check
+      shell: bash
+      run: |
+        sdk_dir="$HOME/.android/sdk"
+        if [[ -d "$sdk_dir/licenses" && -d "$sdk_dir/platform-tools" ]]; then
+          echo "ANDROID_HOME=${sdk_dir}" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=${sdk_dir}" >> "$GITHUB_ENV"
+          echo "${sdk_dir}/platform-tools" >> "$GITHUB_PATH"
+          for bin_dir in "$sdk_dir"/cmdline-tools/*/bin; do
+            if [[ -d "$bin_dir" ]]; then
+              echo "$bin_dir" >> "$GITHUB_PATH"
+              break
+            fi
+          done
+          echo "ready=true" >> "$GITHUB_OUTPUT"
+        else
+          echo "ready=false" >> "$GITHUB_OUTPUT"
+        fi
+
+    - name: Set up Android SDK
+      if: steps.sdk-check.outputs.ready != 'true'
+      uses: android-actions/setup-android@v4
+      with:
+        packages: platform-tools
+        log-accepted-android-sdk-licenses: false
+
+    - name: Cache Gradle
+      if: steps.detect.outputs.gradle_ready != 'true'
+      uses: actions/cache@v5
+      with:
+        path: |
+          ~/.gradle/caches
+          ~/.gradle/wrapper
+        key: ${{ runner.os }}-gradle-v2-${{ hashFiles(format('{0}/android/gradle/wrapper/gradle-wrapper.properties', inputs.client-directory), format('{0}/android/**/*.gradle.kts', inputs.client-directory), format('{0}/pubspec.lock', inputs.client-directory)) }}
+        restore-keys: |
+          ${{ runner.os }}-gradle-v2-

@@ -11,6 +11,10 @@ on:
         description: Use the tshop-staging-web artifact built in this workflow run and persist it to R2
         type: boolean
         default: false
+      publish_client:
+        description: Register staging client APK and publish signed staging catalog after deploy
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -19,7 +23,7 @@ permissions:
 jobs:
   deploy:
     name: Deploy Worker to staging.tshop.dev
-    runs-on: boat
+    runs-on: ${{ vars.BOAT_CI_SNAPSHOT && format('boat/from={0}', vars.BOAT_CI_SNAPSHOT) || 'boat' }}
     timeout-minutes: 15
     environment:
       name: staging
@@ -28,11 +32,9 @@ jobs:
       group: deploy-staging
       cancel-in-progress: false
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
 
-      - uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: 1.4.5
+      - uses: ./.github/actions/setup-bun
 
       - name: Install dependencies
         run: bun install --frozen-lockfile
@@ -51,6 +53,26 @@ jobs:
             exit 1
           fi
 
+      - name: Verify staging publish secrets
+        if: inputs.publish_client
+        env:
+          TSHOP_STAGING_CI_TOKEN: ${{ secrets.TSHOP_STAGING_CI_TOKEN }}
+          TSHOP_STAGING_SIGNING_KEY_ID: ${{ secrets.TSHOP_STAGING_SIGNING_KEY_ID }}
+          TSHOP_STAGING_SIGNING_PRIVATE_KEY: ${{ secrets.TSHOP_STAGING_SIGNING_PRIVATE_KEY }}
+        run: |
+          if [[ -z "$TSHOP_STAGING_CI_TOKEN" ]]; then
+            echo "::error::TSHOP_STAGING_CI_TOKEN secret is missing in staging environment"
+            exit 1
+          fi
+          if [[ -z "$TSHOP_STAGING_SIGNING_KEY_ID" ]]; then
+            echo "::error::TSHOP_STAGING_SIGNING_KEY_ID secret is missing in staging environment"
+            exit 1
+          fi
+          if [[ -z "$TSHOP_STAGING_SIGNING_PRIVATE_KEY" ]]; then
+            echo "::error::TSHOP_STAGING_SIGNING_PRIVATE_KEY secret is missing in staging environment"
+            exit 1
+          fi
+
       - name: Apply staging D1 migrations
         if: inputs.run_migrations
         env:
@@ -60,7 +82,7 @@ jobs:
 
       - name: Download staging web artifact from this run
         if: inputs.has_web_artifact
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v7
         with:
           name: tshop-staging-web
           path: client/build/web
@@ -133,7 +155,7 @@ jobs:
 
       - name: Download latest main staging web artifact (R2 bootstrap)
         if: "!inputs.has_web_artifact && steps.r2-demo.outputs.hit != 'true'"
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v7
         with:
           name: tshop-staging-web
           path: client/build/web
@@ -245,3 +267,86 @@ jobs:
           done
           echo "::error::Staging web demo check failed"
           exit 1
+
+      - name: Download staging APK artifact
+        if: inputs.publish_client
+        uses: actions/download-artifact@v7
+        with:
+          name: tshop-staging-android-apk
+          path: dist-apk
+
+      - name: Detect pre-installed Android build-tools
+        id: build-tools-detect
+        if: inputs.publish_client
+        run: |
+          if [[ -x "$HOME/.android/sdk/build-tools/35.0.0/aapt2" && -x "$HOME/.android/sdk/build-tools/35.0.0/apksigner" ]]; then
+            echo "ANDROID_HOME=$HOME/.android/sdk" >> "$GITHUB_ENV"
+            echo "ANDROID_SDK_ROOT=$HOME/.android/sdk" >> "$GITHUB_ENV"
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          elif [[ -x "$HOME/.android/sdk/build-tools/36.0.0/aapt2" && -x "$HOME/.android/sdk/build-tools/36.0.0/apksigner" ]]; then
+            echo "ANDROID_HOME=$HOME/.android/sdk" >> "$GITHUB_ENV"
+            echo "ANDROID_SDK_ROOT=$HOME/.android/sdk" >> "$GITHUB_ENV"
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Cache Android build-tools 35.0.0
+        id: build-tools-cache
+        if: inputs.publish_client && steps.build-tools-detect.outputs.ready != 'true'
+        uses: actions/cache@v5
+        with:
+          path: ~/.android/sdk/build-tools/35.0.0
+          key: ${{ runner.os }}-android-build-tools-35.0.0
+
+      - name: Ensure Android build-tools 35.0.0 is available
+        if: inputs.publish_client && steps.build-tools-detect.outputs.ready != 'true'
+        run: |
+          bt_dir="$HOME/.android/sdk/build-tools/35.0.0"
+          if [[ ! -x "$bt_dir/aapt2" || ! -x "$bt_dir/apksigner" ]]; then
+            mkdir -p "$HOME/.android/sdk/build-tools"
+            curl -fsSL https://dl.google.com/android/repository/build-tools_r35_linux.zip -o "$RUNNER_TEMP/build-tools-35.zip"
+            unzip -q "$RUNNER_TEMP/build-tools-35.zip" -d "$RUNNER_TEMP/bt35"
+            rm -rf "$bt_dir"
+            mv "$RUNNER_TEMP/bt35/android-15" "$bt_dir"
+            rm -rf "$RUNNER_TEMP/build-tools-35.zip" "$RUNNER_TEMP/bt35"
+          fi
+          echo "ANDROID_HOME=$HOME/.android/sdk" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$HOME/.android/sdk" >> "$GITHUB_ENV"
+
+      - name: Register staging client APK
+        if: inputs.publish_client
+        env:
+          TSHOP_URL: https://staging.tshop.dev
+          TSHOP_TOKEN: ${{ secrets.TSHOP_STAGING_CI_TOKEN }}
+        run: |
+          apk_path="dist-apk/app-release.apk"
+          apk_sha256="$(sha256sum "$apk_path" | awk '{print $1}')"
+          short_sha="${GITHUB_SHA:0:7}"
+          bun run cli/src/bin.ts store client add "$apk_path" \
+            --upstream-url "https://staging.tshop.dev/apk/${apk_sha256}.apk" \
+            --min-supported 1 \
+            --notes "Staging build (${short_sha})" \
+            --set-current
+
+      - name: Publish staging catalog
+        if: inputs.publish_client
+        env:
+          TSHOP_URL: https://staging.tshop.dev
+          TSHOP_TOKEN: ${{ secrets.TSHOP_STAGING_CI_TOKEN }}
+          TSHOP_SIGNING_KEY_ID: ${{ secrets.TSHOP_STAGING_SIGNING_KEY_ID }}
+          TSHOP_SIGNING_PRIVATE_KEY: ${{ secrets.TSHOP_STAGING_SIGNING_PRIVATE_KEY }}
+        run: |
+          bun run cli/src/bin.ts publish \
+            --target admin-r2 \
+            --key-id "$TSHOP_SIGNING_KEY_ID"
+
+      - name: Verify published staging pointer
+        if: inputs.publish_client
+        env:
+          TSHOP_SIGNING_PRIVATE_KEY: ${{ secrets.TSHOP_STAGING_SIGNING_PRIVATE_KEY }}
+        run: |
+          pubkey="$(bun run cli/src/bin.ts publish keys pubkey)"
+          bun run cli/src/bin.ts publish keys verify \
+            https://staging.tshop.dev/pointer.json \
+            --pubkey "$pubkey"
