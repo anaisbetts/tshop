@@ -169,6 +169,26 @@ describe("Android build-tools strict discovery and non-APK command independence"
     expect(verified.schemes.v3_1).toBe(true);
     expect(verified.certFingerprints).toEqual([TRUSTED_CERT, UNTRUSTED_CERT]);
   });
+
+  it("parses apksigner 37+ per-scheme signer output", () => {
+    const verified = parseApksignerVerifyOutput(
+      true,
+      [
+        "Verifies",
+        "Verified using v1 scheme (JAR signing): false",
+        "Verified using v2 scheme (APK Signature Scheme v2): true",
+        "Verified using v3 scheme (APK Signature Scheme v3): false",
+        "Number of signers: 1",
+        "V2 Signer: certificate DN: CN=Waterdish",
+        `V2 Signer: certificate SHA-256 digest: ${TRUSTED_CERT}`,
+        "V2 Signer: certificate SHA-1 digest: 1c1a87ad9c0a3c4d03261335cae487786588c0da",
+      ].join("\n"),
+      "",
+    );
+    expect(verified.verified).toBe(true);
+    expect(verified.schemes.v2).toBe(true);
+    expect(verified.certFingerprints).toEqual([TRUSTED_CERT]);
+  });
 });
 
 describe("11-gate APK validation and single-shot vs multipart upload", () => {

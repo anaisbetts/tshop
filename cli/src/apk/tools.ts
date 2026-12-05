@@ -15,8 +15,12 @@ const TARGET_SDK_VERSION_PATTERN = /targetSdkVersion:'(\d+)'/;
 const NATIVE_CODE_LINE_PATTERN = /^native-code:\s*(.+)$/m;
 const USES_PERMISSION_PATTERN = /uses-permission:\s*name='([^']+)'/g;
 const APP_LABEL_PATTERN = /application-label:'([^']*)'/;
-const CERT_SHA256_PATTERN =
-  /Signer (?:#\d+|\([^)]+\)) certificate SHA-256 digest:\s*([0-9a-fA-F:]+)/g;
+// apksigner changed this line's shape over time: build-tools <= 36 prints
+// "Signer #1 certificate SHA-256 digest:" (one line per signer, or
+// "Signer (minSdkVersion=..) certificate .." for v3.1 rotation), while
+// build-tools 37+ prefixes the scheme ("V2 Signer: certificate SHA-256 digest:").
+// Anchor on the invariant tail so every format is understood.
+const CERT_SHA256_PATTERN = /certificate SHA-256 digest:\s*([0-9a-fA-F:]+)/g;
 const SCHEME_VERIFIED_PATTERN =
   /Verified using (v1|v2|v3|v3\.1|v4) scheme[^:]*:\s*(true|false)/gi;
 const XML_BOOLEAN_TRUE_PATTERN = /(?:0xffffffff|true|\(type 0x12\)0x1|0x1)\b/i;
