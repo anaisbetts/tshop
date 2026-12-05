@@ -1,0 +1,11 @@
+{
+  "server-fmt-typecheck": {
+    "Stop": [
+      {
+        "type": "command",
+        "command": "cd server && bun fmt >&2 && bun typecheck >&2 && printf '%s\\n' '{\"decision\":\"\"}'",
+        "timeout": 180
+      }
+    ]
+  }
+}
