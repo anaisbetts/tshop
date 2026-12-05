@@ -6,6 +6,7 @@
   "workspaces": ["shared", "server", "cli"],
   "scripts": {
     "dev": "bun run --cwd server dev",
+    "storybook": "bun run --cwd design storybook",
     "admin": "bun run --cwd cli build:admin && bun run --cwd cli tshop admin",
     "build:admin": "bun run --cwd cli build:admin",
     "check": "bun run --cwd shared check && bun run --cwd server check && bun run --cwd cli check",
