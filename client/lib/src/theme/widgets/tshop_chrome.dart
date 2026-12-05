@@ -239,6 +239,7 @@ class TshopLegendHint extends StatelessWidget {
           type: MaterialType.transparency,
           child: InkWell(
             onTap: onTap,
+            canRequestFocus: false,
             borderRadius: BorderRadius.circular(TshopMetrics.pillRadius),
             child: content,
           ),
