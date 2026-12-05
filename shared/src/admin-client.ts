@@ -1232,7 +1232,10 @@ function isRunGcResponse(value: unknown): value is RunGcResponse {
     Array.isArray(value.candidates) &&
     (value.orphanedApkKeys === undefined ||
       Array.isArray(value.orphanedApkKeys)) &&
-    (value.prunedReleases === undefined || Array.isArray(value.prunedReleases))
+    (value.prunedReleases === undefined ||
+      Array.isArray(value.prunedReleases)) &&
+    (value.prunedClientReleases === undefined ||
+      Array.isArray(value.prunedClientReleases))
   );
 }
 

@@ -445,6 +445,77 @@ describe("GC & deletion cleanup", () => {
     }
     expect(remainingIds).toContain(freshRb.id);
   });
+
+  it("prunes client_releases and their R2 APKs beyond the last 10 while always keeping is_current and shared APKs", async () => {
+    const harness = createAuthedHarness();
+    const apks: Array<TestApk> = [];
+
+    // Seed 13 client releases; vc 2 shares vc 12's APK to verify shared-blob protection.
+    const sharedApk = makeApk("client-shared-apk");
+    for (let vc = 1; vc <= 13; vc++) {
+      const apk = vc === 2 || vc === 12 ? sharedApk : makeApk(`client-v${vc}`);
+      apks.push(apk);
+      harness.apksBucket.seed(`${apk.sha}.apk`, apk.bytes);
+      const res = await apiJson<CreateClientReleaseResponse>(
+        harness,
+        "POST",
+        "/api/admin/client-releases",
+        {
+          versionCode: vc,
+          versionName: `0.${vc}.0`,
+          releasedAt: `2026-02-${String(vc).padStart(2, "0")}T00:00:00Z`,
+          changelog: [`Release ${vc}`],
+          sha256: apk.sha,
+          sizeBytes: apk.bytes.byteLength,
+          minSdk: 26,
+          upstreamUrl: `https://tshop.example/client-${vc}.apk`,
+          minSupportedVersionCode: 1,
+          setCurrent: vc === 1,
+        },
+      );
+      expect(res.status).toBe(201);
+    }
+
+    // With vc=1 marked is_current and 13 total releases:
+    // keep latest 10 (vc 4..13) PLUS vc=1 (is_current) -> prune vc 2 and vc 3.
+    const dryRun = await apiJson<RunGcResponse>(
+      harness,
+      "POST",
+      "/api/admin/gc",
+      { dryRun: true },
+    );
+    expect(dryRun.status).toBe(200);
+    expect(
+      (dryRun.body.prunedClientReleases ?? []).map((r) => r.versionCode),
+    ).toEqual([3, 2]);
+    expect(dryRun.body.orphanedApkKeys).toEqual([]);
+
+    const executed = await apiJson<RunGcResponse>(
+      harness,
+      "POST",
+      "/api/admin/gc",
+      { dryRun: false },
+    );
+    expect(executed.status).toBe(200);
+    expect(
+      (executed.body.prunedClientReleases ?? []).map((r) => r.versionCode),
+    ).toEqual([3, 2]);
+
+    const remainingVcs = harness.catalogDb
+      .queryRows<{ version_code: number }>(
+        "SELECT version_code FROM client_releases ORDER BY version_code ASC",
+      )
+      .map((r) => Number(r.version_code));
+    expect(remainingVcs).toEqual([1, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]);
+
+    // vc 3's unique APK is deleted from R2, while vc 2's APK (shared with vc 12) and vc 1 (is_current) remain!
+    expect(await harness.apksBucket.head(`${apks[2].sha}.apk`)).toBeNull();
+    expect(
+      await harness.apksBucket.head(`${sharedApk.sha}.apk`),
+    ).not.toBeNull();
+    expect(await harness.apksBucket.head(`${apks[0].sha}.apk`)).not.toBeNull();
+    expect(await harness.apksBucket.head(`${apks[12].sha}.apk`)).not.toBeNull();
+  });
 });
 
 function createAuthedHarness(): TestHarness {

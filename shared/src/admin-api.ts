@@ -769,12 +769,22 @@ export interface GcPrunedRelease {
   state: ReleaseState;
 }
 
+export interface GcClientReleaseCandidate {
+  id: number;
+  versionCode: number;
+  versionName: string;
+  sha256: string;
+  r2Key: string;
+  releasedAt: string;
+}
+
 export interface RunGcResponse {
   dryRun: boolean;
   deletedCount: number;
   candidates: Array<GcCandidate>;
   orphanedApkKeys?: Array<string>;
   prunedReleases?: Array<GcPrunedRelease>;
+  prunedClientReleases?: Array<GcClientReleaseCandidate>;
 }
 
 export interface ListPublishHistoryQuery {

@@ -1,5 +1,6 @@
 import type {
   GcCandidate,
+  GcClientReleaseCandidate,
   GcPrunedRelease,
   ReleaseState,
   RunGcResponse,
@@ -25,6 +26,7 @@ const PUBLIC_ART_PREFIX = "public/art/";
 const ORPHAN_APK_GRACE_MS = 60 * 60 * 1000;
 const STALE_CANDIDATE_GC_GRACE_DAYS = 7;
 const APP_RELEASES_KEEP_COUNT = 10;
+const CLIENT_RELEASES_KEEP_COUNT = 10;
 
 const SELECT_GC_CANDIDATES_SQL = `SELECT
   rv.id AS variant_id,
@@ -75,8 +77,16 @@ ORDER BY
   r.released_at DESC,
   r.id DESC`;
 
-const SELECT_ALL_CLIENT_RELEASE_KEYS_SQL = `SELECT r2_key
-FROM client_releases`;
+const SELECT_ALL_CLIENT_RELEASES_SQL = `SELECT
+  id,
+  version_code,
+  version_name,
+  released_at,
+  sha256,
+  r2_key,
+  is_current
+FROM client_releases
+ORDER BY version_code DESC, id DESC`;
 
 const SELECT_PRESENT_VARIANT_BY_KEY_SQL = `SELECT id
 FROM release_variants
@@ -102,6 +112,9 @@ WHERE release_id = ?`;
 const DELETE_RELEASE_BY_ID_SQL = `DELETE FROM releases
 WHERE id = ?`;
 
+const DELETE_CLIENT_RELEASE_BY_ID_SQL = `DELETE FROM client_releases
+WHERE id = ?`;
+
 interface GcCandidateDbRow {
   variant_id: number;
   release_id: number;
@@ -109,6 +122,21 @@ interface GcCandidateDbRow {
   sha256: string;
   r2_key: string;
   r2_gc_after: string;
+}
+
+interface ClientReleaseGcDbRow {
+  id: number;
+  version_code: number;
+  version_name: string;
+  released_at: string;
+  sha256: string;
+  r2_key: string;
+  is_current: number;
+}
+
+interface ClientReleaseGcPartition {
+  keptClientReleases: Array<ClientReleaseGcDbRow>;
+  prunedClientReleases: Array<GcClientReleaseCandidate>;
 }
 
 interface ReleasePruneDbRow {
@@ -171,20 +199,23 @@ export async function handleRunGc(
   const candidateIds = new Set(candidates.map((item) => item.variantId));
   const candidateR2Keys = new Set(candidates.map((item) => item.r2Key));
 
-  const [presentVariants, clientKeys, releaseRows] = await Promise.all([
+  const [presentVariants, clientReleaseRows, releaseRows] = await Promise.all([
     queryAll<{ id: number; release_id: number; r2_key: string }>(
       env.CATALOG_DB,
       SELECT_ALL_PRESENT_VARIANT_KEYS_SQL,
     ),
-    queryAll<{ r2_key: string }>(
+    queryAll<ClientReleaseGcDbRow>(
       env.CATALOG_DB,
-      SELECT_ALL_CLIENT_RELEASE_KEYS_SQL,
+      SELECT_ALL_CLIENT_RELEASES_SQL,
     ),
     queryAll<ReleasePruneDbRow>(
       env.CATALOG_DB,
       SELECT_ALL_RELEASES_FOR_PRUNE_SQL,
     ),
   ]);
+
+  const { keptClientReleases, prunedClientReleases } =
+    partitionClientReleasesForGc(clientReleaseRows);
 
   const protectedR2Keys = new Set<string>();
   const releaseIdsWithRemainingPresentVariants = new Set<number>();
@@ -194,14 +225,19 @@ export async function handleRunGc(
       releaseIdsWithRemainingPresentVariants.add(Number(row.release_id));
     }
   }
-  for (const row of clientKeys) {
+  for (const row of keptClientReleases) {
     protectedR2Keys.add(row.r2_key);
+  }
+
+  const accountedR2Keys = new Set<string>(candidateR2Keys);
+  for (const item of prunedClientReleases) {
+    accountedR2Keys.add(item.r2Key);
   }
 
   const orphanedApkKeys = await findOrphanedApkKeys(
     env.APKS_BUCKET,
     protectedR2Keys,
-    candidateR2Keys,
+    accountedR2Keys,
     nowMs - ORPHAN_APK_GRACE_MS,
   );
   const prunedReleases = selectPrunableReleases(
@@ -217,6 +253,7 @@ export async function handleRunGc(
       candidates,
       orphanedApkKeys,
       prunedReleases,
+      prunedClientReleases,
     };
     return adminJson(payload, 200);
   }
@@ -232,6 +269,19 @@ export async function handleRunGc(
     ) {
       await env.APKS_BUCKET.delete(candidate.r2Key);
       deletedR2Keys.add(candidate.r2Key);
+    }
+  }
+
+  for (const clientRel of prunedClientReleases) {
+    await executeSql(env.CATALOG_DB, DELETE_CLIENT_RELEASE_BY_ID_SQL, [
+      clientRel.id,
+    ]);
+    if (
+      !protectedR2Keys.has(clientRel.r2Key) &&
+      !deletedR2Keys.has(clientRel.r2Key)
+    ) {
+      await env.APKS_BUCKET.delete(clientRel.r2Key);
+      deletedR2Keys.add(clientRel.r2Key);
     }
   }
 
@@ -261,6 +311,9 @@ export async function handleRunGc(
       deletedObjects: [...deletedR2Keys],
       deletedOrphanedApkKeys: orphanedApkKeys,
       prunedReleaseIds: prunedReleases.map((item) => item.releaseId),
+      prunedClientReleaseVersionCodes: prunedClientReleases.map(
+        (item) => item.versionCode,
+      ),
     },
     createdAt: now,
   });
@@ -271,6 +324,7 @@ export async function handleRunGc(
     candidates,
     orphanedApkKeys,
     prunedReleases,
+    prunedClientReleases,
   };
   return adminJson(payload, 200);
 }
@@ -411,6 +465,31 @@ function resolveArtR2Key(value: string | null | undefined): string | null {
     return `${PUBLIC_ART_PREFIX}${normalized}.webp`;
   }
   return null;
+}
+
+function partitionClientReleasesForGc(
+  rows: ReadonlyArray<ClientReleaseGcDbRow>,
+): ClientReleaseGcPartition {
+  const keptClientReleases: Array<ClientReleaseGcDbRow> = [];
+  const prunedClientReleases: Array<GcClientReleaseCandidate> = [];
+
+  for (let i = 0; i < rows.length; i++) {
+    const row = rows[i];
+    if (i < CLIENT_RELEASES_KEEP_COUNT || Number(row.is_current) === 1) {
+      keptClientReleases.push(row);
+    } else {
+      prunedClientReleases.push({
+        id: Number(row.id),
+        versionCode: Number(row.version_code),
+        versionName: row.version_name,
+        sha256: row.sha256,
+        r2Key: row.r2_key,
+        releasedAt: row.released_at,
+      });
+    }
+  }
+
+  return { keptClientReleases, prunedClientReleases };
 }
 
 function selectPrunableReleases(
