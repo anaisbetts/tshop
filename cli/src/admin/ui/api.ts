@@ -5,10 +5,7 @@ import type {
   JsonObject,
   Localized,
 } from "@tshop/shared";
-import type {
-  PublishPreflightResult,
-  PublishTarget,
-} from "../../commands/publish";
+import type { PublishPreflightResult } from "../../commands/publish";
 import type { LocalSessionInfo } from "../server";
 import type { AdminTaskEvent, AdminTaskSummary } from "../tasks";
 
@@ -280,8 +277,6 @@ export async function fetchPublishPreflight(
 }
 
 export async function startPublishRunTask(input: {
-  target?: PublishTarget;
-  pagesProject?: string;
   backup?: boolean;
   allowEntryDrop?: boolean;
   allowDevKey?: boolean;

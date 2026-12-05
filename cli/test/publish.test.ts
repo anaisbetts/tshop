@@ -37,7 +37,7 @@ afterEach(async () => {
 });
 
 describe("tshop publish end-to-end pipeline", () => {
-  it("publishes via --target admin-r2 on localhost with dev key and records receipt", async () => {
+  it("publishes to R2 on localhost with dev key and records receipt", async () => {
     const { fetchFn, state } = createMockAdminHarness({ cliToken: TEST_TOKEN });
     seedPublishableApp(state);
 
@@ -49,8 +49,6 @@ describe("tshop publish end-to-end pipeline", () => {
         "--token",
         TEST_TOKEN,
         "publish",
-        "--target",
-        "admin-r2",
         "--generated-at",
         "2026-11-30T12:00:00.000Z",
       ],
@@ -59,12 +57,10 @@ describe("tshop publish end-to-end pipeline", () => {
 
     expect(res.exitCode).toBe(0);
     const parsed = JSON.parse(res.stdout) as {
-      target: string;
       entryCount: number;
       catalogSha256: string;
       uploadedR2Keys: Array<string>;
     };
-    expect(parsed.target).toBe("admin-r2");
     expect(parsed.entryCount).toBe(1);
     expect(parsed.uploadedR2Keys).toContain("public/pointer.json");
 
@@ -75,7 +71,7 @@ describe("tshop publish end-to-end pipeline", () => {
     expect(state.publishHistory).toHaveLength(1);
   });
 
-  it("stages Pages files, runs wrangler pages deploy, uploads --backup, and updates publish job via TSHOP_JOB_TOKEN", async () => {
+  it("publishes to R2, stages --out-dir, uploads --backup, and updates publish job via TSHOP_JOB_TOKEN", async () => {
     const prodKey = generateEd25519KeyPair();
     const { fetchFn, state } = createMockAdminHarness({
       cliToken: TEST_TOKEN,
@@ -88,8 +84,7 @@ describe("tshop publish end-to-end pipeline", () => {
     });
     seedPublishableApp(state);
 
-    const outDir = join(tempDir, "pages-out");
-    const spawnedCommands: Array<ReadonlyArray<string>> = [];
+    const outDir = join(tempDir, "staged-out");
 
     const res = await runCliCapture(
       [
@@ -99,10 +94,6 @@ describe("tshop publish end-to-end pipeline", () => {
         "publish",
         "--job",
         "job-pub-42",
-        "--target",
-        "pages",
-        "--pages-project",
-        "tshop-catalog-prod",
         "--out-dir",
         outDir,
         "--backup",
@@ -117,29 +108,20 @@ describe("tshop publish end-to-end pipeline", () => {
           TSHOP_SIGNING_KEY_ID: "prod-2026-11",
           TSHOP_SIGNING_PRIVATE_KEY: prodKey.privateSeedBase64,
         },
-        runCommand: async (cmd) => {
-          spawnedCommands.push(cmd);
-          return {
-            exitCode: 0,
-            stdout:
-              "Deployment complete! Take a peek over at https://abc12345.tshop-catalog-prod.pages.dev",
-            stderr: "",
-          };
-        },
       },
     );
 
     expect(res.exitCode).toBe(0);
     const parsed = JSON.parse(res.stdout) as {
       trigger: string;
-      pagesDeploymentId: string | null;
       catalogSha256: string;
+      uploadedR2Keys: Array<string>;
       syncedArtFiles: number;
       backupKeys: Array<string>;
       receipt: { jobUpdated: boolean };
     };
     expect(parsed.trigger).toBe("job");
-    expect(parsed.pagesDeploymentId).toBe("abc12345");
+    expect(parsed.uploadedR2Keys).toContain("public/pointer.json");
     expect(parsed.syncedArtFiles).toBe(1);
     expect(parsed.receipt.jobUpdated).toBe(true);
     expect(parsed.backupKeys).toEqual([
@@ -149,21 +131,7 @@ describe("tshop publish end-to-end pipeline", () => {
       "backups/2026-11-30/analytics.sql",
     ]);
 
-    // Verify wrangler command invocation.
-    expect(spawnedCommands).toEqual([
-      [
-        "wrangler",
-        "pages",
-        "deploy",
-        outDir,
-        "--project-name",
-        "tshop-catalog-prod",
-      ],
-    ]);
-
-    // Verify staged Pages files on disk.
-    const stagedHeaders = await readFile(join(outDir, "_headers"), "utf8");
-    const stagedRedirects = await readFile(join(outDir, "_redirects"), "utf8");
+    // Verify staged files on disk.
     const stagedPointer = JSON.parse(
       await readFile(join(outDir, "pointer.json"), "utf8"),
     ) as Pointer;
@@ -183,9 +151,6 @@ describe("tshop publish end-to-end pipeline", () => {
       "utf8",
     );
 
-    expect(stagedHeaders).toContain("/pointer.json");
-    expect(stagedHeaders).toContain("Access-Control-Allow-Origin: *");
-    expect(stagedRedirects).toContain("/stats /stats/index.html 200");
     expect(verifyPointer(stagedPointer, prodKey.publicKeyBase64)).toBe(true);
     expect(sha256Hex(stagedCatalog)).toBe(parsed.catalogSha256);
     expect(stagedArt).toEqual(ART_BYTES);
@@ -199,7 +164,6 @@ describe("tshop publish end-to-end pipeline", () => {
   it("supports --dry-run without deploying or posting a receipt", async () => {
     const { fetchFn, state } = createMockAdminHarness({ cliToken: TEST_TOKEN });
     seedPublishableApp(state);
-    let wranglerCalled = false;
 
     const res = await runCliCapture(
       [
@@ -210,23 +174,16 @@ describe("tshop publish end-to-end pipeline", () => {
         TEST_TOKEN,
         "publish",
         "--dry-run",
-        "--target",
-        "pages",
       ],
       {
         fetch: fetchFn,
         configDir: join(tempDir, "cfg"),
         env: {},
-        runCommand: async () => {
-          wranglerCalled = true;
-          return { exitCode: 0, stdout: "", stderr: "" };
-        },
       },
     );
 
     expect(res.exitCode).toBe(0);
     expect((JSON.parse(res.stdout) as { dryRun: boolean }).dryRun).toBe(true);
-    expect(wranglerCalled).toBe(false);
     expect(state.publishHistory).toHaveLength(0);
     expect(state.r2Artifacts.size).toBe(0);
   });
@@ -237,16 +194,7 @@ describe("tshop publish end-to-end pipeline", () => {
 
     // 1. Dev key guard on non-localhost URL without --allow-dev-key -> exit 1
     const refused = await runCliCapture(
-      [
-        "--json",
-        "--url",
-        PROD_ADMIN_URL,
-        "--token",
-        TEST_TOKEN,
-        "publish",
-        "--target",
-        "admin-r2",
-      ],
+      ["--json", "--url", PROD_ADMIN_URL, "--token", TEST_TOKEN, "publish"],
       { fetch: fetchFn, configDir: join(tempDir, "cfg"), env: {} },
     );
     expect(refused.exitCode).toBe(1);
@@ -263,8 +211,6 @@ describe("tshop publish end-to-end pipeline", () => {
         "--token",
         TEST_TOKEN,
         "publish",
-        "--target",
-        "admin-r2",
         "--allow-dev-key",
         "--dry-run",
       ],
@@ -275,16 +221,7 @@ describe("tshop publish end-to-end pipeline", () => {
     // 3. Delete APK from R2 -> Invariant 2 (apk_existence) blocks publish!
     state.apks.delete(`${APK_SHA}.apk`);
     const invariantFail = await runCliCapture(
-      [
-        "--json",
-        "--url",
-        LOCAL_ADMIN_URL,
-        "--token",
-        TEST_TOKEN,
-        "publish",
-        "--target",
-        "admin-r2",
-      ],
+      ["--json", "--url", LOCAL_ADMIN_URL, "--token", TEST_TOKEN, "publish"],
       { fetch: fetchFn, configDir: join(tempDir, "cfg"), env: {} },
     );
     expect(invariantFail.exitCode).toBe(1);
@@ -474,8 +411,6 @@ describe("tshop publish end-to-end pipeline", () => {
         "--token",
         TEST_TOKEN,
         "publish",
-        "--target",
-        "admin-r2",
         "--op",
         "--dry-run",
       ],
@@ -505,8 +440,6 @@ describe("tshop publish end-to-end pipeline", () => {
         "--token",
         TEST_TOKEN,
         "publish",
-        "--target",
-        "admin-r2",
         "--dry-run",
       ],
       {
@@ -537,8 +470,6 @@ describe("tshop publish end-to-end pipeline", () => {
         "--token",
         TEST_TOKEN,
         "publish",
-        "--target",
-        "admin-r2",
         "--op-item",
         created.itemId,
         "--dry-run",

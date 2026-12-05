@@ -515,7 +515,6 @@ export async function handleDegrade(
         `Normal APK base:  ${res.settings.normalApkBaseUrl}`,
         `Degrade APK base: ${res.settings.degradeApkBaseUrl}`,
         `Stats URL:        ${res.settings.statsUrl}`,
-        `Pages project:    ${res.settings.pagesProject ?? "(unset)"}`,
       ]);
       return;
     }

@@ -9,22 +9,22 @@ End-to-end playbook for researching an Android app and adding it cleanly to a tS
 
 ## Prerequisites & Environment
 
-1. **Run the CLI from `cli/`** using `bun tshop` (not `./cli/bun`):
+1. **Run the CLI from the repo root** using `./tshop` (do not run `bun tshop` from the repo root — Bun will try to parse the `./tshop` bash wrapper as JavaScript):
    ```bash
-   bun tshop --url <ADMIN_URL> <command>
+   ./tshop --url <ADMIN_URL> <command>
    ```
    Target URLs:
-   - Production: `https://tshop.dev`
-   - Staging: `https://staging.tshop.dev`
+   - Staging (currently active): `https://staging.tshop.dev`
    - Local dev: `http://127.0.0.1:8787`
-   - Always check `bun tshop --help`, `bun tshop apps --help`, or `bun tshop publish --help` if unsure of flags.
+   - Production (once launched): `https://tshop.dev`
+   - Always check `./tshop --help`, `./tshop apps --help`, or `./tshop publish --help` if unsure of flags.
 
 2. **Verify auth and current catalog state first:**
    ```bash
-   bun tshop --url <ADMIN_URL> whoami
-   bun tshop --url <ADMIN_URL> apps list
-   bun tshop --url <ADMIN_URL> store categories list
-   bun tshop --url <ADMIN_URL> store tags list
+   ./tshop --url <ADMIN_URL> whoami
+   ./tshop --url <ADMIN_URL> apps list
+   ./tshop --url <ADMIN_URL> store categories list
+   ./tshop --url <ADMIN_URL> store tags list
    ```
    - `primaryCategory` must match an existing category slug from `store categories list` (add new categories first with `store categories add <slug> --name "<Name>"`).
    - Never assign a `capabilities` tag that is not returned by `store tags list` — publish invariant #5 (`capability_tags`) rejects unknown tags. Use `[]` when no matching capability tags exist.
@@ -115,7 +115,7 @@ Every `apps assets add` call requires accurate `--source-url` and `--rights`:
 Download the release APK(s) to your scratch directory and inspect them before registering the app or certs:
 
 ```bash
-ANDROID_HOME=$HOME/Android/Sdk bun tshop apps releases inspect /tmp/tshop-onboard-<slug>/<file>.apk --json
+ANDROID_HOME=$HOME/Android/Sdk ./tshop apps releases inspect /tmp/tshop-onboard-<slug>/<file>.apk --json
 ```
 
 Verify the ground-truth facts from the binary (never rely solely on READMEs):
@@ -135,7 +135,7 @@ If `inspect` returns unexpected `null` or empty fields on a valid APK, verify di
 ## Step 4: Author Metadata & Onboard via CLI
 
 ### Category & Writing Guidelines
-- `primaryCategory`: lowercase category slug ID from `store categories list` (default seeded IDs: `emulators`, `frontends`, `games`, `utilities`; create new categories with `store categories add <slug> --name "<Name>"`). (PC compatibility layers / runners such as Winlator and GameNative belong in `emulators` unless a dedicated category exists.)
+- `primaryCategory`: lowercase category slug ID from `store categories list` (default seeded IDs: `emulators`, `frontends`, `games`, `utilities`, plus any custom categories such as `recomps`; create new categories with `store categories add <slug> --name "<Name>"`). (PC compatibility layers / runners such as Winlator and GameNative belong in `emulators` unless a dedicated category exists.)
 - `summary`: crisp one-liner describing what the app does on an Android handheld.
 - `description`: 2–3 clear, factual paragraphs (plain text only — no Markdown or HTML).
 - `compatNotes`: 2–4 concise bullets covering minimum Android version (`minSdk`), GPU/driver expectations, and controller/handheld UX.
@@ -186,17 +186,17 @@ If `inspect` returns unexpected `null` or empty fields on a valid APK, verify di
 }
 ```
 
-### Execute the Onboarding Sequence (from `cli/`)
+### Execute the Onboarding Sequence (from the repo root)
 
 1. **Create or update the app record (starts in `draft` status):**
    ```bash
-   bun tshop --url <ADMIN_URL> apps apply -f /tmp/tshop-onboard-<slug>/app.json \
+   ./tshop --url <ADMIN_URL> apps apply -f /tmp/tshop-onboard-<slug>/app.json \
      --reason "Initial onboarding of <App>"
    ```
 
 2. **Register all verified signing certificates (rehost mode):**
    ```bash
-   bun tshop --url <ADMIN_URL> apps certs add <pkg> <sha256> \
+   ./tshop --url <ADMIN_URL> apps certs add <pkg> <sha256> \
      --label "Official release key" \
      --reason "Verified from official upstream <version> release APK"
    ```
@@ -204,15 +204,15 @@ If `inspect` returns unexpected `null` or empty fields on a valid APK, verify di
 
 3. **Upload icon, feature graphic (if available), and ordered screenshots:**
    ```bash
-   bun tshop --url <ADMIN_URL> apps assets add <pkg> \
+   ./tshop --url <ADMIN_URL> apps assets add <pkg> \
      --kind icon -f /tmp/tshop-onboard-<slug>/icon.png \
      --source-url "<url>" --rights "<rights>"
 
-   bun tshop --url <ADMIN_URL> apps assets add <pkg> \
+   ./tshop --url <ADMIN_URL> apps assets add <pkg> \
      --kind feature -f /tmp/tshop-onboard-<slug>/feature.png \
      --source-url "<url>" --rights "<rights>"
 
-   bun tshop --url <ADMIN_URL> apps assets add <pkg> \
+   ./tshop --url <ADMIN_URL> apps assets add <pkg> \
      --kind screenshot -f /tmp/tshop-onboard-<slug>/shot0.png --order 0 \
      --source-url "<url>" --rights "<rights>"
    ```
@@ -220,7 +220,7 @@ If `inspect` returns unexpected `null` or empty fields on a valid APK, verify di
 4. **Validate, upload, and promote the release:**
    - **Rehost mode:**
      ```bash
-     ANDROID_HOME=$HOME/Android/Sdk bun tshop --url <ADMIN_URL> apps releases add <pkg> \
+     ANDROID_HOME=$HOME/Android/Sdk ./tshop --url <ADMIN_URL> apps releases add <pkg> \
        /tmp/tshop-onboard-<slug>/<file>.apk \
        --upstream-url "<official-download-url>" \
        --released-at "<ISO-8601-upstream-published_at>" \
@@ -233,7 +233,7 @@ If `inspect` returns unexpected `null` or empty fields on a valid APK, verify di
      - If a quarantine gate fires legitimately, inspect the exact reason first and only pass `--override-quarantine --reason "<justification>"` after confirming it is safe.
    - **Landing mode:**
      ```bash
-     bun tshop --url <ADMIN_URL> apps releases add <pkg> --landing \
+     ./tshop --url <ADMIN_URL> apps releases add <pkg> --landing \
        --version-name "<version>" \
        --released-at "<ISO-8601>" \
        --changelog "Summary of latest upstream release" \
@@ -242,7 +242,7 @@ If `inspect` returns unexpected `null` or empty fields on a valid APK, verify di
 
 5. **Mark the app as `published`:**
    ```bash
-   bun tshop --url <ADMIN_URL> apps publish <pkg> \
+   ./tshop --url <ADMIN_URL> apps publish <pkg> \
      --reason "Launch <App> <version>"
    ```
 
@@ -252,39 +252,40 @@ If `inspect` returns unexpected `null` or empty fields on a valid APK, verify di
 
 1. **Verify the app's D1/R2 state:**
    ```bash
-   bun tshop --url <ADMIN_URL> apps get <pkg>
-   bun tshop --url <ADMIN_URL> apps assets list <pkg>
-   bun tshop --url <ADMIN_URL> apps certs list <pkg>
-   bun tshop --url <ADMIN_URL> apps releases list <pkg>
+   ./tshop --url <ADMIN_URL> apps get <pkg>
+   ./tshop --url <ADMIN_URL> apps assets list <pkg>
+   ./tshop --url <ADMIN_URL> apps certs list <pkg>
+   ./tshop --url <ADMIN_URL> apps releases list <pkg>
    ```
 
-2. **Dry-run the catalog publish** to verify all 6 hard invariants (`catalog_schema`, `apk_existence`, `entry_count_drop`, `monotonic_generated_at`, `capability_tags`, `entry_completeness`):
+2. **Dry-run the catalog publish** to verify all 6 hard invariants (`catalog_schema`, `apk_existence`, `entry_count_drop`, `monotonic_generated_at`, `capability_tags`, `entry_completeness`) without triggering a 1Password prompt:
    ```bash
-   bun tshop --url <ADMIN_URL> publish --op --dry-run
+   ./tshop --url <ADMIN_URL> publish --dry-run --allow-dev-key
    ```
-   (Omit `--op` on localhost `http://127.0.0.1:8787`, which uses the built-in dev key.)
+   (Omit `--allow-dev-key` on localhost `http://127.0.0.1:8787`, or pass `--op` instead if you also want to verify 1Password key lookup.)
 
 3. **Publish the signed catalog snapshot:**
-   - **Staging (`https://staging.tshop.dev`)** — uses `--target admin-r2`:
+   - **Staging (`https://staging.tshop.dev`):**
      ```bash
-     bun tshop --url https://staging.tshop.dev publish --target admin-r2 --op
+     ./tshop --url https://staging.tshop.dev publish --op
      ```
-   - **Production (`https://tshop.dev`)** — uses `--target admin-r2` and `--backup`:
+   - **Production (`https://tshop.dev`, once launched)** — include `--backup`:
      ```bash
-     bun tshop --url https://tshop.dev publish --target admin-r2 --op --backup
+     ./tshop --url https://tshop.dev publish --op --backup
      ```
-   - **Local dev** — uses `--target admin-r2` with the dev key:
+   - **Local dev** — uses the built-in dev key:
      ```bash
-     bun tshop --url http://127.0.0.1:8787 publish --target admin-r2
+     ./tshop --url http://127.0.0.1:8787 publish
      ```
 
    > **1Password `--op` note:** `--op` invokes the 1Password CLI and may trigger an interactive desktop/biometric authorization prompt. If it exits with `authorization timeout`, do **not** retry in a loop — stop and give the user the exact publish command to run once they are ready to approve the prompt.
 
-4. **Verify the live `pointer.json` signature** after publish completes:
+4. **Verify the live `pointer.json` signature** after publish completes (the unified Worker serves `pointer.json` from the same `<ADMIN_URL>` origin):
    ```bash
-   PUBKEY=$(bun tshop --url <ADMIN_URL> publish keys pubkey --op | awk '{print $NF}')
-   bun tshop publish keys verify <PUBLIC_CATALOG_URL>/pointer.json --pubkey "$PUBKEY"
+   PUBKEY=$(./tshop --url <ADMIN_URL> publish keys pubkey --op)
+   ./tshop publish keys verify <ADMIN_URL>/pointer.json --pubkey "$PUBKEY"
    ```
+   (On localhost `http://127.0.0.1:8787`, omit `--pubkey` — `keys verify` uses the built-in dev public key automatically.)
 
 ---
 
@@ -292,10 +293,10 @@ If `inspect` returns unexpected `null` or empty fields on a valid APK, verify di
 
 | Pitfall | Fix |
 |---|---|
-| Running `./cli/bun` fails | Run `bun tshop ...` with working directory `cli/` |
+| Running `bun tshop` from repo root fails with syntax error | Use `./tshop ...` from the repo root (do not invoke the `./tshop` bash wrapper through `bun`) |
+| `ENOTFOUND tshop.dev` | Production `https://tshop.dev` is not live yet; target `https://staging.tshop.dev` or `http://127.0.0.1:8787` |
 | `build_tools_error` on `inspect` or `releases add` | Prefix with `ANDROID_HOME=$HOME/Android/Sdk` (requires build-tools >= 30, != 33.x) |
 | Untrusted cert quarantine on v3.1 key-rotated APK | Register **all** certs shown by `apps releases inspect` via `apps certs add` before `apps releases add` |
 | `capability_tags` invariant failure on `publish` | Only use tags returned by `store tags list`; otherwise use `"capabilities": []` |
-| Staging/prod `publish` fails with missing Pages project | Pass `--target admin-r2` for `https://staging.tshop.dev` and `https://tshop.dev` |
 | Play Store scraper grabs unrelated app icons | Filter strictly for `alt="Screenshot image"`, use `=s0` for full-res, and visually inspect every downloaded file |
 | `1Password authorization timeout` during `publish --op` | Stop and hand the exact `publish` command to the user so they can approve the 1Password prompt |

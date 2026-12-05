@@ -460,17 +460,11 @@ DESCRIPTION:
     4. Enforces all 6 hard publish invariants (blocks deploy on any violation).
     5. Generates static /stats/stats.json and /stats/index.html.
     6. Ed25519-signs pointer.json.
-    7. Deploys artifacts to Cloudflare Pages (--target pages) or Admin R2
-       (--target admin-r2).
+    7. Uploads signed catalog artifacts to R2 via the Admin Worker.
     8. Optionally exports and uploads canonical JSON + SQL D1 backups (--backup).
     9. Posts the publish receipt (and any anomaly clamp alerts) back to D1.
 
 PUBLISH OPTIONS:
-  --target <pages|admin-r2>  Deployment target. Defaults to "admin-r2" when the
-                             Admin Worker URL is loopback (localhost/127.0.0.1/::1),
-                             and "pages" for all remote URLs.
-  --pages-project <name>     Cloudflare Pages project name for --target pages
-                             (env: TSHOP_PAGES_PROJECT, or store_settings.pagesProject).
   --key-id <id>              Ed25519 signing key ID (env: TSHOP_SIGNING_KEY_ID).
                              Auto-populated from 1Password item "key_id" field when
                              signing via 1Password CLI.
@@ -499,8 +493,8 @@ PUBLISH OPTIONS:
                              all 6 invariants, and exit without deploying or
                              posting a publish receipt.
   --out-dir <dir>            Write staged static files (pointer.json, catalog/*,
-                             art/*, stats/*, _headers, _redirects) to <dir> and
-                             preserve the directory after completion.
+                             art/*, stats/*) to <dir> and preserve the directory
+                             after completion.
   --generated-at <iso>       Override catalog generatedAt ISO-8601 UTC timestamp.
   --job <job-id>             Attach publish job ID (env: TSHOP_JOB_ID); sets
                              trigger="job" (also set when using --job-token).
@@ -532,14 +526,14 @@ THE 6 HARD PUBLISH INVARIANTS:
 
 EXAMPLES:
   tshop publish --dry-run
-  tshop publish --target admin-r2
-  tshop --url https://admin.tshop.example publish --op --backup
-  tshop --url https://admin.tshop.example publish \\
-    --op-ref "op://Ops/tShop Signing Key (admin.tshop.example)/private_key" --backup
-  tshop publish --target pages --pages-project tshop-catalog \\
+  tshop publish
+  tshop --url https://staging.tshop.dev publish --op --backup
+  tshop --url https://staging.tshop.dev publish \\
+    --op-ref "op://Ops/tShop Signing Key (staging.tshop.dev)/private_key" --backup
+  tshop publish \\
     --key-id prod-2026 --key-file ~/.secrets/tshop-ed25519.key --backup
-  TSHOP_JOB_TOKEN=... tshop --url https://admin.tshop.example publish \\
-    --job job_123 --target pages --backup`;
+  TSHOP_JOB_TOKEN=... tshop --url https://staging.tshop.dev publish \\
+    --job job_123 --backup`;
 
 const PUBLISH_HISTORY_HELP = `tshop publish history — List recorded catalog publish receipts
 
@@ -1017,8 +1011,7 @@ EXHAUSTIVE COMMAND TREE:
     tshop apps releases delete   <package> <release-id>
 
   CATALOG PUBLISH & SIGNING KEYS ("tshop publish --help" for full guide)
-    tshop publish         [--target pages|admin-r2] [--pages-project <name>]
-                          [--key-id <id>] [--key-file <path>]
+    tshop publish         [--key-id <id>] [--key-file <path>]
                           [--op | --op-ref <op://...> | --op-item <item>]
                           [--op-vault <vault>] [--op-account <account>]
                           [--allow-dev-key] [--allow-entry-drop] [--backup]
@@ -1076,7 +1069,6 @@ ENVIRONMENT VARIABLES:
   TSHOP_OP_KEY_ITEM           1Password item name or ID for signing key
   TSHOP_OP_VAULT              1Password vault name/ID (for keys create & publish --op)
   TSHOP_OP_ACCOUNT            1Password account shorthand/ID passed to "op --account"
-  TSHOP_PAGES_PROJECT         Cloudflare Pages project name for "publish --target pages"
   ANDROID_HOME                Android SDK root (for aapt2 + apksigner >= 30, != 33.x)
   ANDROID_SDK_ROOT            Alternative Android SDK root
   TSHOP_AAPT2_PATH            Explicit path to aapt2 (requires TSHOP_APKSIGNER_PATH)

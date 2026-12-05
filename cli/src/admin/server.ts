@@ -28,7 +28,6 @@ import {
   exchangeAndSaveCliAuthCode,
 } from "../commands/auth";
 import { preflightCatalog, runPublishWorkflow } from "../commands/publish";
-import type { PublishTarget } from "../commands/publish";
 import {
   deleteCredentials,
   isLoopbackUrl,
@@ -145,8 +144,6 @@ interface ClientReleaseAddBody {
 }
 
 interface PublishRunBody {
-  target?: PublishTarget;
-  pagesProject?: string;
   backup?: boolean;
   allowEntryDrop?: boolean;
   allowDevKey?: boolean;
@@ -494,8 +491,6 @@ async function handleLocalApiRoute(ctx: {
         const result = await runPublishWorkflow({
           client,
           targetUrl: ctx.targetUrl,
-          target: body.target,
-          pagesProject: body.pagesProject,
           keyId: ctx.options.keyId,
           keyFile: ctx.options.keyFile,
           op: body.op ?? (!loopback && !ctx.options.keyFile),
@@ -516,13 +511,11 @@ async function handleLocalApiRoute(ctx: {
           },
         });
         return {
-          target: result.target,
           keyId: result.keyId,
           generatedAt: result.generatedAt,
           entryCount: result.entryCount,
           catalogSha256: result.catalogSha256,
           catalogSize: result.catalogSize,
-          pagesDeploymentId: result.pagesDeploymentId,
           uploadedR2Keys: result.uploadedR2Keys,
           backupKeys: result.backupKeys,
           publishHistoryId: result.receipt?.publishHistory.id ?? null,
@@ -1614,14 +1607,7 @@ function readNumberField(obj: JsonObject, key: string): number | undefined {
 }
 
 function parsePublishRunBody(obj: JsonObject): PublishRunBody {
-  const rawTarget = readStringField(obj, "target");
-  let target: PublishTarget | undefined;
-  if (rawTarget === "pages" || rawTarget === "admin-r2") {
-    target = rawTarget;
-  }
   return {
-    target,
-    pagesProject: readStringField(obj, "pagesProject"),
     backup: readBooleanField(obj, "backup"),
     allowEntryDrop: readBooleanField(obj, "allowEntryDrop"),
     allowDevKey: readBooleanField(obj, "allowDevKey"),

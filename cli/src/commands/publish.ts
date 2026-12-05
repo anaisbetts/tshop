@@ -1,5 +1,4 @@
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
   DEV_KEY_ID,
@@ -39,31 +38,6 @@ import { printResult } from "../output";
 import { handleKeys } from "./keys";
 import { handleHistory } from "./ops";
 
-const PAGES_HEADERS_FILE = `/pointer.json
-  Access-Control-Allow-Origin: *
-  Cache-Control: public, max-age=60
-
-/catalog/*
-  Access-Control-Allow-Origin: *
-  Cache-Control: public, max-age=31536000, immutable
-
-/art/*
-  Access-Control-Allow-Origin: *
-  Cache-Control: public, max-age=31536000, immutable
-
-/stats/stats.json
-  Access-Control-Allow-Origin: *
-  Cache-Control: public, max-age=300
-`;
-
-const PAGES_REDIRECTS_FILE = `/stats /stats/index.html 200
-`;
-
-const PAGES_DEPLOYMENT_ID_PATTERNS = [
-  /https?:\/\/([a-z0-9-]+)\.[a-z0-9-]+\.pages\.dev\b/i,
-  /deployment(?:\s+id)?[:\s]+([a-f0-9-]{8,64})/i,
-];
-
 const ALL_INVARIANT_CHECKS: ReadonlyArray<{ id: InvariantId; label: string }> =
   [
     { id: "catalog_schema", label: "Catalog schema & categories" },
@@ -73,8 +47,6 @@ const ALL_INVARIANT_CHECKS: ReadonlyArray<{ id: InvariantId; label: string }> =
     { id: "capability_tags", label: "Capability tag definitions" },
     { id: "entry_completeness", label: "Published entry completeness" },
   ];
-
-export type PublishTarget = "pages" | "admin-r2";
 
 export type PublishProgressStep =
   | "bundle"
@@ -153,8 +125,6 @@ export interface PublishPreflightResult {
 export interface PublishWorkflowOptions {
   client: AdminClient;
   targetUrl: string;
-  target?: PublishTarget;
-  pagesProject?: string;
   keyId?: string;
   keyFile?: string;
   op?: boolean;
@@ -179,7 +149,6 @@ export interface PublishWorkflowOptions {
 
 export interface PublishWorkflowResult {
   dryRun: boolean;
-  target: PublishTarget;
   trigger: string;
   keyId: string;
   generatedAt: string;
@@ -191,7 +160,6 @@ export interface PublishWorkflowResult {
   anomalyCount: number;
   outDir: string | null;
   pointer: Pointer;
-  pagesDeploymentId: string | null;
   uploadedR2Keys: Array<string>;
   backupKeys: Array<string>;
   receipt: PublishReceiptResponse | null;
@@ -291,8 +259,6 @@ export async function runPublishWorkflow(
   options: PublishWorkflowOptions,
 ): Promise<PublishWorkflowResult> {
   const loopback = isLoopbackUrl(options.targetUrl);
-  const target: PublishTarget =
-    options.target ?? (loopback ? "admin-r2" : "pages");
   const allowEntryDrop = options.allowEntryDrop ?? false;
   const allowDevKey = options.allowDevKey ?? false;
   const includeBackup = options.includeBackup ?? false;
@@ -396,176 +362,30 @@ export async function runPublishWorkflow(
     statsUrl: compiled.statsUrl,
   });
 
-  // 7. Stage static output directory if --out-dir or --target pages.
-  let stageDir: string | null = null;
-  let createdTempDir = false;
+  // 7. Stage static output directory if --out-dir is specified.
   let syncedArtFiles = 0;
-
-  try {
-    if (explicitOutDir || target === "pages") {
-      options.onProgress?.({
-        step: "stage",
-        message: `Staging static catalog and ${compiled.referencedArtFiles.length} artwork file(s)…`,
-      });
-      if (explicitOutDir) {
-        stageDir = explicitOutDir;
-        await mkdir(stageDir, { recursive: true });
-      } else {
-        stageDir = await mkdtemp(join(tmpdir(), "tshop-publish-"));
-        createdTempDir = true;
-      }
-
-      syncedArtFiles = await stageStaticDirectory(
-        stageDir,
-        signed.catalogSha256,
-        signed.catalogBytes,
-        signed.pointerJson,
-        stats.statsJson,
-        stats.statsHtml,
-        compiled.referencedArtFiles,
-        options.client,
-      );
-    }
-
-    // 8. Stop cleanly on --dry-run.
-    if (dryRun) {
-      return {
-        dryRun: true,
-        target,
-        trigger,
-        keyId: signingKey.keyId,
-        generatedAt: compiled.catalog.generatedAt,
-        entryCount: compiled.catalog.entries.length,
-        catalogSha256: signed.catalogSha256,
-        catalogSize: signed.catalogBytes.byteLength,
-        verifiedApkCount: verifiedApks.length,
-        syncedArtFiles,
-        anomalyCount: compiled.ranking.anomalies.length,
-        outDir: explicitOutDir ?? null,
-        pointer: signed.pointer,
-        pagesDeploymentId: null,
-        uploadedR2Keys: [],
-        backupKeys: [],
-        receipt: null,
-      };
-    }
-
-    // 9. Deliver artifacts according to target.
-    let pagesDeploymentId: string | null = null;
-    let uploadedR2Keys: Array<string> = [];
-
-    switch (target) {
-      case "pages": {
-        const pagesProject =
-          options.pagesProject?.trim() ||
-          options.env.TSHOP_PAGES_PROJECT?.trim() ||
-          bundle.settings.pagesProject?.trim();
-        if (!pagesProject) {
-          throw new CliUsageError(
-            "Missing Cloudflare Pages project name. Pass --pages-project <name>, set TSHOP_PAGES_PROJECT, or configure pagesProject in store settings.",
-          );
-        }
-        if (!stageDir) {
-          throw new Error(
-            "Internal error: Pages staging directory not prepared.",
-          );
-        }
-
-        options.onProgress?.({
-          step: "deploy",
-          message: `Deploying static catalog to Cloudflare Pages (${pagesProject})…`,
-        });
-        const deployResult = await options.runCommand(
-          [
-            "wrangler",
-            "pages",
-            "deploy",
-            stageDir,
-            "--project-name",
-            pagesProject,
-          ],
-          { cwd: options.cwd, env: options.env },
-        );
-        if (deployResult.exitCode !== 0) {
-          throw new Error(
-            `wrangler pages deploy failed (exit ${deployResult.exitCode}): ${deployResult.stderr || deployResult.stdout}`,
-          );
-        }
-        pagesDeploymentId = parsePagesDeploymentId(
-          `${deployResult.stdout}\n${deployResult.stderr}`,
-        );
-        break;
-      }
-      case "admin-r2": {
-        options.onProgress?.({
-          step: "deploy",
-          message: "Uploading signed catalog artifacts to Admin R2…",
-        });
-        const catalogJson = new TextDecoder("utf-8").decode(
-          signed.catalogBytes,
-        );
-        const r2Res = await options.client.uploadPublishR2Artifacts({
-          catalogSha256: signed.catalogSha256,
-          catalogJson,
-          pointerJson: signed.pointerJson,
-          statsJson: stats.statsJson,
-          statsHtml: stats.statsHtml,
-        });
-        uploadedR2Keys = r2Res.uploadedKeys;
-        break;
-      }
-      default:
-        assertNever(target);
-    }
-
-    // 10. Optional canonical JSON + SQL D1 backup upload.
-    let backupKeys: Array<string> = [];
-    if (includeBackup) {
-      if (!bundle.backup) {
-        throw new Error(
-          "Admin Worker did not return a backup snapshot for --backup.",
-        );
-      }
-      options.onProgress?.({
-        step: "backup",
-        message: "Uploading canonical D1 JSON + SQL backup snapshot to R2…",
-      });
-      const backupDate = compiled.catalog.generatedAt.slice(0, 10);
-      const serialized = serializeBackupSnapshot(bundle.backup);
-      const backupRes = await options.client.uploadPublishBackup(backupDate, {
-        date: backupDate,
-        catalogJson: serialized.catalogJson,
-        analyticsJson: serialized.analyticsJson,
-        catalogSql: serialized.catalogSql,
-        analyticsSql: serialized.analyticsSql,
-      });
-      backupKeys = backupRes.uploadedKeys;
-    }
-
-    // 11. Post publish receipt & anomaly alerts back to Admin Worker.
+  if (explicitOutDir) {
     options.onProgress?.({
-      step: "receipt",
-      message: "Recording publish receipt in D1…",
+      step: "stage",
+      message: `Staging static catalog and ${compiled.referencedArtFiles.length} artwork file(s)…`,
     });
-    const anomalyInputs = mapAnomalyInputs(compiled.ranking.anomalies);
+    await mkdir(explicitOutDir, { recursive: true });
+    syncedArtFiles = await stageStaticDirectory(
+      explicitOutDir,
+      signed.catalogSha256,
+      signed.catalogBytes,
+      signed.pointerJson,
+      stats.statsJson,
+      stats.statsHtml,
+      compiled.referencedArtFiles,
+      options.client,
+    );
+  }
 
-    const receipt = await options.client.postPublishReceipt({
-      generatedAt: compiled.catalog.generatedAt,
-      schemaVersion: 1,
-      minClientVersionCode: compiled.minClientVersionCode,
-      keyId: signingKey.keyId,
-      catalogSha256: signed.catalogSha256,
-      pagesDeploymentId,
-      apkBaseUrl: compiled.catalog.apkBaseUrl,
-      entryCount: compiled.catalog.entries.length,
-      trigger,
-      anomalies: anomalyInputs.length > 0 ? anomalyInputs : undefined,
-      jobId: jobId || undefined,
-    });
-
+  // 8. Stop cleanly on --dry-run.
+  if (dryRun) {
     return {
-      dryRun: false,
-      target,
+      dryRun: true,
       trigger,
       keyId: signingKey.keyId,
       generatedAt: compiled.catalog.generatedAt,
@@ -577,16 +397,89 @@ export async function runPublishWorkflow(
       anomalyCount: compiled.ranking.anomalies.length,
       outDir: explicitOutDir ?? null,
       pointer: signed.pointer,
-      pagesDeploymentId,
-      uploadedR2Keys,
-      backupKeys,
-      receipt,
+      uploadedR2Keys: [],
+      backupKeys: [],
+      receipt: null,
     };
-  } finally {
-    if (createdTempDir && stageDir) {
-      await rm(stageDir, { recursive: true, force: true });
-    }
   }
+
+  // 9. Upload signed catalog artifacts to R2 via Admin Worker.
+  options.onProgress?.({
+    step: "deploy",
+    message: "Uploading signed catalog artifacts to R2…",
+  });
+  const catalogJson = new TextDecoder("utf-8").decode(signed.catalogBytes);
+  const r2Res = await options.client.uploadPublishR2Artifacts({
+    catalogSha256: signed.catalogSha256,
+    catalogJson,
+    pointerJson: signed.pointerJson,
+    statsJson: stats.statsJson,
+    statsHtml: stats.statsHtml,
+  });
+  const uploadedR2Keys = r2Res.uploadedKeys;
+
+  // 10. Optional canonical JSON + SQL D1 backup upload.
+  let backupKeys: Array<string> = [];
+  if (includeBackup) {
+    if (!bundle.backup) {
+      throw new Error(
+        "Admin Worker did not return a backup snapshot for --backup.",
+      );
+    }
+    options.onProgress?.({
+      step: "backup",
+      message: "Uploading canonical D1 JSON + SQL backup snapshot to R2…",
+    });
+    const backupDate = compiled.catalog.generatedAt.slice(0, 10);
+    const serialized = serializeBackupSnapshot(bundle.backup);
+    const backupRes = await options.client.uploadPublishBackup(backupDate, {
+      date: backupDate,
+      catalogJson: serialized.catalogJson,
+      analyticsJson: serialized.analyticsJson,
+      catalogSql: serialized.catalogSql,
+      analyticsSql: serialized.analyticsSql,
+    });
+    backupKeys = backupRes.uploadedKeys;
+  }
+
+  // 11. Post publish receipt & anomaly alerts back to Admin Worker.
+  options.onProgress?.({
+    step: "receipt",
+    message: "Recording publish receipt in D1…",
+  });
+  const anomalyInputs = mapAnomalyInputs(compiled.ranking.anomalies);
+
+  const receipt = await options.client.postPublishReceipt({
+    generatedAt: compiled.catalog.generatedAt,
+    schemaVersion: 1,
+    minClientVersionCode: compiled.minClientVersionCode,
+    keyId: signingKey.keyId,
+    catalogSha256: signed.catalogSha256,
+    pagesDeploymentId: null,
+    apkBaseUrl: compiled.catalog.apkBaseUrl,
+    entryCount: compiled.catalog.entries.length,
+    trigger,
+    anomalies: anomalyInputs.length > 0 ? anomalyInputs : undefined,
+    jobId: jobId || undefined,
+  });
+
+  return {
+    dryRun: false,
+    trigger,
+    keyId: signingKey.keyId,
+    generatedAt: compiled.catalog.generatedAt,
+    entryCount: compiled.catalog.entries.length,
+    catalogSha256: signed.catalogSha256,
+    catalogSize: signed.catalogBytes.byteLength,
+    verifiedApkCount: verifiedApks.length,
+    syncedArtFiles,
+    anomalyCount: compiled.ranking.anomalies.length,
+    outDir: explicitOutDir ?? null,
+    pointer: signed.pointer,
+    uploadedR2Keys,
+    backupKeys,
+    receipt,
+  };
 }
 
 export async function handlePublish(
@@ -609,8 +502,6 @@ export async function handlePublish(
 
   const parsed = parseCommandArgs(argv, {
     job: { type: "string" },
-    target: { type: "string" },
-    "pages-project": { type: "string" },
     "key-id": { type: "string" },
     "key-file": { type: "string" },
     op: { type: "boolean" },
@@ -627,9 +518,6 @@ export async function handlePublish(
   });
 
   const connection = await ctx.getConnection();
-  const target = parsed.strings.target
-    ? parsePublishTarget(parsed.strings.target)
-    : undefined;
   const jobId = parsed.strings.job?.trim() || ctx.env.TSHOP_JOB_ID?.trim();
   const trigger =
     jobId || connection.authSource === "job-token" ? "job" : "cli";
@@ -638,8 +526,6 @@ export async function handlePublish(
   const result = await runPublishWorkflow({
     client,
     targetUrl: connection.url,
-    target,
-    pagesProject: parsed.strings["pages-project"]?.trim(),
     keyId: parsed.strings["key-id"]?.trim(),
     keyFile: parsed.strings["key-file"]?.trim(),
     op: parsed.booleans.op,
@@ -666,7 +552,6 @@ export async function handlePublish(
       ctx.output,
       {
         dryRun: true,
-        target: result.target,
         trigger: result.trigger,
         keyId: result.keyId,
         generatedAt: result.generatedAt,
@@ -684,7 +569,6 @@ export async function handlePublish(
           `Dry-run publish passed all 6 invariants (${res.entryCount} entries, ${res.verifiedApkCount} APKs verified).`,
           `Catalog SHA-256: ${res.catalogSha256} (${res.catalogSize} bytes)`,
           `Signed keyId:    ${res.keyId}`,
-          `Target:          ${res.target}`,
         ];
         if (res.outDir) {
           lines.push(
@@ -704,14 +588,12 @@ export async function handlePublish(
     ctx.output,
     {
       dryRun: false,
-      target: result.target,
       trigger: result.trigger,
       keyId: result.keyId,
       generatedAt: result.generatedAt,
       entryCount: result.entryCount,
       catalogSha256: result.catalogSha256,
       catalogSize: result.catalogSize,
-      pagesDeploymentId: result.pagesDeploymentId,
       uploadedR2Keys: result.uploadedR2Keys,
       syncedArtFiles: result.syncedArtFiles,
       backupKeys: result.backupKeys,
@@ -720,12 +602,9 @@ export async function handlePublish(
     },
     (res) => {
       const lines = [
-        `Published catalog ${res.catalogSha256.slice(0, 12)} (${res.entryCount} entries) via ${res.target}.`,
+        `Published catalog ${res.catalogSha256.slice(0, 12)} (${res.entryCount} entries) to R2.`,
         `Publish history #${res.receipt?.publishHistory.id ?? 0} recorded (trigger: ${res.trigger}, keyId: ${res.keyId}).`,
       ];
-      if (res.pagesDeploymentId) {
-        lines.push(`Pages deployment: ${res.pagesDeploymentId}`);
-      }
       if (res.backupKeys.length > 0) {
         lines.push(`Backup uploaded:  ${res.backupKeys.join(", ")}`);
       }
@@ -989,8 +868,6 @@ async function stageStaticDirectory(
     writeFile(join(catalogDir, `catalog-${catalogSha256}.json`), catalogBytes),
     writeFile(join(statsDir, "stats.json"), statsJson, "utf8"),
     writeFile(join(statsDir, "index.html"), statsHtml, "utf8"),
-    writeFile(join(stageDir, "_headers"), PAGES_HEADERS_FILE, "utf8"),
-    writeFile(join(stageDir, "_redirects"), PAGES_REDIRECTS_FILE, "utf8"),
   ]);
 
   for (const filename of referencedArtFiles) {
@@ -1057,36 +934,10 @@ function formatSqlLiteral(value: JsonValue): string {
   return `'${serialized.replaceAll("'", "''")}'`;
 }
 
-function parsePagesDeploymentId(output: string): string | null {
-  for (const pattern of PAGES_DEPLOYMENT_ID_PATTERNS) {
-    const match = pattern.exec(output);
-    if (match?.[1]) {
-      return match[1];
-    }
-  }
-  return null;
-}
-
-function parsePublishTarget(value: string): PublishTarget {
-  switch (value) {
-    case "pages":
-    case "admin-r2":
-      return value;
-    default:
-      throw new CliUsageError(
-        `Invalid publish target "${value}". Expected "pages" or "admin-r2".`,
-      );
-  }
-}
-
 function validateGeneratedAt(raw: string): string {
   const parsed = Date.parse(raw);
   if (Number.isNaN(parsed)) {
     throw new CliUsageError(`Invalid --generated-at ISO timestamp: "${raw}".`);
   }
   return new Date(parsed).toISOString();
-}
-
-function assertNever(value: never): never {
-  throw new Error(`Unexpected value: ${String(value)}`);
 }

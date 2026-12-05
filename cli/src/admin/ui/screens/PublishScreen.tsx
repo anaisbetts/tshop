@@ -7,7 +7,6 @@ import {
   Group,
   Modal,
   SegmentedControl,
-  Select,
   SimpleGrid,
   Stack,
   Table,
@@ -27,7 +26,6 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { PublishHistoryRecord } from "@tshop/shared";
 import { useMemo, useState } from "react";
 import type { Mode } from "../../../../../design/src/tshop/Chrome";
-import type { PublishTarget } from "../../../commands/publish";
 import type { LocalSessionInfo } from "../../server";
 import {
   fetchPublishPreflight,
@@ -44,9 +42,6 @@ export function PublishScreen({ session }: { session: LocalSessionInfo }) {
   const queryClient = useQueryClient();
   const [allowEntryDrop, setAllowEntryDrop] = useState(false);
   const [includeBackup, setIncludeBackup] = useState(true);
-  const [target, setTarget] = useState<PublishTarget>(
-    session.environment === "dev" ? "admin-r2" : "pages",
-  );
   const [previewMode, setPreviewMode] = useState<Mode>("day");
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [activeTaskId, setActiveTaskId] = useState<string | null>(null);
@@ -74,7 +69,6 @@ export function PublishScreen({ session }: { session: LocalSessionInfo }) {
   const publishMutation = useMutation({
     mutationFn: () =>
       startPublishRunTask({
-        target,
         backup: includeBackup,
         allowEntryDrop,
       }),
@@ -348,21 +342,6 @@ export function PublishScreen({ session }: { session: LocalSessionInfo }) {
               prompt.
             </Alert>
           ) : null}
-
-          <Select
-            label="Deploy Target"
-            value={target}
-            onChange={(val) =>
-              setTarget(val === "pages" ? "pages" : "admin-r2")
-            }
-            data={[
-              {
-                label: "Admin R2 (Unified Worker / Dev & Staging)",
-                value: "admin-r2",
-              },
-              { label: "Cloudflare Pages (Production)", value: "pages" },
-            ]}
-          />
 
           <Checkbox
             label="Upload canonical JSON + SQL D1 backup snapshot to R2"

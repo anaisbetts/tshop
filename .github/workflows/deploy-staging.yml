@@ -338,7 +338,6 @@ jobs:
           TSHOP_SIGNING_PRIVATE_KEY: ${{ secrets.TSHOP_STAGING_SIGNING_PRIVATE_KEY }}
         run: |
           bun run cli/src/bin.ts publish \
-            --target admin-r2 \
             --key-id "$TSHOP_SIGNING_KEY_ID"
 
       - name: Verify published staging pointer
