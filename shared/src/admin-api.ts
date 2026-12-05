@@ -761,11 +761,20 @@ export interface GcCandidate {
   r2GcAfter: string;
 }
 
+export interface GcPrunedRelease {
+  releaseId: number;
+  packageName: string;
+  versionCode: number | null;
+  versionName: string;
+  state: ReleaseState;
+}
+
 export interface RunGcResponse {
   dryRun: boolean;
   deletedCount: number;
   candidates: Array<GcCandidate>;
   orphanedApkKeys?: Array<string>;
+  prunedReleases?: Array<GcPrunedRelease>;
 }
 
 export interface ListPublishHistoryQuery {

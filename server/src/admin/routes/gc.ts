@@ -1,4 +1,9 @@
-import type { GcCandidate, RunGcResponse } from "@tshop/shared";
+import type {
+  GcCandidate,
+  GcPrunedRelease,
+  ReleaseState,
+  RunGcResponse,
+} from "@tshop/shared";
 import { isValidArtFilename, isValidSha256 } from "@tshop/shared";
 import type { AdminEnv } from "../../types";
 import { recordAuditLog } from "../audit";
@@ -19,6 +24,7 @@ const APK_KEY_PATTERN = /^[a-f0-9]{64}\.apk$/;
 const PUBLIC_ART_PREFIX = "public/art/";
 const ORPHAN_APK_GRACE_MS = 60 * 60 * 1000;
 const STALE_CANDIDATE_GC_GRACE_DAYS = 7;
+const APP_RELEASES_KEEP_COUNT = 10;
 
 const SELECT_GC_CANDIDATES_SQL = `SELECT
   rv.id AS variant_id,
@@ -45,9 +51,29 @@ WHERE rv.r2_present = 1
   AND (a.previous_release_id IS NULL OR rv.release_id != a.previous_release_id)
 ORDER BY COALESCE(rv.r2_gc_after, r.superseded_at, r.created_at) ASC, rv.id ASC`;
 
-const SELECT_ALL_PRESENT_VARIANT_KEYS_SQL = `SELECT id, r2_key
+const SELECT_ALL_PRESENT_VARIANT_KEYS_SQL = `SELECT id, release_id, r2_key
 FROM release_variants
 WHERE r2_present = 1`;
+
+const SELECT_ALL_RELEASES_FOR_PRUNE_SQL = `SELECT
+  r.id,
+  r.package_name,
+  r.version_code,
+  r.version_name,
+  r.released_at,
+  r.state,
+  r.superseded_at,
+  r.created_at,
+  a.approved_release_id,
+  a.previous_release_id
+FROM releases r
+JOIN apps a ON a.package_name = r.package_name
+ORDER BY
+  r.package_name ASC,
+  CASE WHEN r.version_code IS NULL THEN 1 ELSE 0 END ASC,
+  r.version_code DESC,
+  r.released_at DESC,
+  r.id DESC`;
 
 const SELECT_ALL_CLIENT_RELEASE_KEYS_SQL = `SELECT r2_key
 FROM client_releases`;
@@ -70,6 +96,12 @@ const MARK_VARIANT_GC_DELETED_SQL = `UPDATE release_variants
 SET r2_present = 0
 WHERE id = ?`;
 
+const DELETE_VARIANTS_BY_RELEASE_SQL = `DELETE FROM release_variants
+WHERE release_id = ?`;
+
+const DELETE_RELEASE_BY_ID_SQL = `DELETE FROM releases
+WHERE id = ?`;
+
 interface GcCandidateDbRow {
   variant_id: number;
   release_id: number;
@@ -77,6 +109,19 @@ interface GcCandidateDbRow {
   sha256: string;
   r2_key: string;
   r2_gc_after: string;
+}
+
+interface ReleasePruneDbRow {
+  id: number;
+  package_name: string;
+  version_code: number | null;
+  version_name: string;
+  released_at: string;
+  state: ReleaseState;
+  superseded_at: string | null;
+  created_at: string;
+  approved_release_id: number | null;
+  previous_release_id: number | null;
 }
 
 export interface AssetKeySourceRow {
@@ -126,8 +171,8 @@ export async function handleRunGc(
   const candidateIds = new Set(candidates.map((item) => item.variantId));
   const candidateR2Keys = new Set(candidates.map((item) => item.r2Key));
 
-  const [presentVariants, clientKeys] = await Promise.all([
-    queryAll<{ id: number; r2_key: string }>(
+  const [presentVariants, clientKeys, releaseRows] = await Promise.all([
+    queryAll<{ id: number; release_id: number; r2_key: string }>(
       env.CATALOG_DB,
       SELECT_ALL_PRESENT_VARIANT_KEYS_SQL,
     ),
@@ -135,12 +180,18 @@ export async function handleRunGc(
       env.CATALOG_DB,
       SELECT_ALL_CLIENT_RELEASE_KEYS_SQL,
     ),
+    queryAll<ReleasePruneDbRow>(
+      env.CATALOG_DB,
+      SELECT_ALL_RELEASES_FOR_PRUNE_SQL,
+    ),
   ]);
 
   const protectedR2Keys = new Set<string>();
+  const releaseIdsWithRemainingPresentVariants = new Set<number>();
   for (const row of presentVariants) {
     if (!candidateIds.has(Number(row.id))) {
       protectedR2Keys.add(row.r2_key);
+      releaseIdsWithRemainingPresentVariants.add(Number(row.release_id));
     }
   }
   for (const row of clientKeys) {
@@ -153,6 +204,11 @@ export async function handleRunGc(
     candidateR2Keys,
     nowMs - ORPHAN_APK_GRACE_MS,
   );
+  const prunedReleases = selectPrunableReleases(
+    releaseRows,
+    releaseIdsWithRemainingPresentVariants,
+    staleCutoff,
+  );
 
   if (dryRun) {
     const payload: RunGcResponse = {
@@ -160,6 +216,7 @@ export async function handleRunGc(
       deletedCount: 0,
       candidates,
       orphanedApkKeys,
+      prunedReleases,
     };
     return adminJson(payload, 200);
   }
@@ -185,6 +242,15 @@ export async function handleRunGc(
     }
   }
 
+  for (const pruned of prunedReleases) {
+    await executeSql(env.CATALOG_DB, DELETE_VARIANTS_BY_RELEASE_SQL, [
+      pruned.releaseId,
+    ]);
+    await executeSql(env.CATALOG_DB, DELETE_RELEASE_BY_ID_SQL, [
+      pruned.releaseId,
+    ]);
+  }
+
   await recordAuditLog(env.CATALOG_DB, {
     actor: auth.actor,
     action: "gc.run",
@@ -194,6 +260,7 @@ export async function handleRunGc(
       candidateCount: candidates.length,
       deletedObjects: [...deletedR2Keys],
       deletedOrphanedApkKeys: orphanedApkKeys,
+      prunedReleaseIds: prunedReleases.map((item) => item.releaseId),
     },
     createdAt: now,
   });
@@ -203,6 +270,7 @@ export async function handleRunGc(
     deletedCount: candidates.length,
     candidates,
     orphanedApkKeys,
+    prunedReleases,
   };
   return adminJson(payload, 200);
 }
@@ -343,4 +411,88 @@ function resolveArtR2Key(value: string | null | undefined): string | null {
     return `${PUBLIC_ART_PREFIX}${normalized}.webp`;
   }
   return null;
+}
+
+function selectPrunableReleases(
+  releaseRows: ReadonlyArray<ReleasePruneDbRow>,
+  releaseIdsWithRemainingPresentVariants: ReadonlySet<number>,
+  staleCutoff: string,
+): Array<GcPrunedRelease> {
+  const keptHistoryCountsByPkg = new Map<string, number>();
+  const keptHistoryReleaseIds = new Set<number>();
+
+  for (const row of releaseRows) {
+    if (row.state !== "approved" && row.state !== "superseded") {
+      continue;
+    }
+    const count = keptHistoryCountsByPkg.get(row.package_name) ?? 0;
+    if (count < APP_RELEASES_KEEP_COUNT) {
+      keptHistoryCountsByPkg.set(row.package_name, count + 1);
+      keptHistoryReleaseIds.add(Number(row.id));
+    }
+  }
+
+  const prunable: Array<GcPrunedRelease> = [];
+  for (const row of releaseRows) {
+    const id = Number(row.id);
+    const approvedId =
+      row.approved_release_id === null ? null : Number(row.approved_release_id);
+    const previousId =
+      row.previous_release_id === null ? null : Number(row.previous_release_id);
+
+    if (id === approvedId || id === previousId) {
+      continue;
+    }
+    if (releaseIdsWithRemainingPresentVariants.has(id)) {
+      continue;
+    }
+
+    if (shouldPruneReleaseRow(row, keptHistoryReleaseIds, staleCutoff)) {
+      prunable.push({
+        releaseId: id,
+        packageName: row.package_name,
+        versionCode:
+          row.version_code === null ? null : Number(row.version_code),
+        versionName: row.version_name,
+        state: row.state,
+      });
+    }
+  }
+
+  return prunable;
+}
+
+function shouldPruneReleaseRow(
+  row: ReleasePruneDbRow,
+  keptHistoryReleaseIds: ReadonlySet<number>,
+  staleCutoff: string,
+): boolean {
+  const id = Number(row.id);
+  const state = row.state;
+  switch (state) {
+    case "approved":
+    case "superseded": {
+      if (keptHistoryReleaseIds.has(id)) {
+        return false;
+      }
+      const retiredAt = row.superseded_at ?? row.created_at;
+      return retiredAt <= staleCutoff;
+    }
+    case "rejected":
+      return true;
+    case "rolled_back": {
+      const retiredAt = row.superseded_at ?? row.created_at;
+      return retiredAt <= staleCutoff;
+    }
+    case "candidate":
+      return row.created_at <= staleCutoff;
+    case "quarantined":
+      return false;
+    default:
+      return assertNever(state);
+  }
+}
+
+function assertNever(value: never): never {
+  throw new Error(`Unexpected release state: ${String(value)}`);
 }

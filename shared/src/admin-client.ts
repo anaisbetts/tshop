@@ -1231,7 +1231,8 @@ function isRunGcResponse(value: unknown): value is RunGcResponse {
     typeof value.deletedCount === "number" &&
     Array.isArray(value.candidates) &&
     (value.orphanedApkKeys === undefined ||
-      Array.isArray(value.orphanedApkKeys))
+      Array.isArray(value.orphanedApkKeys)) &&
+    (value.prunedReleases === undefined || Array.isArray(value.prunedReleases))
   );
 }
 

@@ -342,6 +342,109 @@ describe("GC & deletion cleanup", () => {
       await harness.apksBucket.head(`${quarantinedApk.sha}.apk`),
     ).not.toBeNull();
   });
+
+  it("prunes superseded release rows beyond the last 10 plus expired rejected, rolled_back, and stale candidate rows", async () => {
+    const harness = createAuthedHarness();
+    await seedApp(harness, "org.example.many", "many");
+
+    // Promote 12 releases -> latest 10 (v3..v12) should be kept in D1, v1 & v2 pruned once expired.
+    const releaseIds: Array<number> = [];
+    for (let vc = 1; vc <= 12; vc++) {
+      const apk = makeApk(`many-v${vc}`);
+      harness.apksBucket.seed(`${apk.sha}.apk`, apk.bytes);
+      const rel = await createRelease(
+        harness,
+        "org.example.many",
+        vc,
+        `${vc}.0.0`,
+        [apk],
+        {
+          promote: true,
+          releasedAt: `2026-01-${String(vc).padStart(2, "0")}T00:00:00Z`,
+        },
+      );
+      releaseIds.push(rel.id);
+    }
+
+    // Backdate all superseded timestamps and GC deadlines into the past.
+    harness.catalogDb.exec(
+      "UPDATE releases SET superseded_at = '2026-01-01T00:00:00.000Z' WHERE state = 'superseded'",
+    );
+    harness.catalogDb.exec(
+      "UPDATE release_variants SET r2_gc_after = '2026-01-01T00:00:00.000Z' WHERE r2_gc_after IS NOT NULL",
+    );
+
+    // Also add an old rolled_back release and a recent rolled_back release.
+    const oldRbApk = makeApk("old-rb");
+    const freshRbApk = makeApk("fresh-rb");
+    harness.apksBucket.seed(`${oldRbApk.sha}.apk`, oldRbApk.bytes);
+    harness.apksBucket.seed(`${freshRbApk.sha}.apk`, freshRbApk.bytes);
+    const oldRb = await createRelease(
+      harness,
+      "org.example.many",
+      90,
+      "90.0",
+      [oldRbApk],
+      { state: "rolled_back" },
+    );
+    harness.catalogDb.exec(
+      `UPDATE releases SET superseded_at = '2026-01-01T00:00:00.000Z', created_at = '2026-01-01T00:00:00.000Z' WHERE id = ${oldRb.id}`,
+    );
+    const freshRb = await createRelease(
+      harness,
+      "org.example.many",
+      91,
+      "91.0",
+      [freshRbApk],
+      { state: "rolled_back" },
+    );
+
+    const dryRun = await apiJson<RunGcResponse>(
+      harness,
+      "POST",
+      "/api/admin/gc",
+      { dryRun: true },
+    );
+    expect(dryRun.status).toBe(200);
+    expect(
+      (dryRun.body.prunedReleases ?? [])
+        .map((r) => r.releaseId)
+        .sort((a, b) => a - b),
+    ).toEqual([releaseIds[0], releaseIds[1], oldRb.id].sort((a, b) => a - b));
+
+    // Dry run must not delete any DB rows.
+    const countBefore = harness.catalogDb.queryRows<{ n: number }>(
+      "SELECT COUNT(*) AS n FROM releases WHERE package_name = 'org.example.many'",
+    );
+    expect(countBefore[0]?.n).toBe(14);
+
+    const executed = await apiJson<RunGcResponse>(
+      harness,
+      "POST",
+      "/api/admin/gc",
+      { dryRun: false },
+    );
+    expect(executed.status).toBe(200);
+    expect(
+      (executed.body.prunedReleases ?? [])
+        .map((r) => r.releaseId)
+        .sort((a, b) => a - b),
+    ).toEqual([releaseIds[0], releaseIds[1], oldRb.id].sort((a, b) => a - b));
+
+    const remainingIds = harness.catalogDb
+      .queryRows<{ id: number }>(
+        "SELECT id FROM releases WHERE package_name = 'org.example.many' ORDER BY id ASC",
+      )
+      .map((r) => Number(r.id));
+    expect(remainingIds).not.toContain(releaseIds[0]);
+    expect(remainingIds).not.toContain(releaseIds[1]);
+    expect(remainingIds).not.toContain(oldRb.id);
+    // Latest 10 releases (v3..v12) and recent rolled_back preserved.
+    for (const keptId of releaseIds.slice(2)) {
+      expect(remainingIds).toContain(keptId);
+    }
+    expect(remainingIds).toContain(freshRb.id);
+  });
 });
 
 function createAuthedHarness(): TestHarness {
