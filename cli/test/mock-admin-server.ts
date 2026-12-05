@@ -203,8 +203,14 @@ export async function runCliCapture(
   const stderrLines: Array<string> = [];
   const exitCode = await runCli(argv, {
     ...deps,
-    stdout: (line) => stdoutLines.push(line),
-    stderr: (line) => stderrLines.push(line),
+    stdout: (line) => {
+      stdoutLines.push(line);
+      deps.stdout?.(line);
+    },
+    stderr: (line) => {
+      stderrLines.push(line);
+      deps.stderr?.(line);
+    },
   });
   return {
     exitCode,
@@ -224,9 +230,10 @@ async function handleMockRequest(
   const method = request.method.toUpperCase();
   state.requests.push({ method, path });
 
-  // /auth/cli loopback redirect
+  // /auth/cli loopback redirect or manual code page
   if (path === "/auth/cli" && method === "GET") {
     const stateParam = url.searchParams.get("state") ?? "";
+    const mode = url.searchParams.get("mode") ?? "";
     const redirectUri = url.searchParams.get("redirect_uri") ?? "";
     const code = `tshop_code_${state.nextId++}`;
     state.authCodes.set(code, {
@@ -234,6 +241,15 @@ async function handleMockRequest(
       actor: "dev@localhost",
       used: false,
     });
+    if (mode === "manual") {
+      return new Response(
+        `<!doctype html><code id="auth-code">${code}</code>`,
+        {
+          status: 200,
+          headers: { "Content-Type": "text/html; charset=utf-8" },
+        },
+      );
+    }
     const target = new URL(redirectUri);
     target.searchParams.set("code", code);
     target.searchParams.set("state", stateParam);
@@ -720,12 +736,98 @@ async function handleMockRequest(
     }
   }
 
-  if (path.startsWith("/api/admin/capability-tags/") && method === "DELETE") {
+  if (path.startsWith("/api/admin/capability-tags/")) {
     const tag = decodeURIComponent(
       path.slice("/api/admin/capability-tags/".length),
     );
-    state.capabilityTags.delete(tag);
-    return okJson({ deleted: true, tag });
+    if (method === "PATCH") {
+      const existing = state.capabilityTags.get(tag);
+      if (!existing) {
+        return errJson("not_found", `Capability tag "${tag}" not found.`, 404);
+      }
+      const body = (await request.json()) as {
+        label?: { en: string };
+        minClientVersionCode?: number;
+      };
+      const updated: AdminCapabilityTag = {
+        ...existing,
+        label: body.label ?? existing.label,
+        minClientVersionCode:
+          body.minClientVersionCode ?? existing.minClientVersionCode,
+      };
+      state.capabilityTags.set(tag, updated);
+      return okJson({ capabilityTag: updated });
+    }
+    if (method === "DELETE") {
+      state.capabilityTags.delete(tag);
+      return okJson({ deleted: true, tag });
+    }
+  }
+
+  if (path === "/api/admin/overview" && method === "GET") {
+    const apps = [...state.apps.values()];
+    const openAlerts = state.alerts.filter((a) => a.status === "open");
+    const quarantinedCount = [...state.releases.values()]
+      .flat()
+      .filter((r) => r.state === "quarantined").length;
+    const latestPublish = state.publishHistory[0] ?? null;
+    const latestMutationAt = state.auditLog[0]?.createdAt ?? null;
+    return okJson({
+      apps: {
+        total: apps.length,
+        published: apps.filter((a) => a.status === "published").length,
+        draft: apps.filter((a) => a.status === "draft").length,
+        delisted: apps.filter((a) => a.status === "delisted").length,
+      },
+      quarantinedReleasesCount: quarantinedCount,
+      openAlerts: {
+        total: openAlerts.length,
+        critical: openAlerts.filter((a) => a.severity === "critical").length,
+        warning: openAlerts.filter((a) => a.severity === "warning").length,
+        info: openAlerts.filter((a) => a.severity === "info").length,
+      },
+      latestPublish,
+      latestMutationAt,
+      hasUnpublishedChanges:
+        latestMutationAt !== null &&
+        (!latestPublish || latestMutationAt > latestPublish.createdAt),
+    });
+  }
+
+  if (path === "/api/admin/tokens" && method === "GET") {
+    const includeRevoked = url.searchParams.get("includeRevoked") === "1";
+    const tokens = [...state.validTokens.entries()].flatMap(
+      ([rawToken, info]) => {
+        const revoked = state.revokedTokens.has(rawToken);
+        if (!includeRevoked && revoked) {
+          return [];
+        }
+        return [
+          {
+            id: info.tokenId,
+            actor: info.actor,
+            label: null,
+            createdAt: "2026-11-30T00:00:00Z",
+            expiresAt: info.expiresAt,
+            lastUsedAt: "2026-11-30T01:00:00Z",
+            revokedAt: revoked ? "2026-11-30T02:00:00Z" : null,
+            status: revoked ? "revoked" : "active",
+          },
+        ];
+      },
+    );
+    return okJson({ tokens });
+  }
+
+  if (path.startsWith("/api/admin/tokens/") && method === "DELETE") {
+    const tokenId = decodeURIComponent(path.slice("/api/admin/tokens/".length));
+    for (const [rawToken, info] of state.validTokens.entries()) {
+      if (info.tokenId === tokenId) {
+        state.revokedTokens.add(rawToken);
+        return okJson({ revoked: true, tokenId });
+      }
+    }
+    return errJson("not_found", `Token "${tokenId}" not found.`, 404);
   }
 
   if (path === "/api/admin/client-releases") {
@@ -1164,6 +1266,21 @@ async function handleAppRoute(
     return okJson({ release: rel, previousReleaseId: prev });
   }
 
+  if (
+    segs.length === 4 &&
+    segs[1] === "releases" &&
+    segs[3] === "reject" &&
+    method === "POST"
+  ) {
+    const releaseId = Number.parseInt(segs[2], 10);
+    const rel = (state.releases.get(pkg) ?? []).find((r) => r.id === releaseId);
+    if (!rel) {
+      return errJson("not_found", "Release not found", 404);
+    }
+    rel.state = "rejected";
+    return okJson({ release: rel });
+  }
+
   if (segs.length === 2 && segs[1] === "rollback" && method === "POST") {
     const rolledBackReleaseId = app.approvedReleaseId ?? 0;
     const activeReleaseId = app.previousReleaseId ?? 0;
@@ -1216,6 +1333,46 @@ async function handleAppRoute(
       state.assets.set(pkg, list);
       return okJson({ asset }, 201);
     }
+  }
+
+  if (
+    segs.length === 3 &&
+    segs[1] === "assets" &&
+    segs[2] === "reorder" &&
+    method === "PATCH"
+  ) {
+    const body = (await request.json()) as {
+      assetIds?: Array<number>;
+      updates?: Array<{
+        assetId: number;
+        sourceUrl?: string;
+        rightsBasis?: string;
+      }>;
+    };
+    const list = state.assets.get(pkg) ?? [];
+    if (body.assetIds) {
+      body.assetIds.forEach((id, index) => {
+        const found = list.find((a) => a.id === id);
+        if (found) {
+          found.sortOrder = index;
+        }
+      });
+    }
+    if (body.updates) {
+      for (const patch of body.updates) {
+        const found = list.find((a) => a.id === patch.assetId);
+        if (found) {
+          if (patch.sourceUrl !== undefined) {
+            found.sourceUrl = patch.sourceUrl;
+          }
+          if (patch.rightsBasis !== undefined) {
+            found.rightsBasis = patch.rightsBasis;
+          }
+        }
+      }
+    }
+    list.sort((a, b) => a.sortOrder - b.sortOrder || a.id - b.id);
+    return okJson({ assets: list });
   }
 
   if (segs.length === 3 && segs[1] === "assets" && method === "DELETE") {

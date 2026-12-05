@@ -1,7 +1,9 @@
 import { isValidCategoryId } from "@tshop/shared";
 import type {
+  AdminClient,
   AlertSeverity,
   AlertStatus,
+  UpdateCapabilityTagRequest,
   UpdateCategoryRequest,
 } from "@tshop/shared";
 import {
@@ -15,7 +17,6 @@ import {
   requireStringFlag,
 } from "../args";
 import type { CliContext } from "../args";
-import type { AdminClient } from "../client";
 import { getHelpText } from "../help";
 import { formatBytes, formatTable, printResult } from "../output";
 import { handleStoreDump, handleStoreRestore } from "./dump";
@@ -46,6 +47,9 @@ export async function handleStore(
   }
 
   switch (subcommand) {
+    case "status":
+      await handleStoreStatus(ctx, rest);
+      return;
     case "categories":
       await handleCategories(ctx, rest);
       return;
@@ -67,6 +71,9 @@ export async function handleStore(
     case "alerts":
       await handleAlerts(ctx, rest);
       return;
+    case "tokens":
+      await handleTokens(ctx, rest);
+      return;
     case "dump":
       await handleStoreDump(ctx, rest);
       return;
@@ -78,6 +85,31 @@ export async function handleStore(
         `Unknown store subcommand "${subcommand}". Run "tshop store --help" for usage.`,
       );
   }
+}
+
+export async function handleStoreStatus(
+  ctx: CliContext,
+  argv: ReadonlyArray<string>,
+): Promise<void> {
+  parseCommandArgs(argv, {});
+  const client = await ctx.getClient();
+  const response = await client.getOverview();
+  printResult(ctx.output, response, (res) => {
+    const lines = [
+      `Apps:          ${res.apps.total} total (${res.apps.published} published, ${res.apps.draft} draft, ${res.apps.delisted} delisted)`,
+      `Quarantined:   ${res.quarantinedReleasesCount} release(s)`,
+      `Open alerts:   ${res.openAlerts.total} (${res.openAlerts.critical} critical, ${res.openAlerts.warning} warning, ${res.openAlerts.info} info)`,
+      `Pending pub:   ${res.hasUnpublishedChanges ? `YES (latest mutation ${res.latestMutationAt ?? "unknown"})` : "no"}`,
+    ];
+    if (res.latestPublish) {
+      lines.push(
+        `Last publish:  #${res.latestPublish.id} at ${res.latestPublish.generatedAt} (${res.latestPublish.entryCount} entries, key ${res.latestPublish.keyId})`,
+      );
+    } else {
+      lines.push("Last publish:  none");
+    }
+    return lines;
+  });
 }
 
 export async function handleCategories(
@@ -286,6 +318,46 @@ export async function handleCapabilityTags(
         response,
         (res) =>
           `Added capability tag "${res.capabilityTag.tag}" (min client ${res.capabilityTag.minClientVersionCode}).`,
+      );
+      return;
+    }
+    case "set": {
+      const parsed = parseCommandArgs(rest, {
+        label: { type: "string" },
+        "min-client": { type: "string" },
+        reason: { type: "string" },
+      });
+      const tag = requirePositional(parsed, 0, "tag");
+      const patch: UpdateCapabilityTagRequest = {};
+      let fieldCount = 0;
+
+      if (parsed.strings.label !== undefined) {
+        patch.label = parseLocalizedInput(parsed.strings.label, "--label");
+        fieldCount++;
+      }
+      if (parsed.strings["min-client"] !== undefined) {
+        patch.minClientVersionCode = parsePositiveIntegerValue(
+          parsed.strings["min-client"],
+          "--min-client",
+        );
+        fieldCount++;
+      }
+      if (fieldCount === 0) {
+        throw new CliUsageError(
+          "Specify at least one field to update (--label or --min-client).",
+        );
+      }
+      if (parsed.strings.reason !== undefined) {
+        patch.reason = parsed.strings.reason;
+      }
+
+      const client = await ctx.getClient();
+      const response = await client.updateCapabilityTag(tag, patch);
+      printResult(
+        ctx.output,
+        response,
+        (res) =>
+          `Updated capability tag "${res.capabilityTag.tag}" (${res.capabilityTag.label.en}, min client ${res.capabilityTag.minClientVersionCode}).`,
       );
       return;
     }
@@ -670,6 +742,61 @@ export async function handleAlerts(
     default:
       throw new CliUsageError(
         `Unknown alerts subcommand "${subcommand}". Run "tshop store alerts --help" for usage.`,
+      );
+  }
+}
+
+export async function handleTokens(
+  ctx: CliContext,
+  argv: ReadonlyArray<string>,
+): Promise<void> {
+  const [subcommand, ...rest] = argv;
+  if (!subcommand || subcommand === "--help" || subcommand === "-h") {
+    ctx.output.stdout(getHelpText("store tokens"));
+    return;
+  }
+
+  const client = await ctx.getClient();
+  switch (subcommand) {
+    case "list": {
+      const parsed = parseCommandArgs(rest, {
+        "include-revoked": { type: "boolean" },
+      });
+      const response = await client.listTokens({
+        includeRevoked: parsed.booleans["include-revoked"],
+      });
+      printResult(ctx.output, response, (res) => {
+        if (res.tokens.length === 0) {
+          return "No CLI tokens found.";
+        }
+        return formatTable(
+          ["TOKEN ID", "ACTOR", "STATUS", "CREATED", "LAST USED", "EXPIRES"],
+          res.tokens.map((tok) => [
+            tok.id,
+            tok.actor,
+            tok.revokedAt ? `revoked (${tok.revokedAt})` : tok.status,
+            tok.createdAt,
+            tok.lastUsedAt ?? "-",
+            tok.expiresAt,
+          ]),
+        );
+      });
+      return;
+    }
+    case "revoke": {
+      const parsed = parseCommandArgs(rest, {});
+      const tokenId = requirePositional(parsed, 0, "token-id");
+      const response = await client.revokeToken(tokenId);
+      printResult(
+        ctx.output,
+        response,
+        (res) => `Revoked CLI token ${res.tokenId}.`,
+      );
+      return;
+    }
+    default:
+      throw new CliUsageError(
+        `Unknown tokens subcommand "${subcommand}". Run "tshop store tokens --help" for usage.`,
       );
   }
 }

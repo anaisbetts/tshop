@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vite-plus/test";
-import dlWorker from "../src/dl-worker";
 import worker from "../src/index";
 import {
   CURRENT_CLIENT_APK_POINTER_KEY,
@@ -480,34 +479,6 @@ describe("public current client APK route (/tshop.apk and /apk/tshop.apk)", () =
       String(SAMPLE_APK_BYTES.byteLength),
     );
     expect(headRes.headers.get("X-Tshop-Client-Sha256")).toBe(SAMPLE_APK_SHA);
-  });
-
-  it("works on dl-worker with zero CATALOG_DB binding", async () => {
-    const { env, ctx, apksBucket } = createTestHarness();
-    apksBucket.seed(`${SAMPLE_APK_SHA}.apk`, SAMPLE_APK_BYTES);
-    await writeCurrentClientApkPointer(env.APKS_BUCKET, {
-      sha256: SAMPLE_APK_SHA,
-      versionCode: 99,
-      versionName: "1.2.3",
-    });
-
-    const dlOnlyEnv = {
-      ANALYTICS_DB: env.ANALYTICS_DB,
-      APKS_BUCKET: env.APKS_BUCKET,
-    };
-    const res = await dlWorker.fetch(
-      new Request(`${BASE_URL}/tshop.apk`),
-      dlOnlyEnv,
-      ctx.asExecutionContext(),
-    );
-    const body = new Uint8Array(await res.arrayBuffer());
-    await ctx.flush();
-
-    expect(res.status).toBe(200);
-    expect(res.headers.get("Content-Disposition")).toBe(
-      'attachment; filename="tshop-1.2.3.apk"',
-    );
-    expect(body).toEqual(SAMPLE_APK_BYTES);
   });
 
   it("updates /tshop.apk automatically when admin registers or promotes a client release", async () => {

@@ -3,7 +3,7 @@ import { defineConfig } from "vite-plus";
 
 export default defineConfig({
   fmt: {
-    ignorePatterns: ["dist/**"],
+    ignorePatterns: ["dist/**", "dist-admin/**"],
     printWidth: 80,
     semi: true,
     singleQuote: false,
@@ -15,14 +15,18 @@ export default defineConfig({
   lint: {
     extends: [cloudflare],
     env: cloudflare.env,
-    ignorePatterns: [...(cloudflare.ignorePatterns ?? []), "**/dist/**"],
+    ignorePatterns: [
+      ...(cloudflare.ignorePatterns ?? []),
+      "**/dist/**",
+      "**/dist-admin/**",
+    ],
     options: {
       typeAware: true,
       typeCheck: true,
     },
     overrides: [
       {
-        files: ["src/**/*.ts"],
+        files: ["src/**/*.ts", "src/**/*.tsx"],
         rules: {
           "no-console": "off",
         },

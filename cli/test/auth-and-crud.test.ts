@@ -11,7 +11,14 @@ import {
 } from "@tshop/shared";
 import type { JsonObject } from "@tshop/shared";
 import type { LoopbackCallbackResult } from "../src/args";
-import { credentialsFilePath } from "../src/config";
+import {
+  credentialsFilePath,
+  deleteCredentials,
+  loadCredentials,
+  loadCredentialsStore,
+  resolveConnection,
+  saveCredentials,
+} from "../src/config";
 import { createMockAdminHarness, runCliCapture } from "./mock-admin-server";
 
 const ADMIN_URL = "http://127.0.0.1:8787";
@@ -103,6 +110,129 @@ describe("CLI auth, credentials permissions, and global overrides", () => {
     expect(state.revokedTokens.size).toBe(1);
   });
 
+  it("auto-selects manual code login over SSH without opening browser or binding loopback, and supports --manual/--loopback overrides", async () => {
+    const { fetchFn } = createMockAdminHarness({ cliToken: TEST_TOKEN });
+    const configDir = join(tempDir, "cfg-ssh");
+    let browserOpened = false;
+    let loopbackStarted = false;
+
+    const sshLogin = await runCliCapture(
+      ["--json", "--url", ADMIN_URL, "login"],
+      {
+        fetch: fetchFn,
+        configDir,
+        env: { SSH_CONNECTION: "100.64.0.2 51234 100.64.0.1 22" },
+        serveLoopback: () => {
+          loopbackStarted = true;
+          return {
+            port: 49_153,
+            waitForCallback: async () => ({}),
+            stop: () => undefined,
+          };
+        },
+        openBrowser: () => {
+          browserOpened = true;
+        },
+        promptLine: async () => {
+          // Simulate opening the printed manual login URL from another machine's browser.
+          return "";
+        },
+      },
+    );
+    // Empty input aborts cleanly without starting loopback or opening browser.
+    expect(sshLogin.exitCode).toBe(1);
+    expect(browserOpened).toBe(false);
+    expect(loopbackStarted).toBe(false);
+    expect(sshLogin.stderr).toContain("SSH session detected");
+    expect(sshLogin.stderr).toContain("mode=manual");
+
+    // Full end-to-end SSH login: follow printed manual URL, paste code into prompt.
+    let printedUrl = "";
+    const stderrLines: Array<string> = [];
+    const sshSuccess = await runCliCapture(
+      ["--json", "--url", ADMIN_URL, "login"],
+      {
+        fetch: fetchFn,
+        configDir,
+        env: { SSH_TTY: "/dev/pts/1" },
+        stderr: (line) => {
+          stderrLines.push(line);
+          const urlMatch = /(https?:\/\/[^\s]+)/.exec(line);
+          if (urlMatch) {
+            printedUrl = urlMatch[1];
+          }
+        },
+        openBrowser: () => {
+          browserOpened = true;
+        },
+        serveLoopback: () => {
+          loopbackStarted = true;
+          return {
+            port: 49_154,
+            waitForCallback: async () => ({}),
+            stop: () => undefined,
+          };
+        },
+        promptLine: async () => {
+          expect(printedUrl).toContain("mode=manual");
+          const pageRes = await fetchFn(printedUrl);
+          expect(pageRes.status).toBe(200);
+          const html = await pageRes.text();
+          const codeMatch = /<code id="auth-code">([^<]+)<\/code>/.exec(html);
+          expect(codeMatch).not.toBeNull();
+          return `  ${codeMatch![1]}  `;
+        },
+      },
+    );
+
+    expect(sshSuccess.exitCode).toBe(0);
+    expect(browserOpened).toBe(false);
+    expect(loopbackStarted).toBe(false);
+    const sshJson = JSON.parse(sshSuccess.stdout) as { actor: string };
+    expect(sshJson.actor).toBe("dev@localhost");
+
+    // --loopback overrides SSH auto-detection.
+    let capturedCallback: LoopbackCallbackResult = {};
+    const loopbackOverride = await runCliCapture(
+      ["--json", "--url", ADMIN_URL, "login", "--loopback"],
+      {
+        fetch: fetchFn,
+        configDir,
+        env: { SSH_CLIENT: "100.64.0.2 51234 22" },
+        serveLoopback: () => {
+          loopbackStarted = true;
+          return {
+            port: 49_155,
+            waitForCallback: async () => capturedCallback,
+            stop: () => undefined,
+          };
+        },
+        openBrowser: async (loginUrl) => {
+          const redirectRes = await fetchFn(loginUrl);
+          expect(redirectRes.status).toBe(302);
+          const loc = new URL(redirectRes.headers.get("Location")!);
+          capturedCallback = {
+            code: loc.searchParams.get("code") ?? undefined,
+            state: loc.searchParams.get("state") ?? undefined,
+          };
+        },
+      },
+    );
+    expect(loopbackOverride.exitCode).toBe(0);
+    expect(loopbackStarted).toBe(true);
+
+    // Passing both --manual and --loopback fails with usage error (exit 2).
+    const conflicting = await runCliCapture(
+      ["--json", "--url", ADMIN_URL, "login", "--manual", "--loopback"],
+      {
+        fetch: fetchFn,
+        configDir,
+        env: {},
+      },
+    );
+    expect(conflicting.exitCode).toBe(2);
+  });
+
   it("supports login --token and global env/flag overrides (--token, --job-token)", async () => {
     const { fetchFn } = createMockAdminHarness({
       cliToken: TEST_TOKEN,
@@ -135,6 +265,69 @@ describe("CLI auth, credentials permissions, and global overrides", () => {
     expect(parsed.authKind).toBe("job_token");
     expect(parsed.authSource).toBe("job-token");
     expect(parsed.jobId).toBe("job-7");
+  });
+
+  it("stores per-origin credentials without clobbering or leaking tokens and migrates v1 format", async () => {
+    const configDir = join(tempDir, "cfg-multi");
+
+    // 1. Legacy v1 single-origin credentials migrate transparently on read and save.
+    await Bun.write(
+      credentialsFilePath(configDir),
+      JSON.stringify({
+        url: "https://staging.tshop.dev/",
+        token: "tok_staging_v1",
+        actor: "anais@staging",
+        expiresAt: "2026-12-31T00:00:00Z",
+      }),
+    );
+
+    const migrated = await loadCredentials(configDir);
+    expect(migrated).toEqual({
+      url: "https://staging.tshop.dev",
+      token: "tok_staging_v1",
+      actor: "anais@staging",
+      expiresAt: "2026-12-31T00:00:00Z",
+    });
+
+    // 2. Saving prod credentials keeps staging intact in v2 format.
+    await saveCredentials(configDir, {
+      url: "https://tshop.dev",
+      token: "tok_prod_v2",
+      actor: "anais@prod",
+      expiresAt: "2026-12-31T00:00:00Z",
+    });
+
+    const store = await loadCredentialsStore(configDir);
+    expect(store?.version).toBe(2);
+    expect(store?.defaultUrl).toBe("https://tshop.dev");
+    expect(Object.keys(store?.origins ?? {}).sort()).toEqual([
+      "https://staging.tshop.dev",
+      "https://tshop.dev",
+    ]);
+
+    // 3. resolveConnection matches exact origin and does NOT leak default token to unknown origins.
+    const stagingConn = await resolveConnection(
+      { url: "https://staging.tshop.dev", json: false },
+      {},
+      configDir,
+    );
+    expect(stagingConn.token).toBe("tok_staging_v1");
+    expect(stagingConn.authSource).toBe("credentials");
+
+    const localConn = await resolveConnection(
+      { url: "http://127.0.0.1:8787", json: false },
+      {},
+      configDir,
+    );
+    expect(localConn.token).toBeNull();
+    expect(localConn.authSource).toBe("none");
+
+    // 4. Deleting one origin preserves the other.
+    expect(await deleteCredentials(configDir, "https://tshop.dev")).toBe(true);
+    expect(await loadCredentials(configDir, "https://tshop.dev")).toBeNull();
+    expect(
+      (await loadCredentials(configDir, "https://staging.tshop.dev"))?.token,
+    ).toBe("tok_staging_v1");
   });
 });
 
@@ -445,9 +638,168 @@ describe("CLI apps, certs, ops, and keys commands", () => {
       (await runCliCapture(["store", "tags", "list"], deps)).stdout,
     ).toContain("vulkan:1.1");
     expect(
+      (
+        await runCliCapture(
+          [
+            "store",
+            "tags",
+            "set",
+            "vulkan:1.1",
+            "--label",
+            "Vulkan 1.1+",
+            "--min-client",
+            "2",
+            "--reason",
+            "Clarify label",
+          ],
+          deps,
+        )
+      ).stdout,
+    ).toContain("Vulkan 1.1+");
+    expect(
       (await runCliCapture(["store", "tags", "remove", "vulkan:1.1"], deps))
         .exitCode,
     ).toBe(0);
+
+    // store status (overview) + store tokens list/revoke
+    expect((await runCliCapture(["store", "status"], deps)).stdout).toContain(
+      "Open alerts:",
+    );
+    const tokensList = await runCliCapture(
+      ["--json", "store", "tokens", "list"],
+      deps,
+    );
+    expect(tokensList.exitCode).toBe(0);
+    const listedTokens = (
+      JSON.parse(tokensList.stdout) as { tokens: Array<{ id: string }> }
+    ).tokens;
+    expect(listedTokens.length).toBeGreaterThan(0);
+
+    // apps assets reorder & apps releases reject
+    await runCliCapture(
+      [
+        "apps",
+        "add",
+        "--package",
+        "org.example.parity",
+        "--slug",
+        "parity-app",
+        "--name",
+        "Parity App",
+        "--summary",
+        "Summary",
+        "--description",
+        "Desc",
+        "--publisher",
+        "Org",
+        "--homepage",
+        "https://example.org",
+        "--category",
+        "utilities",
+        "--license",
+        "MIT",
+      ],
+      deps,
+    );
+    state.assets.set("org.example.parity", [
+      {
+        id: 501,
+        packageName: "org.example.parity",
+        kind: "screenshot",
+        sortOrder: 0,
+        rawR2Key: "raw/a.png",
+        webpSha256: "a".repeat(64),
+        thumbWebpSha256: "b".repeat(64),
+        width: 1280,
+        height: 720,
+        sourceUrl: "https://example.org/a.png",
+        rightsBasis: "upstream",
+        createdAt: "2026-12-01T00:00:00Z",
+      },
+      {
+        id: 502,
+        packageName: "org.example.parity",
+        kind: "screenshot",
+        sortOrder: 1,
+        rawR2Key: "raw/b.png",
+        webpSha256: "c".repeat(64),
+        thumbWebpSha256: "d".repeat(64),
+        width: 1280,
+        height: 720,
+        sourceUrl: "https://example.org/b.png",
+        rightsBasis: "upstream",
+        createdAt: "2026-12-01T00:00:00Z",
+      },
+    ]);
+    const reorderRes = await runCliCapture(
+      [
+        "--json",
+        "apps",
+        "assets",
+        "reorder",
+        "org.example.parity",
+        "502",
+        "501",
+        "--asset-id",
+        "502",
+        "--rights",
+        "CC-BY-4.0",
+      ],
+      deps,
+    );
+    expect(reorderRes.exitCode).toBe(0);
+    const reordered = (
+      JSON.parse(reorderRes.stdout) as {
+        assets: Array<{ id: number; rightsBasis: string }>;
+      }
+    ).assets;
+    expect(reordered.map((a) => a.id)).toEqual([502, 501]);
+    expect(reordered[0]?.rightsBasis).toBe("CC-BY-4.0");
+
+    state.releases.set("org.example.parity", [
+      {
+        id: 701,
+        packageName: "org.example.parity",
+        versionCode: 1,
+        versionName: "1.0.0",
+        releasedAt: "2026-12-01T00:00:00Z",
+        changelog: null,
+        state: "quarantined",
+        variantsAreUserChoice: false,
+        validationReport: {},
+        quarantineReasons: ["untrusted_cert"],
+        promotedBy: null,
+        supersededAt: null,
+        createdAt: "2026-12-01T00:00:00Z",
+        variants: [],
+      },
+    ]);
+    const rejectRes = await runCliCapture(
+      [
+        "--json",
+        "apps",
+        "releases",
+        "reject",
+        "org.example.parity",
+        "701",
+        "--reason",
+        "Wrong signing key",
+      ],
+      deps,
+    );
+    expect(rejectRes.exitCode).toBe(0);
+    expect(
+      (JSON.parse(rejectRes.stdout) as { release: { state: string } }).release
+        .state,
+    ).toBe("rejected");
+
+    const revokeTokRes = await runCliCapture(
+      ["--json", "store", "tokens", "revoke", listedTokens[0].id],
+      deps,
+    );
+    expect(revokeTokRes.exitCode).toBe(0);
+    // Re-add TEST_TOKEN so subsequent commands in this test keep working.
+    state.revokedTokens.delete(TEST_TOKEN);
 
     expect(
       (

@@ -1,7 +1,11 @@
 import { readFile } from "node:fs/promises";
 import { normalizeLocalizedString } from "@tshop/shared";
-import type { JsonObject, JsonValue, Localized } from "@tshop/shared";
-import type { AdminClient } from "./client";
+import type {
+  AdminClient,
+  JsonObject,
+  JsonValue,
+  Localized,
+} from "@tshop/shared";
 import type { GlobalCliOptions, ResolvedConnection } from "./config";
 import type { OutputWriter } from "./output";
 
@@ -65,6 +69,7 @@ export interface CliDeps {
   stdout?: (line: string) => void;
   stderr?: (line: string) => void;
   readStdin?: () => Promise<string>;
+  promptLine?: (promptText: string) => Promise<string>;
   openBrowser?: (url: string) => Promise<void> | void;
   runCommand?: CommandRunner;
   now?: () => Date;
@@ -79,6 +84,7 @@ export interface CliContext {
   cwd: string;
   fetchFn: typeof fetch;
   readStdin: () => Promise<string>;
+  promptLine: (promptText: string) => Promise<string>;
   openBrowser: (url: string) => Promise<void> | void;
   runCommand: CommandRunner;
   now: () => Date;

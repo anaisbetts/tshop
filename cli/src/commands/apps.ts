@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 import { readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { isValidCategoryId } from "@tshop/shared";
+import { AdminApiError, isValidCategoryId } from "@tshop/shared";
 import type {
   AdminApp,
   AppStatus,
@@ -33,7 +33,6 @@ import {
   requireStringFlag,
 } from "../args";
 import type { CliContext, ParsedArgs } from "../args";
-import { AdminApiError } from "../client";
 import { getHelpText } from "../help";
 import { formatTable, printResult } from "../output";
 import { handleCerts } from "./certs";

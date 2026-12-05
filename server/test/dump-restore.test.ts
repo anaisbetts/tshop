@@ -5,7 +5,7 @@ import type {
   RestoreCheckBlobsResponse,
 } from "@tshop/shared";
 import { describe, expect, it } from "vite-plus/test";
-import adminWorker from "../src/admin-worker";
+import worker from "../src/index";
 import { CURRENT_CLIENT_APK_POINTER_KEY } from "../src/routes/apk";
 import { createTestHarness } from "./mocks";
 import type { TestHarness } from "./mocks";
@@ -528,7 +528,7 @@ async function rawRequest(
     headers,
     body,
   });
-  const response = await adminWorker.fetch(
+  const response = await worker.fetch(
     request,
     harness.env,
     harness.ctx.asExecutionContext(),

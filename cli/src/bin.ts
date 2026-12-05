@@ -1,5 +1,10 @@
 #!/usr/bin/env bun
-import { PublishInvariantError } from "@tshop/shared";
+import { createInterface } from "node:readline/promises";
+import {
+  AdminApiError,
+  AdminClient,
+  PublishInvariantError,
+} from "@tshop/shared";
 import type {
   AdminErrorCode,
   InvariantViolation,
@@ -13,7 +18,7 @@ import type {
   CommandRunOptions,
   CommandRunResult,
 } from "./args";
-import { AdminApiError, AdminClient } from "./client";
+import { handleAdmin } from "./commands/admin";
 import { handleApps } from "./commands/apps";
 import { handleAssets } from "./commands/assets";
 import { handleLogin, handleLogout, handleWhoami } from "./commands/auth";
@@ -60,6 +65,7 @@ export async function runCli(
   const openBrowser =
     deps.openBrowser ?? ((url: string) => defaultOpenBrowser(url, runCommand));
   const readStdin = deps.readStdin ?? defaultReadStdin;
+  const promptLine = deps.promptLine ?? defaultPromptLine;
   const now = deps.now ?? (() => new Date());
 
   let jsonOutput = false;
@@ -102,6 +108,7 @@ export async function runCli(
       cwd,
       fetchFn,
       readStdin,
+      promptLine,
       openBrowser,
       runCommand,
       now,
@@ -117,6 +124,9 @@ export async function runCli(
     };
 
     switch (command) {
+      case "admin":
+        await handleAdmin(ctx, commandArgs);
+        return 0;
       case "login":
         await handleLogin(ctx, commandArgs);
         return 0;
@@ -270,6 +280,21 @@ async function defaultOpenBrowser(
 
 function defaultReadStdin(): Promise<string> {
   return Bun.stdin.text();
+}
+
+async function defaultPromptLine(promptText: string): Promise<string> {
+  const rl = createInterface({
+    input: process.stdin,
+    output: process.stderr,
+    terminal: Boolean(process.stdin.isTTY),
+  });
+  try {
+    return await rl.question(promptText);
+  } catch {
+    return "";
+  } finally {
+    rl.close();
+  }
 }
 
 if (import.meta.main) {

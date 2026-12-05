@@ -58,8 +58,11 @@ export const ADMIN_PATHS = {
     `/api/admin/apps/${encodeURIComponent(packageName)}/releases/${releaseId}`,
   promoteAppRelease: (packageName: string, releaseId: number): string =>
     `/api/admin/apps/${encodeURIComponent(packageName)}/releases/${releaseId}/promote`,
+  rejectAppRelease: (packageName: string, releaseId: number): string =>
+    `/api/admin/apps/${encodeURIComponent(packageName)}/releases/${releaseId}/reject`,
   rollbackApp: (packageName: string): string =>
     `/api/admin/apps/${encodeURIComponent(packageName)}/rollback`,
+  QUARANTINED_RELEASES: "/api/admin/releases/quarantined",
 
   uploadApkSingle: (sha256: string): string =>
     `/api/admin/uploads/apk/${encodeURIComponent(sha256)}`,
@@ -71,6 +74,8 @@ export const ADMIN_PATHS = {
 
   appAssets: (packageName: string): string =>
     `/api/admin/apps/${encodeURIComponent(packageName)}/assets`,
+  reorderAppAssets: (packageName: string): string =>
+    `/api/admin/apps/${encodeURIComponent(packageName)}/assets/reorder`,
   appAsset: (packageName: string, assetId: number): string =>
     `/api/admin/apps/${encodeURIComponent(packageName)}/assets/${assetId}`,
   UPLOAD_ASSET: "/api/admin/uploads/asset",
@@ -88,6 +93,11 @@ export const ADMIN_PATHS = {
   CLIENT_RELEASES: "/api/admin/client-releases",
   setCurrentClientRelease: (versionCode: number): string =>
     `/api/admin/client-releases/${versionCode}/set-current`,
+
+  OVERVIEW: "/api/admin/overview",
+  TOKENS: "/api/admin/tokens",
+  token: (tokenId: string): string =>
+    `/api/admin/tokens/${encodeURIComponent(tokenId)}`,
 
   SETTINGS_DEGRADE: "/api/admin/settings/degrade",
   GC: "/api/admin/gc",
@@ -120,6 +130,8 @@ const ISO_DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 const ART_FILENAME_PATTERN = /^[a-f0-9]{64}\.(webp|png|jpg|jpeg)$/;
 const RAW_ASSET_KEY_PATTERN = /^raw\/[A-Za-z0-9._/-]{1,200}$/;
 const LOOPBACK_CALLBACK_PATH = "/callback";
+export const MANUAL_AUTH_MODE = "manual";
+export const MANUAL_AUTH_REDIRECT_URI = "urn:ietf:wg:oauth:2.0:oob";
 
 export type AdminErrorCode =
   | "unauthorized"
@@ -350,10 +362,25 @@ export interface OpsAlertRecord {
 export interface ListAppsQuery {
   status?: AppStatus;
   category?: CategoryId;
+  rehostMode?: RehostMode;
+  needsAttention?: boolean;
+  includeSummary?: boolean;
+}
+
+export interface AdminAppSummary {
+  approvedRelease: {
+    id: number;
+    versionCode: number | null;
+    versionName: string;
+    releasedAt: string;
+  } | null;
+  quarantinedCount: number;
+  iconWebpSha256: string | null;
 }
 
 export interface ListAppsResponse {
   apps: Array<AdminApp>;
+  summaries?: Record<string, AdminAppSummary>;
 }
 
 export interface GetAppResponse {
@@ -483,6 +510,36 @@ export interface PromoteReleaseResponse {
   previousReleaseId: number | null;
 }
 
+export interface RejectReleaseRequest {
+  reason: string;
+}
+
+export interface RejectReleaseResponse {
+  release: AdminReleaseWithVariants;
+}
+
+export interface QuarantinedReleaseAppSummary {
+  packageName: string;
+  slug: string;
+  name: Localized;
+  primaryCategory: CategoryId;
+  status: AppStatus;
+  rehostMode: RehostMode;
+  backdropColors: [string] | [string, string];
+  backdropAngle: number;
+  iconScale: number;
+  iconWebpSha256: string | null;
+}
+
+export interface QuarantinedReleaseItem {
+  release: AdminReleaseWithVariants;
+  app: QuarantinedReleaseAppSummary;
+}
+
+export interface ListQuarantinedReleasesResponse {
+  releases: Array<QuarantinedReleaseItem>;
+}
+
 export interface RollbackAppRequest {
   reason: string;
 }
@@ -572,6 +629,21 @@ export interface DeleteAssetResponse {
   assetId: number;
 }
 
+export interface AssetMetadataUpdateInput {
+  assetId: number;
+  sourceUrl?: string;
+  rightsBasis?: string;
+}
+
+export interface ReorderAppAssetsRequest {
+  assetIds?: Array<number>;
+  updates?: Array<AssetMetadataUpdateInput>;
+}
+
+export interface ReorderAppAssetsResponse {
+  assets: Array<AdminAppAsset>;
+}
+
 export interface ListCategoriesResponse {
   categories: Array<AdminCategory>;
 }
@@ -614,6 +686,16 @@ export interface CreateCapabilityTagRequest {
 }
 
 export interface CreateCapabilityTagResponse {
+  capabilityTag: AdminCapabilityTag;
+}
+
+export interface UpdateCapabilityTagRequest {
+  label?: Localized;
+  minClientVersionCode?: number;
+  reason?: string;
+}
+
+export interface UpdateCapabilityTagResponse {
   capabilityTag: AdminCapabilityTag;
 }
 
@@ -687,29 +769,37 @@ export interface RunGcResponse {
 
 export interface ListPublishHistoryQuery {
   limit?: number;
+  cursor?: number;
 }
 
 export interface ListPublishHistoryResponse {
   history: Array<PublishHistoryRecord>;
+  nextCursor?: number | null;
 }
 
 export interface ListAuditLogQuery {
   packageName?: string;
+  action?: string;
+  actor?: string;
   limit?: number;
+  cursor?: number;
 }
 
 export interface ListAuditLogResponse {
   entries: Array<AuditLogRecord>;
+  nextCursor?: number | null;
 }
 
 export interface ListAlertsQuery {
   status?: AlertStatus;
   severity?: AlertSeverity;
   limit?: number;
+  cursor?: number;
 }
 
 export interface ListAlertsResponse {
   alerts: Array<OpsAlertRecord>;
+  nextCursor?: number | null;
 }
 
 export interface UpdateAlertRequest {
@@ -718,6 +808,51 @@ export interface UpdateAlertRequest {
 
 export interface UpdateAlertResponse {
   alert: OpsAlertRecord;
+}
+
+export interface AdminOverviewResponse {
+  apps: {
+    total: number;
+    published: number;
+    draft: number;
+    delisted: number;
+  };
+  quarantinedReleasesCount: number;
+  openAlerts: {
+    total: number;
+    critical: number;
+    warning: number;
+    info: number;
+  };
+  latestPublish: PublishHistoryRecord | null;
+  latestMutationAt: string | null;
+  hasUnpublishedChanges: boolean;
+}
+
+export type CliTokenStatus = "active" | "expired" | "revoked";
+
+export interface AdminCliToken {
+  id: string;
+  actor: string;
+  label: string | null;
+  createdAt: string;
+  expiresAt: string;
+  lastUsedAt: string | null;
+  revokedAt: string | null;
+  status: CliTokenStatus;
+}
+
+export interface ListTokensQuery {
+  includeRevoked?: boolean;
+}
+
+export interface ListTokensResponse {
+  tokens: Array<AdminCliToken>;
+}
+
+export interface RevokeTokenResponse {
+  revoked: true;
+  tokenId: string;
 }
 
 export interface PublishAppRow {

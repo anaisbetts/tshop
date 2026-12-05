@@ -1,6 +1,10 @@
 import { randomBytes } from "node:crypto";
-import { ADMIN_PATHS } from "@tshop/shared";
-import { parseCommandArgs, parsePositiveIntegerValue } from "../args";
+import { ADMIN_PATHS, AdminClient, MANUAL_AUTH_MODE } from "@tshop/shared";
+import {
+  CliUsageError,
+  parseCommandArgs,
+  parsePositiveIntegerValue,
+} from "../args";
 import type {
   CliContext,
   LoopbackCallbackResult,
@@ -18,6 +22,7 @@ import { printResult } from "../output";
 const DEFAULT_LOGIN_TIMEOUT_SECONDS = 300;
 const STATE_RANDOM_BYTES = 24;
 const CALLBACK_PATH = "/callback";
+const SSH_ENV_VARS = ["SSH_CONNECTION", "SSH_CLIENT", "SSH_TTY"] as const;
 
 const LOGIN_SUCCESS_HTML = `<!doctype html>
 <html lang="en">
@@ -28,14 +33,89 @@ const LOGIN_SUCCESS_HTML = `<!doctype html>
 </body>
 </html>`;
 
+export function buildLoopbackLoginUrl(
+  targetUrl: string,
+  redirectUri: string,
+  state: string,
+): string {
+  const loginUrl = new URL(
+    `${normalizeBaseUrl(targetUrl)}${ADMIN_PATHS.AUTH_CLI}`,
+  );
+  loginUrl.searchParams.set("state", state);
+  loginUrl.searchParams.set("redirect_uri", redirectUri);
+  return loginUrl.toString();
+}
+
+export function buildManualLoginUrl(targetUrl: string, state: string): string {
+  const loginUrl = new URL(
+    `${normalizeBaseUrl(targetUrl)}${ADMIN_PATHS.AUTH_CLI}`,
+  );
+  loginUrl.searchParams.set("state", state);
+  loginUrl.searchParams.set("mode", MANUAL_AUTH_MODE);
+  return loginUrl.toString();
+}
+
+export function isSshSession(env: Record<string, string | undefined>): boolean {
+  return SSH_ENV_VARS.some((key) => {
+    const value = env[key];
+    return typeof value === "string" && value.trim().length > 0;
+  });
+}
+
+export async function exchangeAndSaveCliAuthCode(options: {
+  targetUrl: string;
+  code: string;
+  state: string;
+  configDir: string;
+  fetchFn?: typeof fetch;
+}): Promise<{
+  url: string;
+  actor: string;
+  tokenId: string;
+  expiresAt: string;
+  credentialsPath: string;
+}> {
+  const normalizedUrl = normalizeBaseUrl(options.targetUrl);
+  const client = new AdminClient({
+    baseUrl: normalizedUrl,
+    token: null,
+    fetchFn: options.fetchFn,
+  });
+  const exchanged = await client.exchangeAuthCode({
+    code: options.code,
+    state: options.state,
+  });
+
+  const credentialsPath = await saveCredentials(options.configDir, {
+    url: normalizedUrl,
+    token: exchanged.token,
+    actor: exchanged.actor,
+    expiresAt: exchanged.expiresAt,
+  });
+
+  return {
+    url: normalizedUrl,
+    actor: exchanged.actor,
+    tokenId: exchanged.tokenId,
+    expiresAt: exchanged.expiresAt,
+    credentialsPath,
+  };
+}
+
 export async function handleLogin(
   ctx: CliContext,
   argv: ReadonlyArray<string>,
 ): Promise<void> {
   const parsed = parseCommandArgs(argv, {
     "no-open": { type: "boolean" },
+    manual: { type: "boolean" },
+    loopback: { type: "boolean" },
     timeout: { type: "string" },
   });
+
+  if (parsed.booleans.manual && parsed.booleans.loopback) {
+    throw new CliUsageError("Cannot specify both --manual and --loopback.");
+  }
 
   const stored = await loadCredentials(ctx.configDir);
   const targetUrl = normalizeBaseUrl(
@@ -75,25 +155,66 @@ export async function handleLogin(
     return;
   }
 
+  const inSshSession = isSshSession(ctx.env);
+  const useManualMode = parsed.booleans.manual
+    ? true
+    : parsed.booleans.loopback
+      ? false
+      : inSshSession;
+
+  const state = randomBytes(STATE_RANDOM_BYTES).toString("hex");
+  const promptWriter = ctx.output.json ? ctx.output.stderr : ctx.output.stdout;
+
+  if (useManualMode) {
+    const loginUrlText = buildManualLoginUrl(targetUrl, state);
+    if (inSshSession && !parsed.booleans.manual) {
+      promptWriter(
+        "SSH session detected; using manual code login (pass --loopback if forwarding ports).",
+      );
+    }
+    promptWriter(
+      `Open this URL in your browser to sign in to tShop Admin:\n  ${loginUrlText}`,
+    );
+
+    const rawInput = await ctx.promptLine(
+      "Paste the authorization code here: ",
+    );
+    const code = extractAuthCodeInput(rawInput);
+    if (code.length === 0) {
+      throw new Error(
+        "Authentication aborted: no authorization code provided.",
+      );
+    }
+
+    const saved = await exchangeAndSaveCliAuthCode({
+      targetUrl,
+      code,
+      state,
+      configDir: ctx.configDir,
+      fetchFn: ctx.fetchFn,
+    });
+
+    printResult(
+      ctx.output,
+      saved,
+      (res) =>
+        `Logged in to ${res.url} as ${res.actor} (expires ${res.expiresAt}). Credentials saved to ${res.credentialsPath}.`,
+    );
+    return;
+  }
+
   const timeoutSeconds = parsed.strings.timeout
     ? parsePositiveIntegerValue(parsed.strings.timeout, "--timeout")
     : DEFAULT_LOGIN_TIMEOUT_SECONDS;
 
-  const state = randomBytes(STATE_RANDOM_BYTES).toString("hex");
   const server = ctx.serveLoopback
     ? await ctx.serveLoopback(state)
     : startBunLoopbackServer(state);
 
   try {
     const redirectUri = `http://127.0.0.1:${server.port}${CALLBACK_PATH}`;
-    const loginUrl = new URL(`${targetUrl}${ADMIN_PATHS.AUTH_CLI}`);
-    loginUrl.searchParams.set("state", state);
-    loginUrl.searchParams.set("redirect_uri", redirectUri);
-    const loginUrlText = loginUrl.toString();
+    const loginUrlText = buildLoopbackLoginUrl(targetUrl, redirectUri, state);
 
-    const promptWriter = ctx.output.json
-      ? ctx.output.stderr
-      : ctx.output.stdout;
     promptWriter(`Open this URL to sign in to tShop Admin:\n  ${loginUrlText}`);
 
     if (!parsed.booleans["no-open"]) {
@@ -119,28 +240,17 @@ export async function handleLogin(
       throw new Error("Authentication callback did not include an auth code.");
     }
 
-    const client = await ctx.getClient({ url: targetUrl, token: null });
-    const exchanged = await client.exchangeAuthCode({
+    const saved = await exchangeAndSaveCliAuthCode({
+      targetUrl,
       code: callback.code,
       state,
-    });
-
-    const credentialsPath = await saveCredentials(ctx.configDir, {
-      url: targetUrl,
-      token: exchanged.token,
-      actor: exchanged.actor,
-      expiresAt: exchanged.expiresAt,
+      configDir: ctx.configDir,
+      fetchFn: ctx.fetchFn,
     });
 
     printResult(
       ctx.output,
-      {
-        url: targetUrl,
-        actor: exchanged.actor,
-        tokenId: exchanged.tokenId,
-        expiresAt: exchanged.expiresAt,
-        credentialsPath,
-      },
+      saved,
       (res) =>
         `Logged in to ${res.url} as ${res.actor} (expires ${res.expiresAt}). Credentials saved to ${res.credentialsPath}.`,
     );
@@ -169,7 +279,7 @@ export async function handleLogout(
     }
   }
 
-  const removedLocal = await deleteCredentials(ctx.configDir);
+  const removedLocal = await deleteCredentials(ctx.configDir, connection.url);
 
   printResult(
     ctx.output,
@@ -220,6 +330,25 @@ export async function handleWhoami(
       return lines;
     },
   );
+}
+
+function extractAuthCodeInput(raw: string): string {
+  const trimmed = raw.trim();
+  if (trimmed.length === 0) {
+    return "";
+  }
+  if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) {
+    try {
+      const parsed = new URL(trimmed);
+      const code = parsed.searchParams.get("code")?.trim();
+      if (code) {
+        return code;
+      }
+    } catch {
+      // Fall through and return raw trimmed string.
+    }
+  }
+  return trimmed;
 }
 
 function startBunLoopbackServer(expectedState: string): LoopbackServerHandle {

@@ -316,9 +316,11 @@ export async function findOpSigningKeyForUrl(
 
   let matches = matchOpSigningKeyItems(items, normalizedTarget);
   if (matches.length === 0) {
-    const fallbackTarget = deriveBaseHostFallbackUrl(normalizedTarget);
-    if (fallbackTarget !== null) {
+    for (const fallbackTarget of deriveHostFallbackUrls(normalizedTarget)) {
       matches = matchOpSigningKeyItems(items, fallbackTarget);
+      if (matches.length > 0) {
+        break;
+      }
     }
   }
 
@@ -562,17 +564,27 @@ function matchOpSigningKeyItems(
   );
 }
 
-function deriveBaseHostFallbackUrl(normalizedTarget: string): string | null {
+function deriveHostFallbackUrls(normalizedTarget: string): Array<string> {
   try {
     const parsed = new URL(normalizedTarget);
     const lowerHostname = parsed.hostname.toLowerCase();
-    if (!lowerHostname.startsWith("admin.") || lowerHostname.length <= 6) {
-      return null;
+    const fallbacks: Array<string> = [];
+    if (lowerHostname.startsWith("admin.") && lowerHostname.length > 6) {
+      const stripped = new URL(normalizedTarget);
+      stripped.hostname = lowerHostname.slice("admin.".length);
+      fallbacks.push(normalizeBaseUrl(stripped.toString()));
+    } else if (
+      lowerHostname !== "localhost" &&
+      !lowerHostname.startsWith("127.") &&
+      lowerHostname !== "::1"
+    ) {
+      const legacyAdmin = new URL(normalizedTarget);
+      legacyAdmin.hostname = `admin.${lowerHostname}`;
+      fallbacks.push(normalizeBaseUrl(legacyAdmin.toString()));
     }
-    parsed.hostname = lowerHostname.slice("admin.".length);
-    return normalizeBaseUrl(parsed.toString());
+    return fallbacks;
   } catch {
-    return null;
+    return [];
   }
 }
 

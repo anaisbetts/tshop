@@ -18,6 +18,7 @@ import {
 import {
   handleAppAssetsCollection,
   handleDeleteAppAsset,
+  handleReorderAppAssets,
   handleStreamAdminArt,
 } from "./routes/assets";
 import {
@@ -36,13 +37,16 @@ import {
   handleAlertItem,
   handleAlertsCollection,
   handleAuditLog,
+  handleCapabilityTagItem,
   handleCapabilityTagsCollection,
   handleClientReleasesCollection,
   handleDegradeSettings,
-  handleDeleteCapabilityTag,
+  handleOverview,
   handlePublishHistory,
+  handleRevokeToken,
   handleRunGc,
   handleSetCurrentClientRelease,
+  handleTokensCollection,
 } from "./routes/ops";
 import {
   handlePublishBackup,
@@ -54,7 +58,9 @@ import {
 import {
   handleAppReleasesCollection,
   handleDeleteAppRelease,
+  handleListQuarantinedReleases,
   handlePromoteAppRelease,
+  handleRejectAppRelease,
   handleRollbackApp,
 } from "./routes/releases";
 import {
@@ -73,6 +79,7 @@ const CATEGORIES_PREFIX = "/api/admin/categories/";
 const CAPABILITY_TAGS_PREFIX = "/api/admin/capability-tags/";
 const CLIENT_RELEASES_PREFIX = "/api/admin/client-releases/";
 const ALERTS_PREFIX = "/api/admin/alerts/";
+const TOKENS_PREFIX = "/api/admin/tokens/";
 const PUBLISH_BACKUP_PREFIX = "/api/admin/publish/backup/";
 const DUMP_APK_PREFIX = "/api/admin/dump/apk/";
 
@@ -242,6 +249,29 @@ async function dispatchAdminRoute(
   env: AdminEnv,
   auth: AuthContext,
 ): Promise<Response> {
+  if (pathname === ADMIN_PATHS.OVERVIEW) {
+    return handleOverview(request, env);
+  }
+
+  if (pathname === ADMIN_PATHS.QUARANTINED_RELEASES) {
+    return handleListQuarantinedReleases(request, env);
+  }
+
+  if (pathname === ADMIN_PATHS.TOKENS) {
+    return handleTokensCollection(request, env);
+  }
+
+  if (pathname.startsWith(TOKENS_PREFIX)) {
+    const rawTokenId = pathname.slice(TOKENS_PREFIX.length);
+    if (!rawTokenId.includes("/")) {
+      const tokenId = decodePathSegment(rawTokenId);
+      if (tokenId === null || tokenId.length === 0) {
+        return adminError("bad_request", "Malformed token id.", 400);
+      }
+      return handleRevokeToken(request, env, auth, tokenId);
+    }
+  }
+
   if (pathname === ADMIN_PATHS.APPS) {
     return handleAppsCollection(request, env, auth);
   }
@@ -285,7 +315,7 @@ async function dispatchAdminRoute(
       if (tag === null) {
         return adminError("bad_request", "Malformed capability tag.", 400);
       }
-      return handleDeleteCapabilityTag(request, env, auth, tag);
+      return handleCapabilityTagItem(request, env, auth, tag);
     }
   }
 
@@ -397,6 +427,9 @@ async function dispatchAppSubroute(
     }
 
     if (segments[1] === "assets") {
+      if (segments[2] === "reorder") {
+        return handleReorderAppAssets(request, env, auth, packageName);
+      }
       const assetId = parsePositiveIntParam(segments[2]);
       if (assetId === null) {
         return adminError(
@@ -422,13 +455,25 @@ async function dispatchAppSubroute(
       return handleRevokeAppCert(request, env, auth, packageName, certId);
     }
 
-    if (segments[1] === "releases" && segments[3] === "promote") {
+    if (
+      segments[1] === "releases" &&
+      (segments[3] === "promote" || segments[3] === "reject")
+    ) {
       const releaseId = parsePositiveIntParam(segments[2]);
       if (releaseId === null) {
         return adminError(
           "bad_request",
           `Invalid release id "${segments[2]}".`,
           400,
+        );
+      }
+      if (segments[3] === "reject") {
+        return handleRejectAppRelease(
+          request,
+          env,
+          auth,
+          packageName,
+          releaseId,
         );
       }
       return handlePromoteAppRelease(
