@@ -10,6 +10,7 @@ import 'package:tshop/src/catalog/catalog_models.dart';
 import 'package:tshop/src/install/app_install_state.dart';
 import 'package:tshop/src/install/install_queue_provider.dart';
 import 'package:tshop/src/theme/widgets/tshop_chip.dart';
+import 'package:tshop/src/theme/widgets/tshop_detail_tile.dart';
 import 'package:tshop/src/theme/widgets/tshop_tile.dart';
 
 /// Viewport width below which Browse switches to the 4-row square shelf layout.
@@ -20,6 +21,12 @@ const int browseLandscapeRows = 3;
 
 /// Number of tile rows per column on compact / square handheld screens.
 const int browseCompactRows = 4;
+
+/// Number of detail-tile columns per category on landscape handheld screens.
+const int browseDetailLandscapeColumns = 2;
+
+/// Number of detail-tile columns per category on compact / square screens.
+const int browseDetailCompactColumns = 1;
 
 /// Tile edge length in dp on compact / square handheld screens.
 const double browseCompactTileSize = 70;
@@ -399,6 +406,65 @@ String buildBrowseInfoSummary(
   return state.entry.summary.resolve(locale);
 }
 
+/// Builds the compact right-aligned [TshopDetailBadge] shown on a Browse
+/// Details tile for [state].
+TshopDetailBadge? buildBrowseDetailBadge(
+  ResolvedAppState state,
+  CatalogDocument catalog, {
+  String locale = defaultCatalogLocale,
+}) {
+  if (state.unmetCapabilities.isNotEmpty) {
+    final labels = <String>[
+      for (final tag in state.unmetCapabilities) _resolveCapabilityLabel(tag, catalog, locale: locale),
+    ];
+    return TshopDetailBadge('Needs ${labels.join(', ')}', tone: TshopChipTone.bad);
+  }
+
+  return switch (state.status) {
+    AppCatalogStatus.available => _buildDetailSizeBadge(state),
+    AppCatalogStatus.landing => const TshopDetailBadge(
+      'Publisher',
+      tone: TshopChipTone.plain,
+    ),
+    AppCatalogStatus.installed => const TshopDetailBadge(
+      'Installed',
+      tone: TshopChipTone.good,
+    ),
+    AppCatalogStatus.updateAvailable => TshopDetailBadge(
+      _formatDetailUpdateLabel(state),
+      tone: TshopChipTone.accent,
+    ),
+    AppCatalogStatus.otherSource => const TshopDetailBadge(
+      'Other source',
+      tone: TshopChipTone.plain,
+    ),
+    AppCatalogStatus.queued => const TshopDetailBadge(
+      'Queued',
+      tone: TshopChipTone.accent,
+    ),
+    AppCatalogStatus.downloading => TshopDetailBadge(
+      '${((state.activeTask?.progress ?? 0).clamp(0.0, 1.0) * 100).round()}%',
+      tone: TshopChipTone.accent,
+    ),
+    AppCatalogStatus.verifying => const TshopDetailBadge(
+      'Verifying…',
+      tone: TshopChipTone.accent,
+    ),
+    AppCatalogStatus.installing => const TshopDetailBadge(
+      'Installing…',
+      tone: TshopChipTone.accent,
+    ),
+    AppCatalogStatus.awaitingConfirm => const TshopDetailBadge(
+      'Confirm install',
+      tone: TshopChipTone.good,
+    ),
+    AppCatalogStatus.failed => const TshopDetailBadge(
+      'Failed',
+      tone: TshopChipTone.bad,
+    ),
+  };
+}
+
 /// Computes the footer downloads-pill summary for active queue tasks, or `null`
 /// when no downloads or pending confirmations are active.
 BrowseDownloadSummary? buildDownloadSummary(
@@ -614,27 +680,47 @@ TshopChip? _buildStatusChip(
 }
 
 TshopChip? _buildSizeChip(ResolvedAppState state) {
+  final sizeLabel = _resolveVariantSizeLabel(state);
+  if (sizeLabel == null) {
+    return null;
+  }
+  return TshopChip(sizeLabel);
+}
+
+TshopDetailBadge? _buildDetailSizeBadge(ResolvedAppState state) {
+  final sizeLabel = _resolveVariantSizeLabel(state);
+  if (sizeLabel == null) {
+    return null;
+  }
+  return TshopDetailBadge(sizeLabel);
+}
+
+String? _resolveVariantSizeLabel(ResolvedAppState state) {
   final variant =
       state.selectedVariant ??
       (state.entry.release != null && state.entry.release!.variants.isNotEmpty ? state.entry.release!.variants.first : null);
   if (variant == null) {
     return null;
   }
-  return TshopChip(formatByteSize(variant.sizeBytes));
+  return formatByteSize(variant.sizeBytes);
+}
+
+String? _resolveInstalledVersionName(ResolvedAppState state) {
+  final installedCode = state.installedPackage?.versionCode;
+  if (installedCode == null) {
+    return null;
+  }
+  for (final changelog in state.entry.changelogs) {
+    if (changelog.versionCode == installedCode) {
+      return changelog.versionName;
+    }
+  }
+  return null;
 }
 
 String _formatUpdateChipLabel(ResolvedAppState state) {
   final latestVersion = state.entry.release?.versionName;
-  final installedCode = state.installedPackage?.versionCode;
-  String? installedVersion;
-  if (installedCode != null) {
-    for (final changelog in state.entry.changelogs) {
-      if (changelog.versionCode == installedCode) {
-        installedVersion = changelog.versionName;
-        break;
-      }
-    }
-  }
+  final installedVersion = _resolveInstalledVersionName(state);
   if (installedVersion != null && latestVersion != null) {
     return 'Update $installedVersion → $latestVersion';
   }
@@ -642,6 +728,18 @@ String _formatUpdateChipLabel(ResolvedAppState state) {
     return 'Update to $latestVersion';
   }
   return 'Update available';
+}
+
+String _formatDetailUpdateLabel(ResolvedAppState state) {
+  final latestVersion = state.entry.release?.versionName;
+  final installedVersion = _resolveInstalledVersionName(state);
+  if (installedVersion != null && latestVersion != null) {
+    return '$installedVersion → $latestVersion';
+  }
+  if (latestVersion != null && latestVersion.isNotEmpty) {
+    return '→ $latestVersion';
+  }
+  return 'Update';
 }
 
 String _resolveCategoryLabel(

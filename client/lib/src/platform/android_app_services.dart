@@ -88,8 +88,22 @@ final class AndroidAppServices implements AppServices {
 
   @override
   Future<Set<String>> metCapabilities() async {
-    // v1 starts with an empty hardware-capability tag vocabulary.
-    return const <String>{};
+    try {
+      final rawList = await _methodChannel.invokeListMethod<Object?>(
+        'metCapabilities',
+      );
+      if (rawList == null) {
+        return const <String>{};
+      }
+      final capabilities = <String>{
+        for (final item in rawList)
+          if (item is String && item.trim().isNotEmpty) item.trim(),
+      };
+      return Set<String>.unmodifiable(capabilities);
+    } on PlatformException catch (error, stackTrace) {
+      talker.error('android: metCapabilities failed', error, stackTrace);
+      rethrow;
+    }
   }
 
   @override

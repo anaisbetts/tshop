@@ -1,7 +1,7 @@
 import { useState } from 'react'
 
 import { About } from './About.tsx'
-import { Browse } from './Browse.tsx'
+import { Browse, type BrowseView } from './Browse.tsx'
 import type { Entry } from './catalog.ts'
 import type { Canvas, Mode } from './Chrome.tsx'
 import { Detail } from './Detail.tsx'
@@ -13,11 +13,12 @@ import { Settings } from './Settings.tsx'
 
 /**
  * All screens behind one keyboard: arrows move, Enter opens, Escape backs out,
- * [ / ] are L / R, Y commits a sample search, X clears it.
+ * [ / ] are L / R, Y commits a sample search, X clears search or toggles Browse view.
  */
 export function Walkthrough({ canvas = 'thor', mode = 'day', firstLaunch = false }: { canvas?: Canvas; mode?: Mode; firstLaunch?: boolean }) {
   const [onboarding, setOnboarding] = useState(firstLaunch)
   const [destination, setDestination] = useState<Destination>('browse')
+  const [browseView, setBrowseView] = useState<BrowseView>('grid')
   const [detail, setDetail] = useState<Entry | null>(null)
   const [shot, setShot] = useState<number | null>(null)
   const [about, setAbout] = useState(false)
@@ -47,9 +48,11 @@ export function Walkthrough({ canvas = 'thor', mode = 'day', firstLaunch = false
             canvas={canvas}
             mode={mode}
             query={query}
+            view={browseView}
             onOpen={setDetail}
             onSwitch={switchBy}
             onQuery={setQuery}
+            onViewChange={setBrowseView}
           />
         )
       case 'library':

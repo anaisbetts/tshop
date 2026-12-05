@@ -101,6 +101,7 @@ class MainActivity : FlutterActivity() {
         when (call.method) {
             "deviceInfo" -> handleDeviceInfo(result)
             "scanInstalled" -> handleScanInstalled(result)
+            "metCapabilities" -> handleMetCapabilities(result)
             "canRequestPackageInstalls" -> {
                 result.success(PackageScanner.canRequestPackageInstalls(applicationContext))
             }
@@ -133,6 +134,21 @@ class MainActivity : FlutterActivity() {
                 postSuccess(result, packages)
             } catch (t: Throwable) {
                 postError(result, "SCAN_FAILED", t.message ?: "Failed to scan installed packages")
+            }
+        }
+    }
+
+    private fun handleMetCapabilities(result: MethodChannel.Result) {
+        ioExecutor.execute {
+            try {
+                val capabilities = DeviceCapabilities.detect(applicationContext)
+                postSuccess(result, capabilities)
+            } catch (t: Throwable) {
+                postError(
+                    result,
+                    "CAPABILITIES_FAILED",
+                    t.message ?: "Failed to detect device capabilities",
+                )
             }
         }
     }

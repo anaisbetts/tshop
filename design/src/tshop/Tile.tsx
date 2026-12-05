@@ -54,7 +54,7 @@ export function Tile({
   )
 }
 
-function TileMark({ entry, context }: { entry: Entry; context: TileContext }) {
+export function TileMark({ entry, context }: { entry: Entry; context: TileContext }) {
   switch (entry.status) {
     case 'available':
       return null

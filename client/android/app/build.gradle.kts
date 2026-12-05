@@ -85,6 +85,10 @@ flutter {
     source = "../.."
 }
 
+dependencies {
+    testImplementation("junit:junit:4.13.2")
+}
+
 // Needs full history: a shallow clone makes the count (and so versionCode) go backwards.
 fun gitCommitCount(): Int =
     providers.exec { commandLine("git", "rev-list", "--count", "HEAD") }

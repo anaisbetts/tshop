@@ -227,6 +227,101 @@ class BrowseEmptyFrame extends StatelessWidget {
   }
 }
 
+/// Frosted ghost detail-tile frame used for loading, offline-empty, and
+/// zero-result search states when Browse is in Explorer Details view.
+class BrowseDetailEmptyFrame extends StatelessWidget {
+  /// Creates a [BrowseDetailEmptyFrame] with [child] centered over ghost rows.
+  const BrowseDetailEmptyFrame({
+    required this.columns,
+    required this.child,
+    super.key,
+  });
+
+  /// Number of ghost tile columns (2 on landscape, 1 on compact).
+  final int columns;
+
+  /// Centered overlay message and action controls.
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.tshop;
+    final veilColor = tokens.brightness == Brightness.dark ? tokens.wallBottom : tokens.wallTop;
+    final safeCols = columns < 1 ? 1 : columns;
+    final rowCount = (8 + safeCols - 1) ~/ safeCols;
+
+    return Container(
+      width: double.infinity,
+      clipBehavior: Clip.antiAlias,
+      decoration: BoxDecoration(
+        color: tokens.shelf,
+        borderRadius: BorderRadius.circular(TshopMetrics.shelfRadius),
+        boxShadow: tokens.shelfShadow,
+      ),
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          ExcludeSemantics(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(12, 9, 12, 12),
+              child: SingleChildScrollView(
+                physics: const NeverScrollableScrollPhysics(),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  spacing: 7,
+                  children: [
+                    for (var row = 0; row < rowCount; row++)
+                      Row(
+                        spacing: 8,
+                        children: [
+                          for (var col = 0; col < safeCols; col++)
+                            Expanded(
+                              child: Container(
+                                height: 64,
+                                decoration: BoxDecoration(
+                                  color: tokens.chip,
+                                  borderRadius: BorderRadius.circular(
+                                    TshopMetrics.cardRadius,
+                                  ),
+                                  border: Border.all(
+                                    color: tokens.hairline,
+                                    width: 1.5,
+                                  ),
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: RadialGradient(
+                radius: 0.72,
+                colors: <Color>[
+                  veilColor.withValues(alpha: 0.94),
+                  veilColor.withValues(alpha: 0.55),
+                  veilColor.withValues(alpha: 0),
+                ],
+                stops: const <double>[0, 0.45, 1],
+              ),
+            ),
+            child: Center(
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 24),
+                child: child,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 /// Commit-then-view search modal overlay styled after Storybook's `.ts-dialog`.
 class BrowseSearchOverlay extends HookWidget {
   /// Creates a [BrowseSearchOverlay].

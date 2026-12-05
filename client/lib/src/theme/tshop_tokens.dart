@@ -84,6 +84,8 @@ class TshopTokens extends ThemeExtension<TshopTokens> {
     required this.shelfShadow,
     required this.card,
     required this.cardShadow,
+    required this.detailTile,
+    required this.detailTileShadow,
     required this.chip,
     required this.ink,
     required this.ink2,
@@ -124,6 +126,12 @@ class TshopTokens extends ThemeExtension<TshopTokens> {
 
   /// Card drop shadow.
   final List<BoxShadow> cardShadow;
+
+  /// Explorer detail-tile resting fill inside a frosted frame.
+  final Color detailTile;
+
+  /// Explorer detail-tile resting drop shadow.
+  final List<BoxShadow> detailTileShadow;
 
   /// Neutral chip fill.
   final Color chip;
@@ -176,6 +184,10 @@ class TshopTokens extends ThemeExtension<TshopTokens> {
     cardShadow: [
       BoxShadow(color: Color(0x1A283450), offset: Offset(0, 6), blurRadius: 18),
     ],
+    detailTile: Color(0xB8FFFFFF),
+    detailTileShadow: [
+      BoxShadow(color: Color(0x0F283450), offset: Offset(0, 2), blurRadius: 6),
+    ],
     chip: Color(0x12283450),
     ink: Color(0xFF1D2230),
     ink2: Color(0xFF5A6274),
@@ -208,6 +220,10 @@ class TshopTokens extends ThemeExtension<TshopTokens> {
     card: Color(0xFF232733),
     cardShadow: [
       BoxShadow(color: Color(0x59000000), offset: Offset(0, 8), blurRadius: 22),
+    ],
+    detailTile: Color(0x0EFFFFFF),
+    detailTileShadow: [
+      BoxShadow(color: Color(0x38000000), offset: Offset(0, 2), blurRadius: 8),
     ],
     chip: Color(0x14FFFFFF),
     ink: Color(0xFFF2F4F8),
@@ -262,6 +278,8 @@ class TshopTokens extends ThemeExtension<TshopTokens> {
     List<BoxShadow>? shelfShadow,
     Color? card,
     List<BoxShadow>? cardShadow,
+    Color? detailTile,
+    List<BoxShadow>? detailTileShadow,
     Color? chip,
     Color? ink,
     Color? ink2,
@@ -285,6 +303,8 @@ class TshopTokens extends ThemeExtension<TshopTokens> {
       shelfShadow: shelfShadow ?? this.shelfShadow,
       card: card ?? this.card,
       cardShadow: cardShadow ?? this.cardShadow,
+      detailTile: detailTile ?? this.detailTile,
+      detailTileShadow: detailTileShadow ?? this.detailTileShadow,
       chip: chip ?? this.chip,
       ink: ink ?? this.ink,
       ink2: ink2 ?? this.ink2,
@@ -315,6 +335,8 @@ class TshopTokens extends ThemeExtension<TshopTokens> {
       shelfShadow: s(shelfShadow, other.shelfShadow),
       card: c(card, other.card),
       cardShadow: s(cardShadow, other.cardShadow),
+      detailTile: c(detailTile, other.detailTile),
+      detailTileShadow: s(detailTileShadow, other.detailTileShadow),
       chip: c(chip, other.chip),
       ink: c(ink, other.ink),
       ink2: c(ink2, other.ink2),

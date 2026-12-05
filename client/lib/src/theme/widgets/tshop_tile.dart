@@ -116,6 +116,7 @@ class TshopTile extends HookWidget {
     Widget art = Stack(
       fit: StackFit.expand,
       children: [
+        DecoratedBox(decoration: BoxDecoration(gradient: backdrop)),
         Transform.scale(
           scale: iconScale,
           child: Image(image: icon, fit: BoxFit.contain),
@@ -125,7 +126,7 @@ class TshopTile extends HookWidget {
     );
     if (dim) {
       art = Opacity(
-        opacity: 0.42,
+        opacity: 0.48,
         child: ColorFiltered(
           colorFilter: _saturate(0),
           child: art,
@@ -159,7 +160,7 @@ class TshopTile extends HookWidget {
                       animation: breath,
                       builder: (context, child) => DecoratedBox(
                         decoration: BoxDecoration(
-                          gradient: backdrop,
+                          color: dim ? tokens.card : null,
                           borderRadius: borderRadius,
                           boxShadow: focused ? tokens.focusRing(breath: breath.value) : _tileShadow,
                         ),

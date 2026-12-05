@@ -11,12 +11,14 @@ import 'package:tshop/src/catalog/catalog_provider.dart';
 import 'package:tshop/src/config/tshop_config.dart';
 import 'package:tshop/src/features/browse/browse_catalog_helpers.dart';
 import 'package:tshop/src/features/browse/browse_page.dart';
+import 'package:tshop/src/features/browse/browse_widgets.dart';
 import 'package:tshop/src/install/app_install_state.dart';
 import 'package:tshop/src/install/install_queue_provider.dart';
 import 'package:tshop/src/platform/app_services.dart';
 import 'package:tshop/src/theme/tshop_theme.dart';
 import 'package:tshop/src/theme/widgets/tshop_chip.dart';
 import 'package:tshop/src/theme/widgets/tshop_chrome.dart';
+import 'package:tshop/src/theme/widgets/tshop_detail_tile.dart';
 import 'package:tshop/src/theme/widgets/tshop_surfaces.dart';
 import 'package:tshop/src/theme/widgets/tshop_tile.dart';
 
@@ -510,6 +512,249 @@ void main() {
         }
       },
     );
+
+    testWidgets(
+      'X toggles between Icon grid and vertical Details view while preserving '
+      'focus, hiding Info Strip, and navigating with column memory',
+      (tester) async {
+        _setViewport(tester, _thorSize);
+        final catalog = _buildSampleCatalog();
+        final router = await _pumpBrowseApp(
+          tester,
+          catalogNotifier: _FakeCatalogNotifier(
+            AsyncData<CatalogState>(_catalogState(catalog)),
+          ),
+          installedPackages: const <String, InstalledPackage>{
+            'org.dolphinemu.dolphinemu': InstalledPackage(
+              packageName: 'org.dolphinemu.dolphinemu',
+              versionCode: 2509,
+              signingSha256: 'cert-dolphin',
+            ),
+            'org.ppsspp.ppsspp': InstalledPackage(
+              packageName: 'org.ppsspp.ppsspp',
+              versionCode: 1171,
+              signingSha256: 'cert-ppsspp',
+            ),
+          },
+        );
+
+        final legendFinder = find.byType(TshopLegend);
+        expect(find.byType(TshopInfoStrip), findsOneWidget);
+        expect(find.byType(TshopFrame), findsNWidgets(2));
+        expect(find.byType(TshopDetailFrame), findsNothing);
+        expect(
+          find.descendant(of: legendFinder, matching: find.text('Details')),
+          findsOneWidget,
+        );
+
+        // Focus PPSSPP in Grid view, then press X to switch to Details view.
+        await _pressKey(tester, LogicalKeyboardKey.arrowDown);
+        expect(_infoStrip(tester).title, 'PPSSPP');
+
+        await _pressKey(tester, LogicalKeyboardKey.keyX);
+        await tester.pump();
+
+        expect(find.byType(TshopInfoStrip), findsNothing);
+        expect(find.byType(TshopFrame), findsNothing);
+        expect(find.byType(TshopDetailFrame), findsNWidgets(2));
+        expect(
+          tester.widget<TshopDetailFrame>(find.byType(TshopDetailFrame).first).columns,
+          browseDetailLandscapeColumns,
+        );
+        expect(
+          find.descendant(of: legendFinder, matching: find.text('Icons')),
+          findsOneWidget,
+        );
+
+        // Right-aligned status badges render on each detail tile.
+        expect(find.text('Installed'), findsOneWidget);
+        expect(find.text('1.17.1 → 1.18.1'), findsOneWidget);
+        expect(find.text('8.0 MB'), findsOneWidget);
+
+        // Focus carried over to PPSSPP (col 1 of Emulators).
+        TshopDetailTile tileNamed(String title) {
+          return tester.widget<TshopDetailTile>(
+            find.byWidgetPredicate(
+              (widget) => widget is TshopDetailTile && widget.title == title,
+            ),
+          );
+        }
+
+        expect(tileNamed('PPSSPP').focused, isTrue);
+        expect(tileNamed('Dolphin').focused, isFalse);
+
+        // Down from PPSSPP (col 1) enters Utilities at Wayfinder (col 0),
+        // and Up returns to PPSSPP via column memory.
+        await _pressKey(tester, LogicalKeyboardKey.arrowDown);
+        expect(tileNamed('Wayfinder').focused, isTrue);
+        await _pressKey(tester, LogicalKeyboardKey.arrowUp);
+        expect(tileNamed('PPSSPP').focused, isTrue);
+
+        // Move back down to Wayfinder and press A -> opens detail page.
+        await _pressKey(tester, LogicalKeyboardKey.arrowDown);
+        await _pressKey(tester, LogicalKeyboardKey.enter);
+        await tester.pump(const Duration(milliseconds: 50));
+        expect(router.state.uri.toString(), '/app/app.wayfinder');
+
+        // Pop back -> still in Details view with Wayfinder focused.
+        router.pop();
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(router.state.uri.toString(), '/');
+        expect(find.byType(TshopDetailFrame), findsNWidgets(2));
+        expect(tileNamed('Wayfinder').focused, isTrue);
+
+        // Tap footer [X] Icons to switch back to Grid view with Wayfinder focused.
+        await tester.tap(
+          find.descendant(of: legendFinder, matching: find.text('Icons')),
+        );
+        await tester.pump();
+        expect(find.byType(TshopInfoStrip), findsOneWidget);
+        expect(find.byType(TshopFrame), findsNWidgets(2));
+        expect(_infoStrip(tester).title, 'Wayfinder');
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      'Details view uses 1 column on compact square screens and dims unmet '
+      'capability tiles with Needs badge',
+      (tester) async {
+        _setViewport(tester, _squareSize);
+        final sample = _buildSampleCatalog();
+        final wayfinder = sample.entryByPackageName('app.wayfinder')!;
+        final gatedWayfinder = CatalogEntry(
+          packageName: wayfinder.packageName,
+          slug: wayfinder.slug,
+          rank: wayfinder.rank,
+          name: wayfinder.name,
+          publisher: wayfinder.publisher,
+          category: wayfinder.category,
+          searchTags: wayfinder.searchTags,
+          summary: wayfinder.summary,
+          description: wayfinder.description,
+          compatNotes: wayfinder.compatNotes,
+          homepageUrl: wayfinder.homepageUrl,
+          rehostMode: wayfinder.rehostMode,
+          landing: wayfinder.landing,
+          allowedSigningCerts: wayfinder.allowedSigningCerts,
+          capabilities: const <String>['vulkan-1.1'],
+          tile: wayfinder.tile,
+          featureUrl: wayfinder.featureUrl,
+          screenshots: wayfinder.screenshots,
+          release: wayfinder.release,
+          changelogs: wayfinder.changelogs,
+        );
+        final catalog = CatalogDocument(
+          schemaVersion: sample.schemaVersion,
+          generatedAt: sample.generatedAt,
+          apkBaseUrl: sample.apkBaseUrl,
+          capabilityTags: sample.capabilityTags,
+          categories: sample.categories,
+          entries: <CatalogEntry>[
+            sample.entryByPackageName('org.dolphinemu.dolphinemu')!,
+            sample.entryByPackageName('org.ppsspp.ppsspp')!,
+            gatedWayfinder,
+          ],
+        );
+
+        await _pumpBrowseApp(
+          tester,
+          catalogNotifier: _FakeCatalogNotifier(
+            AsyncData<CatalogState>(_catalogState(catalog)),
+          ),
+        );
+
+        await _pressKey(tester, LogicalKeyboardKey.keyX);
+        await tester.pump();
+
+        final firstDetailFrame = tester.widget<TshopDetailFrame>(
+          find.byType(TshopDetailFrame).first,
+        );
+        expect(firstDetailFrame.columns, browseDetailCompactColumns);
+
+        final wayfinderTile = tester.widget<TshopDetailTile>(
+          find.byWidgetPredicate(
+            (widget) => widget is TshopDetailTile && widget.title == 'Wayfinder',
+          ),
+        );
+        expect(wayfinderTile.needsHardware, isTrue);
+        expect(
+          wayfinderTile.badge,
+          const TshopDetailBadge(
+            'Needs Vulkan 1.1 GPU driver',
+            tone: TshopChipTone.bad,
+          ),
+        );
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      'active search in Details view hides view toggle hint, clears search on '
+      'X without leaving Details, and uses BrowseDetailEmptyFrame for 0 matches',
+      (tester) async {
+        _setViewport(tester, _thorSize);
+        final catalog = _buildSampleCatalog();
+        await _pumpBrowseApp(
+          tester,
+          catalogNotifier: _FakeCatalogNotifier(
+            AsyncData<CatalogState>(_catalogState(catalog)),
+          ),
+        );
+
+        final legendFinder = find.byType(TshopLegend);
+        await _pressKey(tester, LogicalKeyboardKey.keyX);
+        await tester.pump();
+        expect(find.byType(TshopDetailFrame), findsNWidgets(2));
+        expect(
+          find.descendant(of: legendFinder, matching: find.text('Icons')),
+          findsOneWidget,
+        );
+
+        // Search for "wayfinder" -> hides right-side Icons toggle while Clear search is active.
+        await _pressKey(tester, LogicalKeyboardKey.keyY);
+        await tester.enterText(
+          find.byKey(const ValueKey<String>('browse-search-input')),
+          'wayfinder',
+        );
+        await tester.testTextInput.receiveAction(TextInputAction.search);
+        await tester.pump();
+
+        expect(find.byType(TshopDetailFrame), findsOneWidget);
+        expect(
+          find.descendant(of: legendFinder, matching: find.text('Clear search')),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(of: legendFinder, matching: find.text('Icons')),
+          findsNothing,
+        );
+
+        // Press X -> clears search while staying in Details view.
+        await _pressKey(tester, LogicalKeyboardKey.keyX);
+        await tester.pump();
+        expect(find.byType(TshopDetailFrame), findsNWidgets(2));
+        expect(
+          find.descendant(of: legendFinder, matching: find.text('Icons')),
+          findsOneWidget,
+        );
+
+        // Non-matching query -> renders BrowseDetailEmptyFrame.
+        await _pressKey(tester, LogicalKeyboardKey.keyY);
+        await tester.enterText(
+          find.byKey(const ValueKey<String>('browse-search-input')),
+          'zzz-does-not-exist',
+        );
+        await tester.testTextInput.receiveAction(TextInputAction.search);
+        await tester.pump();
+
+        expect(find.byType(BrowseDetailEmptyFrame), findsOneWidget);
+        expect(find.text('Nothing in the catalog matches.'), findsOneWidget);
+        expect(find.byType(TshopDetailFrame), findsNothing);
+        expect(tester.takeException(), isNull);
+      },
+    );
   });
 
   group('browse_catalog_helpers', () {
@@ -714,6 +959,176 @@ void main() {
         expect(
           buildBrowseInfoSummary(failedState),
           'Publisher host unreachable.',
+        );
+      },
+    );
+
+    test(
+      'builds compact detail badges across available, installed, update, '
+      'busy, confirm, failed, landing, otherSource, and unmetCapabilities',
+      () {
+        final catalog = _buildSampleCatalog();
+        final wayfinder = catalog.entryByPackageName('app.wayfinder')!;
+        final ppsspp = catalog.entryByPackageName('org.ppsspp.ppsspp')!;
+        final variant = wayfinder.release!.variants.first;
+
+        ResolvedAppState stateFor(
+          CatalogEntry entry,
+          AppCatalogStatus status, {
+          InstalledPackage? installed,
+          InstallTask? task,
+          List<String> unmet = const <String>[],
+        }) {
+          return ResolvedAppState(
+            entry: entry,
+            status: status,
+            installedPackage: installed,
+            activeTask: task,
+            selectedVariant: entry.release?.variants.first,
+            unmetCapabilities: unmet,
+          );
+        }
+
+        // Available shows quiet size metadata (null tone).
+        expect(
+          buildBrowseDetailBadge(
+            stateFor(wayfinder, AppCatalogStatus.available),
+            catalog,
+          ),
+          const TshopDetailBadge('8.0 MB'),
+        );
+
+        expect(
+          buildBrowseDetailBadge(
+            stateFor(wayfinder, AppCatalogStatus.installed),
+            catalog,
+          ),
+          const TshopDetailBadge('Installed', tone: TshopChipTone.good),
+        );
+
+        // Update with known installed version renders compact "old → new".
+        expect(
+          buildBrowseDetailBadge(
+            stateFor(
+              ppsspp,
+              AppCatalogStatus.updateAvailable,
+              installed: const InstalledPackage(
+                packageName: 'org.ppsspp.ppsspp',
+                versionCode: 1171,
+                signingSha256: 'cert-ppsspp',
+              ),
+            ),
+            catalog,
+          ),
+          const TshopDetailBadge('1.17.1 → 1.18.1', tone: TshopChipTone.accent),
+        );
+
+        // Update without changelog entry for installed version falls back to "→ latest".
+        expect(
+          buildBrowseDetailBadge(
+            stateFor(
+              ppsspp,
+              AppCatalogStatus.updateAvailable,
+              installed: const InstalledPackage(
+                packageName: 'org.ppsspp.ppsspp',
+                versionCode: 999,
+                signingSha256: 'cert-ppsspp',
+              ),
+            ),
+            catalog,
+          ),
+          const TshopDetailBadge('→ 1.18.1', tone: TshopChipTone.accent),
+        );
+
+        expect(
+          buildBrowseDetailBadge(
+            stateFor(wayfinder, AppCatalogStatus.landing),
+            catalog,
+          ),
+          const TshopDetailBadge('Publisher', tone: TshopChipTone.plain),
+        );
+
+        expect(
+          buildBrowseDetailBadge(
+            stateFor(wayfinder, AppCatalogStatus.otherSource),
+            catalog,
+          ),
+          const TshopDetailBadge('Other source', tone: TshopChipTone.plain),
+        );
+
+        expect(
+          buildBrowseDetailBadge(
+            stateFor(wayfinder, AppCatalogStatus.queued),
+            catalog,
+          ),
+          const TshopDetailBadge('Queued', tone: TshopChipTone.accent),
+        );
+
+        expect(
+          buildBrowseDetailBadge(
+            stateFor(
+              wayfinder,
+              AppCatalogStatus.downloading,
+              task: InstallTask(
+                packageName: wayfinder.packageName,
+                appName: 'Wayfinder',
+                variant: variant,
+                intent: installIntentInstall,
+                stage: InstallTaskStage.downloading,
+                progress: 0.62,
+              ),
+            ),
+            catalog,
+          ),
+          const TshopDetailBadge('62%', tone: TshopChipTone.accent),
+        );
+
+        expect(
+          buildBrowseDetailBadge(
+            stateFor(wayfinder, AppCatalogStatus.verifying),
+            catalog,
+          ),
+          const TshopDetailBadge('Verifying…', tone: TshopChipTone.accent),
+        );
+
+        expect(
+          buildBrowseDetailBadge(
+            stateFor(wayfinder, AppCatalogStatus.installing),
+            catalog,
+          ),
+          const TshopDetailBadge('Installing…', tone: TshopChipTone.accent),
+        );
+
+        expect(
+          buildBrowseDetailBadge(
+            stateFor(wayfinder, AppCatalogStatus.awaitingConfirm),
+            catalog,
+          ),
+          const TshopDetailBadge('Confirm install', tone: TshopChipTone.good),
+        );
+
+        expect(
+          buildBrowseDetailBadge(
+            stateFor(wayfinder, AppCatalogStatus.failed),
+            catalog,
+          ),
+          const TshopDetailBadge('Failed', tone: TshopChipTone.bad),
+        );
+
+        // Unmet capabilities take precedence over status.
+        expect(
+          buildBrowseDetailBadge(
+            stateFor(
+              wayfinder,
+              AppCatalogStatus.available,
+              unmet: const <String>['vulkan-1.1'],
+            ),
+            catalog,
+          ),
+          const TshopDetailBadge(
+            'Needs Vulkan 1.1 GPU driver',
+            tone: TshopChipTone.bad,
+          ),
         );
       },
     );
