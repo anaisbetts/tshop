@@ -233,6 +233,49 @@ describe("11-gate APK validation and single-shot vs multipart upload", () => {
     expect(res.sanitizedChangelog).toEqual({ en: ["Fixed audio sync"] });
   });
 
+  it("tolerates the Google Play Dependency Metadata signing block instead of quarantining", async () => {
+    const apkPath = join(tempDir, "play-metadata.apk");
+    const elf16k = buildMinimalElf64(16_384);
+    const apkBytes = buildMinimalApkZip({
+      extraEntries: [{ name: "lib/arm64-v8a/libcore.so", data: elf16k }],
+      signingBlockIds: [0x71_09_87_1a, 0x50_4b_44_53], // v2 + Play dependency metadata
+    });
+    await writeFile(apkPath, apkBytes);
+
+    const zipInfo = inspectZipContainer(apkPath, apkBytes);
+    const sigBlk = inspectApkSigningBlock(
+      apkBytes,
+      zipInfo.centralDirectoryOffset,
+    );
+    expect(sigBlk.unknownBlockIds).toEqual([]);
+
+    const res = await validateReleaseApks({
+      packageName: "org.example.emu",
+      candidates: [
+        { filePath: apkPath, upstreamUrl: "https://example.org/play.apk" },
+      ],
+      activeCerts: [makeActiveCert(TRUSTED_CERT)],
+      approvedRelease: null,
+      variantsAreUserChoice: false,
+      allowAddCert: false,
+      changelog: null,
+      tools: MOCK_TOOLS,
+      runCommand: createMockApkToolRunner({
+        packageName: "org.example.emu",
+        versionCode: 10,
+        versionName: "1.0.0",
+        minSdk: 26,
+        targetSdk: 35,
+        abis: ["arm64-v8a"],
+        certSha256: TRUSTED_CERT,
+      }),
+    });
+
+    expect(res.outcome).toBe("pass");
+    expect(res.quarantineReasons).not.toContain("unknown_signing_block_id");
+    expect(res.gates.find((g) => g.gate === 5)?.status).toBe("pass");
+  });
+
   it("hard-rejects .xapk bundles, missing resources.arsc, package mismatch, and debuggable/testOnly/cleartext flags", async () => {
     // Reject .xapk container
     const xapkPath = join(tempDir, "bundle.xapk");

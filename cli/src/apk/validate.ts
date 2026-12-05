@@ -44,13 +44,15 @@ const KNOWN_APK_SIGNING_BLOCK_IDS = new Set<number>([
   0x77_65_72_42, // Zero padding block
   0x2b_09_18_9e, // Source stamp v1
   0x6d_ff_80_0d, // Source stamp v2
+  // Google Play Dependency Metadata. Written by the Play publishing Gradle
+  // plugin; it carries no signature or verification semantics, so it must not
+  // quarantine an otherwise valid Play-built APK.
+  0x50_4b_44_53,
 ]);
 
 const KNOWN_BLOCKED_SIGNING_IDS: ReadonlyMap<number, string> = new Map([
   [0x21_46_44_4e, "Google Play Frosting"],
-  [0x50_4b_44_53, "Google Play Dependency Metadata"],
 ]);
-
 const DANGEROUS_ANDROID_PERMISSIONS = new Set<string>([
   "android.permission.ACCEPT_HANDOVER",
   "android.permission.ACCESS_BACKGROUND_LOCATION",
