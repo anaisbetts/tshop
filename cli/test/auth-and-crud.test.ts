@@ -821,9 +821,29 @@ describe("CLI apps, certs, ops, and keys commands", () => {
       ).stdout,
     ).toContain("DISABLED");
 
-    expect(
-      (await runCliCapture(["store", "gc", "--dry-run"], deps)).stdout,
-    ).toContain("GC dry-run");
+    const gcDry = await runCliCapture(["store", "gc", "--dry-run"], deps);
+    expect(gcDry.stdout).toContain("GC dry-run");
+    expect(gcDry.stdout).toContain("Pruned client builds:");
+    expect(gcDry.stdout).toContain("Stale catalogs:");
+    expect(gcDry.stdout).toContain("Old backup objects:");
+    expect(gcDry.stdout).toContain("Orphaned art/raw keys:");
+
+    const gcJson = await runCliCapture(["--json", "store", "gc"], deps);
+    expect(gcJson.exitCode).toBe(0);
+    const gcParsed = JSON.parse(gcJson.stdout) as {
+      dryRun: boolean;
+      orphanedApkKeys: Array<string>;
+      prunedReleases: Array<unknown>;
+      prunedClientReleases: Array<unknown>;
+      prunedCatalogKeys: Array<string>;
+      prunedBackupKeys: Array<string>;
+      orphanedAssetKeys: Array<string>;
+    };
+    expect(gcParsed.dryRun).toBe(false);
+    expect(gcParsed.prunedClientReleases).toEqual([]);
+    expect(gcParsed.prunedCatalogKeys).toEqual([]);
+    expect(gcParsed.prunedBackupKeys).toEqual([]);
+    expect(gcParsed.orphanedAssetKeys).toEqual([]);
     expect((await runCliCapture(["publish", "history"], deps)).exitCode).toBe(
       0,
     );

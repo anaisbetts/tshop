@@ -577,24 +577,118 @@ export async function handleGc(
   });
 
   printResult(ctx.output, response, (res) => {
+    const orphanedApks = res.orphanedApkKeys ?? [];
+    const prunedReleases = res.prunedReleases ?? [];
+    const prunedClientReleases = res.prunedClientReleases ?? [];
+    const prunedCatalogs = res.prunedCatalogKeys ?? [];
+    const prunedBackups = res.prunedBackupKeys ?? [];
+    const orphanedAssets = res.orphanedAssetKeys ?? [];
+
+    const totalItems =
+      res.candidates.length +
+      orphanedApks.length +
+      prunedReleases.length +
+      prunedClientReleases.length +
+      prunedCatalogs.length +
+      prunedBackups.length +
+      orphanedAssets.length;
+
     const header = res.dryRun
-      ? `GC dry-run: ${res.candidates.length} candidate APK(s) eligible for deletion.`
-      : `GC complete: deleted ${res.deletedCount} of ${res.candidates.length} candidate APK(s).`;
-    if (res.candidates.length === 0) {
-      return header;
-    }
-    return [
+      ? `GC dry-run: ${totalItems} item(s) eligible for cleanup.`
+      : `GC complete: cleaned up ${totalItems} item(s).`;
+
+    const lines: Array<string> = [
       header,
-      ...formatTable(
-        ["PACKAGE", "RELEASE", "R2 KEY", "GC AFTER"],
-        res.candidates.map((item) => [
-          item.packageName,
-          String(item.releaseId),
-          item.r2Key,
-          item.r2GcAfter,
-        ]),
-      ),
+      `  Expired variant APKs:  ${res.candidates.length}`,
+      `  Orphaned R2 APKs:      ${orphanedApks.length}`,
+      `  Pruned app releases:   ${prunedReleases.length}`,
+      `  Pruned client builds:  ${prunedClientReleases.length}`,
+      `  Stale catalogs:        ${prunedCatalogs.length}`,
+      `  Old backup objects:    ${prunedBackups.length}`,
+      `  Orphaned art/raw keys: ${orphanedAssets.length}`,
     ];
+
+    if (res.candidates.length > 0) {
+      lines.push(
+        "",
+        "Expired release variant APKs:",
+        ...formatTable(
+          ["PACKAGE", "RELEASE", "R2 KEY", "GC AFTER"],
+          res.candidates.map((item) => [
+            item.packageName,
+            String(item.releaseId),
+            item.r2Key,
+            item.r2GcAfter,
+          ]),
+        ),
+      );
+    }
+
+    if (orphanedApks.length > 0) {
+      lines.push(
+        "",
+        "Orphaned R2 APKs:",
+        ...orphanedApks.map((key) => `  - ${key}`),
+      );
+    }
+
+    if (prunedReleases.length > 0) {
+      lines.push(
+        "",
+        "Pruned app release DB rows:",
+        ...formatTable(
+          ["PACKAGE", "RELEASE", "VERSION", "STATE"],
+          prunedReleases.map((item) => [
+            item.packageName,
+            String(item.releaseId),
+            `${item.versionName}${item.versionCode === null ? "" : ` (${item.versionCode})`}`,
+            item.state,
+          ]),
+        ),
+      );
+    }
+
+    if (prunedClientReleases.length > 0) {
+      lines.push(
+        "",
+        "Pruned client releases:",
+        ...formatTable(
+          ["VERSION CODE", "VERSION NAME", "R2 KEY", "RELEASED"],
+          prunedClientReleases.map((item) => [
+            String(item.versionCode),
+            item.versionName,
+            item.r2Key,
+            item.releasedAt,
+          ]),
+        ),
+      );
+    }
+
+    if (prunedCatalogs.length > 0) {
+      lines.push(
+        "",
+        "Stale catalog snapshots:",
+        ...prunedCatalogs.map((key) => `  - ${key}`),
+      );
+    }
+
+    if (prunedBackups.length > 0) {
+      lines.push(
+        "",
+        "Old backup objects:",
+        ...prunedBackups.map((key) => `  - ${key}`),
+      );
+    }
+
+    if (orphanedAssets.length > 0) {
+      lines.push(
+        "",
+        "Orphaned art/raw asset objects:",
+        ...orphanedAssets.map((key) => `  - ${key}`),
+      );
+    }
+
+    return lines;
   });
 }
 

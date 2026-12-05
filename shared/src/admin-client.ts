@@ -1229,7 +1229,19 @@ function isRunGcResponse(value: unknown): value is RunGcResponse {
     isPlainRecord(value) &&
     typeof value.dryRun === "boolean" &&
     typeof value.deletedCount === "number" &&
-    Array.isArray(value.candidates)
+    Array.isArray(value.candidates) &&
+    (value.orphanedApkKeys === undefined ||
+      Array.isArray(value.orphanedApkKeys)) &&
+    (value.prunedReleases === undefined ||
+      Array.isArray(value.prunedReleases)) &&
+    (value.prunedClientReleases === undefined ||
+      Array.isArray(value.prunedClientReleases)) &&
+    (value.prunedCatalogKeys === undefined ||
+      Array.isArray(value.prunedCatalogKeys)) &&
+    (value.prunedBackupKeys === undefined ||
+      Array.isArray(value.prunedBackupKeys)) &&
+    (value.orphanedAssetKeys === undefined ||
+      Array.isArray(value.orphanedAssetKeys))
   );
 }
 
