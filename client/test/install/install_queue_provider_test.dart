@@ -768,6 +768,410 @@ void main() {
         expect(fakeDownloader.requests, isEmpty);
       },
     );
+
+    test(
+      'updateAll defers tShop self-update install until all other apps finish '
+      'even when tShop finishes downloading first',
+      () async {
+        final fakeServices = _FakeAppServices(
+          device: const DeviceInfo(
+            supportedAbis: <String>['arm64-v8a'],
+            sdkInt: 34,
+            hasPServiceBridge: true,
+            appPackageName: 'dev.anais.tshop.staging',
+            appVersionCode: 100,
+          ),
+          installedPackages: <InstalledPackage>[
+            const InstalledPackage(
+              packageName: 'org.example.slow',
+              versionCode: 10,
+              signingSha256: 'aabbccdd',
+            ),
+            const InstalledPackage(
+              packageName: 'org.example.fast',
+              versionCode: 10,
+              signingSha256: 'aabbccdd',
+            ),
+          ],
+        );
+
+        final completers = <String, Completer<String>>{};
+        final fakeDownloader = _FakeApkDownloader(
+          onDownload: (request) {
+            final completer = Completer<String>();
+            completers[request.expectedSha256] = completer;
+            return completer.future;
+          },
+        );
+
+        final selfEntry = _makeEntry(
+          packageName: 'dev.anais.tshop.staging',
+          name: 'tShop Staging',
+          versionCode: 105,
+          sha256: '0' * 64,
+          allowedSigningCerts: const <String>[],
+        );
+        final slowApp = _makeEntry(
+          packageName: 'org.example.slow',
+          name: 'Slow App',
+          versionCode: 20,
+          sha256: '1' * 64,
+        );
+        final fastApp = _makeEntry(
+          packageName: 'org.example.fast',
+          name: 'Fast App',
+          versionCode: 20,
+          sha256: '2' * 64,
+        );
+
+        final container = _createTestContainer(
+          services: fakeServices,
+          downloader: fakeDownloader,
+          entries: <CatalogEntry>[slowApp, fastApp],
+        );
+        addTearDown(() async {
+          container.dispose();
+          await fakeServices.close();
+        });
+
+        await container.read(catalogProvider.future);
+        await container.read(installedPackagesProvider.future);
+        await container.read(deviceInfoProvider.future);
+
+        // Pass self-update first (mirroring Library's Updates available shelf).
+        await container.read(installQueueProvider.notifier).updateAll(
+          <CatalogEntry>[selfEntry, slowApp, fastApp],
+        );
+        await _pumpMicrotasks();
+
+        // Queue order always places tShop last; non-self apps take the 2 slots.
+        expect(
+          container.read(installQueueProvider).order,
+          <String>['org.example.slow', 'org.example.fast', 'dev.anais.tshop.staging'],
+        );
+        expect(completers.keys, containsAll(<String>['1' * 64, '2' * 64]));
+        expect(completers.containsKey('0' * 64), isFalse);
+
+        // Fast app finishes downloading -> starts installing and frees a slot
+        // so tShop begins downloading.
+        completers['2' * 64]!.complete('/tmp/fast.apk');
+        await _pumpMicrotasks();
+
+        expect(
+          fakeServices.installedFileCalls.map((c) => c.packageName).toList(),
+          <String>['org.example.fast'],
+        );
+        expect(completers.containsKey('0' * 64), isTrue);
+
+        // tShop finishes downloading BEFORE slowApp finishes downloading.
+        completers['0' * 64]!.complete('/tmp/tshop.apk');
+        await _pumpMicrotasks();
+
+        // Fast app finishes installing; slowApp is still downloading, so tShop
+        // MUST NOT be handed off to the installer yet.
+        fakeServices.emitInstallEvent(
+          const InstallSucceeded(packageName: 'org.example.fast', sessionId: 0),
+        );
+        await _pumpMicrotasks();
+
+        expect(
+          fakeServices.installedFileCalls.map((c) => c.packageName).toList(),
+          <String>['org.example.fast'],
+        );
+        expect(
+          container.read(installQueueProvider).taskFor(selfEntry.packageName)?.stage,
+          InstallTaskStage.verifying,
+        );
+
+        // Slow app finishes downloading -> installs before tShop.
+        completers['1' * 64]!.complete('/tmp/slow.apk');
+        await _pumpMicrotasks();
+
+        expect(
+          fakeServices.installedFileCalls.map((c) => c.packageName).toList(),
+          <String>['org.example.fast', 'org.example.slow'],
+        );
+
+        // Once slowApp finishes installing, tShop is finally handed off last.
+        fakeServices.emitInstallEvent(
+          const InstallSucceeded(packageName: 'org.example.slow', sessionId: 0),
+        );
+        await _pumpMicrotasks();
+
+        expect(
+          fakeServices.installedFileCalls.map((c) => c.packageName).toList(),
+          <String>['org.example.fast', 'org.example.slow', 'dev.anais.tshop.staging'],
+        );
+        expect(
+          container.read(installQueueProvider).taskFor(selfEntry.packageName)?.stage,
+          InstallTaskStage.installing,
+        );
+      },
+    );
+
+    test(
+      'tShop waits for awaitingConfirm non-self installs on PackageInstaller devices',
+      () async {
+        final fakeServices = _FakeAppServices(
+          device: const DeviceInfo(
+            supportedAbis: <String>['arm64-v8a'],
+            sdkInt: 34,
+            hasPServiceBridge: false,
+            appPackageName: 'dev.anais.tshop',
+            appVersionCode: 100,
+          ),
+          installedPackages: <InstalledPackage>[
+            const InstalledPackage(
+              packageName: 'org.example.app',
+              versionCode: 10,
+              signingSha256: 'aabbccdd',
+            ),
+          ],
+        );
+
+        final completers = <String, Completer<String>>{};
+        final fakeDownloader = _FakeApkDownloader(
+          onDownload: (request) {
+            final completer = Completer<String>();
+            completers[request.expectedSha256] = completer;
+            return completer.future;
+          },
+        );
+
+        final selfEntry = _makeEntry(
+          packageName: 'dev.anais.tshop',
+          name: 'tShop',
+          versionCode: 105,
+          sha256: 'a' * 64,
+          allowedSigningCerts: const <String>[],
+        );
+        final otherApp = _makeEntry(
+          packageName: 'org.example.app',
+          name: 'Other App',
+          versionCode: 20,
+          sha256: 'b' * 64,
+        );
+
+        final container = _createTestContainer(
+          services: fakeServices,
+          downloader: fakeDownloader,
+          entries: <CatalogEntry>[otherApp],
+        );
+        addTearDown(() async {
+          container.dispose();
+          await fakeServices.close();
+        });
+
+        await container.read(catalogProvider.future);
+        await container.read(installedPackagesProvider.future);
+        await container.read(deviceInfoProvider.future);
+
+        await container.read(installQueueProvider.notifier).updateAll(
+          <CatalogEntry>[selfEntry, otherApp],
+        );
+        await _pumpMicrotasks();
+
+        // Both download concurrently; otherApp finishes and awaits confirmation.
+        completers['b' * 64]!.complete('/tmp/other.apk');
+        completers['a' * 64]!.complete('/tmp/tshop.apk');
+        await _pumpMicrotasks();
+
+        fakeServices.emitInstallEvent(
+          const InstallAwaitingConfirmation(
+            packageName: 'org.example.app',
+            sessionId: 11,
+          ),
+        );
+        await _pumpMicrotasks();
+
+        // tShop must NOT hand off while otherApp is awaiting confirmation.
+        expect(
+          fakeServices.installedFileCalls.map((c) => c.packageName).toList(),
+          <String>['org.example.app'],
+        );
+
+        // Once the user confirms otherApp and it succeeds, tShop proceeds.
+        fakeServices.emitInstallEvent(
+          const InstallSucceeded(packageName: 'org.example.app', sessionId: 11),
+        );
+        await _pumpMicrotasks();
+
+        expect(
+          fakeServices.installedFileCalls.map((c) => c.packageName).toList(),
+          <String>['org.example.app', 'dev.anais.tshop'],
+        );
+      },
+    );
+
+    test(
+      'tShop self-update still installs when another queued download fails',
+      () async {
+        final fakeServices = _FakeAppServices(
+          device: const DeviceInfo(
+            supportedAbis: <String>['arm64-v8a'],
+            sdkInt: 34,
+            hasPServiceBridge: true,
+            appPackageName: 'dev.anais.tshop',
+            appVersionCode: 100,
+          ),
+          installedPackages: <InstalledPackage>[
+            const InstalledPackage(
+              packageName: 'org.example.flaky',
+              versionCode: 10,
+              signingSha256: 'aabbccdd',
+            ),
+          ],
+        );
+
+        final completers = <String, Completer<String>>{};
+        final fakeDownloader = _FakeApkDownloader(
+          onDownload: (request) {
+            final completer = Completer<String>();
+            completers[request.expectedSha256] = completer;
+            return completer.future;
+          },
+        );
+
+        final selfEntry = _makeEntry(
+          packageName: 'dev.anais.tshop',
+          name: 'tShop',
+          versionCode: 105,
+          sha256: 'c' * 64,
+          allowedSigningCerts: const <String>[],
+        );
+        final flakyApp = _makeEntry(
+          packageName: 'org.example.flaky',
+          name: 'Flaky App',
+          versionCode: 20,
+          sha256: 'd' * 64,
+        );
+
+        final container = _createTestContainer(
+          services: fakeServices,
+          downloader: fakeDownloader,
+          entries: <CatalogEntry>[flakyApp],
+        );
+        addTearDown(() async {
+          container.dispose();
+          await fakeServices.close();
+        });
+
+        await container.read(catalogProvider.future);
+        await container.read(installedPackagesProvider.future);
+        await container.read(deviceInfoProvider.future);
+
+        await container.read(installQueueProvider.notifier).updateAll(
+          <CatalogEntry>[selfEntry, flakyApp],
+        );
+        await _pumpMicrotasks();
+
+        // tShop downloads first and waits while flakyApp is still downloading.
+        completers['c' * 64]!.complete('/tmp/tshop.apk');
+        await _pumpMicrotasks();
+        expect(fakeServices.installedFileCalls, isEmpty);
+
+        // flakyApp download fails -> tShop should be unblocked immediately.
+        completers['d' * 64]!.completeError(
+          DioException(
+            requestOptions: RequestOptions(path: '/apk/flaky.apk'),
+            type: DioExceptionType.connectionError,
+            message: 'Connection lost',
+          ),
+        );
+        await _pumpMicrotasks();
+
+        expect(
+          container.read(installQueueProvider).taskFor('org.example.flaky')?.stage,
+          InstallTaskStage.failed,
+        );
+        expect(
+          fakeServices.installedFileCalls.map((c) => c.packageName).toList(),
+          <String>['dev.anais.tshop'],
+        );
+      },
+    );
+
+    test(
+      'enqueueing another app while tShop is downloading keeps tShop last',
+      () async {
+        final fakeServices = _FakeAppServices(
+          device: const DeviceInfo(
+            supportedAbis: <String>['arm64-v8a'],
+            sdkInt: 34,
+            hasPServiceBridge: true,
+            appPackageName: 'dev.anais.tshop',
+            appVersionCode: 100,
+          ),
+        );
+
+        final completers = <String, Completer<String>>{};
+        final fakeDownloader = _FakeApkDownloader(
+          onDownload: (request) {
+            final completer = Completer<String>();
+            completers[request.expectedSha256] = completer;
+            return completer.future;
+          },
+        );
+
+        final selfEntry = _makeEntry(
+          packageName: 'dev.anais.tshop',
+          name: 'tShop',
+          versionCode: 105,
+          sha256: 'e' * 64,
+        );
+        final otherApp = _makeEntry(
+          packageName: 'org.example.later',
+          name: 'Later App',
+          versionCode: 20,
+          sha256: 'f' * 64,
+        );
+
+        final container = _createTestContainer(
+          services: fakeServices,
+          downloader: fakeDownloader,
+          entries: <CatalogEntry>[otherApp],
+        );
+        addTearDown(() async {
+          container.dispose();
+          await fakeServices.close();
+        });
+
+        await container.read(catalogProvider.future);
+        await container.read(installedPackagesProvider.future);
+        await container.read(deviceInfoProvider.future);
+
+        final notifier = container.read(installQueueProvider.notifier);
+        await notifier.enqueueInstall(selfEntry);
+        await notifier.enqueueInstall(otherApp);
+        await _pumpMicrotasks();
+
+        expect(
+          container.read(installQueueProvider).order,
+          <String>['org.example.later', 'dev.anais.tshop'],
+        );
+
+        // tShop finishes downloading first, but waits for otherApp.
+        completers['e' * 64]!.complete('/tmp/tshop.apk');
+        await _pumpMicrotasks();
+        expect(fakeServices.installedFileCalls, isEmpty);
+
+        completers['f' * 64]!.complete('/tmp/later.apk');
+        await _pumpMicrotasks();
+        expect(
+          fakeServices.installedFileCalls.map((c) => c.packageName).toList(),
+          <String>['org.example.later'],
+        );
+
+        fakeServices.emitInstallEvent(
+          const InstallSucceeded(packageName: 'org.example.later', sessionId: 0),
+        );
+        await _pumpMicrotasks();
+        expect(
+          fakeServices.installedFileCalls.map((c) => c.packageName).toList(),
+          <String>['org.example.later', 'dev.anais.tshop'],
+        );
+      },
+    );
   });
 
   group('IoApkDownloader & StubApkDownloader', () {
@@ -1019,6 +1423,7 @@ CatalogEntry _makeEntry({
   required int versionCode,
   required String sha256,
   String upstreamUrl = 'https://upstream.example/app.apk',
+  List<String> allowedSigningCerts = const <String>['aabbccdd'],
 }) {
   return CatalogEntry(
     packageName: packageName,
@@ -1034,7 +1439,7 @@ CatalogEntry _makeEntry({
     }),
     homepageUrl: 'https://example.com',
     rehostMode: RehostMode.rehost,
-    allowedSigningCerts: const <String>['aabbccdd'],
+    allowedSigningCerts: allowedSigningCerts,
     capabilities: const <String>[],
     tile: CatalogTile(
       iconUrl: '/art/icon.webp',
