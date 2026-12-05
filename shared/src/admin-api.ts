@@ -785,6 +785,9 @@ export interface RunGcResponse {
   orphanedApkKeys?: Array<string>;
   prunedReleases?: Array<GcPrunedRelease>;
   prunedClientReleases?: Array<GcClientReleaseCandidate>;
+  prunedCatalogKeys?: Array<string>;
+  prunedBackupKeys?: Array<string>;
+  orphanedAssetKeys?: Array<string>;
 }
 
 export interface ListPublishHistoryQuery {

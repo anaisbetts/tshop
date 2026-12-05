@@ -5,7 +5,11 @@ import type {
   ReleaseState,
   RunGcResponse,
 } from "@tshop/shared";
-import { isValidArtFilename, isValidSha256 } from "@tshop/shared";
+import {
+  isValidArtFilename,
+  isValidIsoDate,
+  isValidSha256,
+} from "@tshop/shared";
 import type { AdminEnv } from "../../types";
 import { recordAuditLog } from "../audit";
 import type { AuthContext } from "../auth";
@@ -14,6 +18,7 @@ import {
   adminJson,
   adminMethodNotAllowed,
   executeSql,
+  isPlainObject,
   nowIso,
   parseOptionalJsonObjectBody,
   queryAll,
@@ -23,10 +28,19 @@ import {
 
 const APK_KEY_PATTERN = /^[a-f0-9]{64}\.apk$/;
 const PUBLIC_ART_PREFIX = "public/art/";
+const RAW_ASSET_PREFIX = "raw/";
+const PUBLIC_CATALOG_PREFIX = "public/catalog/";
+const POINTER_R2_KEY = "public/pointer.json";
+const CATALOG_KEY_PATTERN = /^public\/catalog\/catalog-([a-f0-9]{64})\.json$/;
+const BACKUPS_PREFIX = "backups/";
+const BACKUP_KEY_PATTERN = /^backups\/(\d{4}-\d{2}-\d{2})\/.+$/;
 const ORPHAN_APK_GRACE_MS = 60 * 60 * 1000;
+const ORPHAN_ASSET_GRACE_MS = 7 * 24 * 60 * 60 * 1000;
 const STALE_CANDIDATE_GC_GRACE_DAYS = 7;
 const APP_RELEASES_KEEP_COUNT = 10;
 const CLIENT_RELEASES_KEEP_COUNT = 10;
+const CATALOG_SNAPSHOTS_KEEP_COUNT = 10;
+const BACKUP_DAYS_KEEP_COUNT = 30;
 
 const SELECT_GC_CANDIDATES_SQL = `SELECT
   rv.id AS variant_id,
@@ -101,6 +115,11 @@ LIMIT 1`;
 
 const SELECT_ALL_ASSET_REFS_SQL = `SELECT raw_r2_key, webp_sha256, thumb_webp_sha256
 FROM app_assets`;
+
+const SELECT_RECENT_PUBLISH_SHAS_SQL = `SELECT catalog_sha256
+FROM publish_history
+ORDER BY generated_at DESC, id DESC
+LIMIT ?`;
 
 const MARK_VARIANT_GC_DELETED_SQL = `UPDATE release_variants
 SET r2_present = 0
@@ -234,12 +253,30 @@ export async function handleRunGc(
     accountedR2Keys.add(item.r2Key);
   }
 
-  const orphanedApkKeys = await findOrphanedApkKeys(
-    env.APKS_BUCKET,
-    protectedR2Keys,
-    accountedR2Keys,
-    nowMs - ORPHAN_APK_GRACE_MS,
-  );
+  const [
+    orphanedApkKeys,
+    prunedCatalogKeys,
+    prunedBackupKeys,
+    orphanedAssetKeys,
+  ] = await Promise.all([
+    findOrphanedApkKeys(
+      env.APKS_BUCKET,
+      protectedR2Keys,
+      accountedR2Keys,
+      nowMs - ORPHAN_APK_GRACE_MS,
+    ),
+    findStaleCatalogKeys(
+      env.CATALOG_DB,
+      env.ASSETS_BUCKET,
+      nowMs - ORPHAN_APK_GRACE_MS,
+    ),
+    findStaleBackupKeys(env.ASSETS_BUCKET),
+    findOrphanedAssetKeys(
+      env.CATALOG_DB,
+      env.ASSETS_BUCKET,
+      nowMs - ORPHAN_ASSET_GRACE_MS,
+    ),
+  ]);
   const prunedReleases = selectPrunableReleases(
     releaseRows,
     releaseIdsWithRemainingPresentVariants,
@@ -254,6 +291,9 @@ export async function handleRunGc(
       orphanedApkKeys,
       prunedReleases,
       prunedClientReleases,
+      prunedCatalogKeys,
+      prunedBackupKeys,
+      orphanedAssetKeys,
     };
     return adminJson(payload, 200);
   }
@@ -301,6 +341,15 @@ export async function handleRunGc(
     ]);
   }
 
+  const assetsToDelete = [
+    ...prunedCatalogKeys,
+    ...prunedBackupKeys,
+    ...orphanedAssetKeys,
+  ];
+  for (const assetKey of assetsToDelete) {
+    await env.ASSETS_BUCKET.delete(assetKey);
+  }
+
   await recordAuditLog(env.CATALOG_DB, {
     actor: auth.actor,
     action: "gc.run",
@@ -314,6 +363,9 @@ export async function handleRunGc(
       prunedClientReleaseVersionCodes: prunedClientReleases.map(
         (item) => item.versionCode,
       ),
+      prunedCatalogKeys,
+      prunedBackupKeys,
+      deletedOrphanedAssetKeys: orphanedAssetKeys,
     },
     createdAt: now,
   });
@@ -325,6 +377,9 @@ export async function handleRunGc(
     orphanedApkKeys,
     prunedReleases,
     prunedClientReleases,
+    prunedCatalogKeys,
+    prunedBackupKeys,
+    orphanedAssetKeys,
   };
   return adminJson(payload, 200);
 }
@@ -417,6 +472,127 @@ async function findOrphanedApkKeys(
       continue;
     }
     if (object.uploaded.getTime() > cutoffMs) {
+      continue;
+    }
+    orphans.push(object.key);
+  }
+  return orphans.sort();
+}
+
+async function findStaleCatalogKeys(
+  db: D1Database,
+  assetsBucket: R2Bucket,
+  inFlightCutoffMs: number,
+): Promise<Array<string>> {
+  const [recentRows, pointerObj, catalogObjects] = await Promise.all([
+    queryAll<{ catalog_sha256: string }>(db, SELECT_RECENT_PUBLISH_SHAS_SQL, [
+      CATALOG_SNAPSHOTS_KEEP_COUNT,
+    ]),
+    assetsBucket.get(POINTER_R2_KEY),
+    listAllR2Objects(assetsBucket, PUBLIC_CATALOG_PREFIX),
+  ]);
+
+  const protectedShas = new Set<string>();
+  for (const row of recentRows) {
+    const normalized = row.catalog_sha256.trim().toLowerCase();
+    if (isValidSha256(normalized)) {
+      protectedShas.add(normalized);
+    }
+  }
+
+  if (pointerObj !== null) {
+    try {
+      const parsed: unknown = JSON.parse(await pointerObj.text());
+      if (
+        isPlainObject(parsed) &&
+        typeof parsed.catalogSha256 === "string" &&
+        isValidSha256(parsed.catalogSha256.trim().toLowerCase())
+      ) {
+        protectedShas.add(parsed.catalogSha256.trim().toLowerCase());
+      }
+    } catch {
+      // Ignore malformed pointer JSON; publish_history still protects recent snapshots.
+    }
+  }
+
+  const staleKeys: Array<string> = [];
+  for (const object of catalogObjects) {
+    const match = CATALOG_KEY_PATTERN.exec(object.key);
+    if (match === null) {
+      continue;
+    }
+    const sha256 = match[1];
+    if (protectedShas.has(sha256)) {
+      continue;
+    }
+    if (object.uploaded.getTime() > inFlightCutoffMs) {
+      continue;
+    }
+    staleKeys.push(object.key);
+  }
+  return staleKeys.sort();
+}
+
+async function findStaleBackupKeys(
+  assetsBucket: R2Bucket,
+): Promise<Array<string>> {
+  const objects = await listAllR2Objects(assetsBucket, BACKUPS_PREFIX);
+  const keysByDate = new Map<string, Array<string>>();
+
+  for (const object of objects) {
+    const match = BACKUP_KEY_PATTERN.exec(object.key);
+    if (match === null) {
+      continue;
+    }
+    const date = match[1];
+    if (!isValidIsoDate(date)) {
+      continue;
+    }
+    const list = keysByDate.get(date);
+    if (list) {
+      list.push(object.key);
+    } else {
+      keysByDate.set(date, [object.key]);
+    }
+  }
+
+  const sortedDatesDesc = [...keysByDate.keys()].sort((a, b) =>
+    b.localeCompare(a),
+  );
+  const staleKeys: Array<string> = [];
+  for (const date of sortedDatesDesc.slice(BACKUP_DAYS_KEEP_COUNT)) {
+    const dateKeys = keysByDate.get(date);
+    if (dateKeys) {
+      staleKeys.push(...dateKeys);
+    }
+  }
+  return staleKeys.sort();
+}
+
+async function findOrphanedAssetKeys(
+  db: D1Database,
+  assetsBucket: R2Bucket,
+  graceCutoffMs: number,
+): Promise<Array<string>> {
+  const [assetRows, artObjects, rawObjects] = await Promise.all([
+    queryAll<AssetKeySourceRow>(db, SELECT_ALL_ASSET_REFS_SQL),
+    listAllR2Objects(assetsBucket, PUBLIC_ART_PREFIX),
+    listAllR2Objects(assetsBucket, RAW_ASSET_PREFIX),
+  ]);
+
+  const referencedKeys = new Set<string>();
+  for (const row of assetRows) {
+    for (const key of collectAssetKeysFromRow(row)) {
+      referencedKeys.add(key);
+    }
+  }
+
+  const orphans: Array<string> = [];
+  for (const object of [...artObjects, ...rawObjects]) {
+    if (referencedKeys.has(object.key)) {
+      continue;
+    }
+    if (object.uploaded.getTime() > graceCutoffMs) {
       continue;
     }
     orphans.push(object.key);

@@ -1235,7 +1235,13 @@ function isRunGcResponse(value: unknown): value is RunGcResponse {
     (value.prunedReleases === undefined ||
       Array.isArray(value.prunedReleases)) &&
     (value.prunedClientReleases === undefined ||
-      Array.isArray(value.prunedClientReleases))
+      Array.isArray(value.prunedClientReleases)) &&
+    (value.prunedCatalogKeys === undefined ||
+      Array.isArray(value.prunedCatalogKeys)) &&
+    (value.prunedBackupKeys === undefined ||
+      Array.isArray(value.prunedBackupKeys)) &&
+    (value.orphanedAssetKeys === undefined ||
+      Array.isArray(value.orphanedAssetKeys))
   );
 }
 

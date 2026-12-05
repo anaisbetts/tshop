@@ -516,6 +516,215 @@ describe("GC & deletion cleanup", () => {
     expect(await harness.apksBucket.head(`${apks[0].sha}.apk`)).not.toBeNull();
     expect(await harness.apksBucket.head(`${apks[12].sha}.apk`)).not.toBeNull();
   });
+
+  it("prunes stale catalog snapshots, old backups (>30 dates), and orphaned art/raw assets in ASSETS_BUCKET", async () => {
+    const harness = createAuthedHarness();
+    await seedApp(harness, "org.example.media", "media");
+
+    // Seed 12 catalog snapshots in publish_history + 1 pointer-only snapshot + 1 fresh in-flight snapshot.
+    const catalogShas: Array<string> = [];
+    for (let i = 1; i <= 12; i++) {
+      const sha = sha256Hex(`catalog-snapshot-${i}`);
+      catalogShas.push(sha);
+      harness.assetsBucket.seed(
+        `public/catalog/catalog-${sha}.json`,
+        JSON.stringify({ snapshot: i }),
+        undefined,
+        {},
+        new Date("2026-01-01T00:00:00Z"),
+      );
+      harness.catalogDb.exec(`
+        INSERT INTO publish_history (
+          generated_at, schema_version, min_client_version_code, key_id,
+          catalog_sha256, pages_deployment_id, apk_base_url, entry_count, trigger, created_at
+        ) VALUES (
+          '2026-01-${String(i).padStart(2, "0")}T00:00:00.000Z', 1, 1, 'k1',
+          '${sha}', NULL, '/apk', 1, 'cli', '2026-01-${String(i).padStart(2, "0")}T00:00:00.000Z'
+        );
+      `);
+    }
+
+    // Pointer references snapshot #1 (otherwise outside top 10!) -> must be protected.
+    harness.assetsBucket.seed(
+      "public/pointer.json",
+      JSON.stringify({ catalogSha256: catalogShas[0] }),
+    );
+    harness.assetsBucket.seed("public/stats/stats.json", "{}");
+    harness.assetsBucket.seed("public/stats/index.html", "<html></html>");
+
+    // Unlisted stale catalog snapshot -> should be pruned along with snapshot #2 (11th oldest not in pointer).
+    const orphanCatalogSha = sha256Hex("orphan-catalog");
+    harness.assetsBucket.seed(
+      `public/catalog/catalog-${orphanCatalogSha}.json`,
+      "{}",
+      undefined,
+      {},
+      new Date("2026-01-01T00:00:00Z"),
+    );
+
+    // Fresh in-flight catalog upload -> must be spared.
+    const freshCatalogSha = sha256Hex("fresh-in-flight-catalog");
+    harness.assetsBucket.seed(
+      `public/catalog/catalog-${freshCatalogSha}.json`,
+      "{}",
+      undefined,
+      {},
+      new Date(),
+    );
+
+    // Seed 32 distinct daily backup dates -> newest 30 kept, oldest 2 (2026-01-01, 2026-01-02) pruned.
+    for (let day = 1; day <= 32; day++) {
+      const month = day <= 31 ? "01" : "02";
+      const d = day <= 31 ? day : day - 31;
+      const dateStr = `2026-${month}-${String(d).padStart(2, "0")}`;
+      harness.assetsBucket.seed(`backups/${dateStr}/catalog.json`, "{}");
+      harness.assetsBucket.seed(`backups/${dateStr}/analytics.json`, "{}");
+    }
+
+    // Seed referenced, stale orphaned, and fresh orphaned art/raw assets.
+    const refSha = "c".repeat(64);
+    const staleArtSha = "d".repeat(64);
+    const freshArtSha = "e".repeat(64);
+    harness.assetsBucket.seed(`public/art/${refSha}.webp`, "ref-webp");
+    harness.assetsBucket.seed("raw/org.example.media/icon.png", "ref-raw");
+    harness.assetsBucket.seed(
+      `public/art/${staleArtSha}.webp`,
+      "stale-webp",
+      undefined,
+      {},
+      new Date("2026-01-01T00:00:00Z"),
+    );
+    harness.assetsBucket.seed(
+      "raw/org.example.media/stale.png",
+      "stale-raw",
+      undefined,
+      {},
+      new Date("2026-01-01T00:00:00Z"),
+    );
+    harness.assetsBucket.seed(
+      `public/art/${freshArtSha}.webp`,
+      "fresh-webp",
+      undefined,
+      {},
+      new Date(),
+    );
+    harness.assetsBucket.seed(
+      "raw/org.example.media/fresh.png",
+      "fresh-raw",
+      undefined,
+      {},
+      new Date(),
+    );
+
+    await apiJson<CreateAssetResponse>(
+      harness,
+      "POST",
+      "/api/admin/apps/org.example.media/assets",
+      {
+        kind: "icon",
+        rawR2Key: "raw/org.example.media/icon.png",
+        webpSha256: refSha,
+        width: 512,
+        height: 512,
+        sourceUrl: "https://media.example/icon.png",
+        rightsBasis: "MIT",
+      },
+    );
+
+    const expectedPrunedCatalogs = [
+      `public/catalog/catalog-${catalogShas[1]}.json`,
+      `public/catalog/catalog-${orphanCatalogSha}.json`,
+    ].sort();
+    const expectedPrunedBackups = [
+      "backups/2026-01-01/analytics.json",
+      "backups/2026-01-01/catalog.json",
+      "backups/2026-01-02/analytics.json",
+      "backups/2026-01-02/catalog.json",
+    ];
+    const expectedOrphanedAssets = [
+      `public/art/${staleArtSha}.webp`,
+      "raw/org.example.media/stale.png",
+    ].sort();
+
+    // Dry run reports everything without deleting any R2 object.
+    const dryRun = await apiJson<RunGcResponse>(
+      harness,
+      "POST",
+      "/api/admin/gc",
+      { dryRun: true },
+    );
+    expect(dryRun.status).toBe(200);
+    expect(dryRun.body.prunedCatalogKeys).toEqual(expectedPrunedCatalogs);
+    expect(dryRun.body.prunedBackupKeys).toEqual(expectedPrunedBackups);
+    expect(dryRun.body.orphanedAssetKeys).toEqual(expectedOrphanedAssets);
+    expect(
+      await harness.assetsBucket.head("backups/2026-01-01/catalog.json"),
+    ).not.toBeNull();
+
+    // Execution deletes the stale objects and preserves live/recent/referenced ones.
+    const executed = await apiJson<RunGcResponse>(
+      harness,
+      "POST",
+      "/api/admin/gc",
+      { dryRun: false },
+    );
+    expect(executed.status).toBe(200);
+    expect(executed.body.prunedCatalogKeys).toEqual(expectedPrunedCatalogs);
+    expect(executed.body.prunedBackupKeys).toEqual(expectedPrunedBackups);
+    expect(executed.body.orphanedAssetKeys).toEqual(expectedOrphanedAssets);
+
+    for (const key of [
+      ...expectedPrunedCatalogs,
+      ...expectedPrunedBackups,
+      ...expectedOrphanedAssets,
+    ]) {
+      expect(await harness.assetsBucket.head(key)).toBeNull();
+    }
+
+    // Preserved objects:
+    expect(
+      await harness.assetsBucket.head("public/pointer.json"),
+    ).not.toBeNull();
+    expect(
+      await harness.assetsBucket.head("public/stats/stats.json"),
+    ).not.toBeNull();
+    expect(
+      await harness.assetsBucket.head("public/stats/index.html"),
+    ).not.toBeNull();
+    expect(
+      await harness.assetsBucket.head(
+        `public/catalog/catalog-${catalogShas[0]}.json`,
+      ),
+    ).not.toBeNull();
+    expect(
+      await harness.assetsBucket.head(
+        `public/catalog/catalog-${catalogShas[2]}.json`,
+      ),
+    ).not.toBeNull();
+    expect(
+      await harness.assetsBucket.head(
+        `public/catalog/catalog-${freshCatalogSha}.json`,
+      ),
+    ).not.toBeNull();
+    expect(
+      await harness.assetsBucket.head("backups/2026-01-03/catalog.json"),
+    ).not.toBeNull();
+    expect(
+      await harness.assetsBucket.head("backups/2026-02-01/catalog.json"),
+    ).not.toBeNull();
+    expect(
+      await harness.assetsBucket.head(`public/art/${refSha}.webp`),
+    ).not.toBeNull();
+    expect(
+      await harness.assetsBucket.head("raw/org.example.media/icon.png"),
+    ).not.toBeNull();
+    expect(
+      await harness.assetsBucket.head(`public/art/${freshArtSha}.webp`),
+    ).not.toBeNull();
+    expect(
+      await harness.assetsBucket.head("raw/org.example.media/fresh.png"),
+    ).not.toBeNull();
+  });
 });
 
 function createAuthedHarness(): TestHarness {
