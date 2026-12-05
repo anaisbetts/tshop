@@ -29,9 +29,51 @@ void main() {
     expect(messenger, isNotNull);
   });
 
-  test('canInstall is true and metCapabilities is empty in v1', () async {
+  test('canInstall is true', () {
     expect(services.canInstall, isTrue);
+  });
+
+  test('metCapabilities parses capability tags and ignores invalid entries', () async {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(_methodChannel, (
+      call,
+    ) async {
+      recordedCalls.add(call);
+      if (call.method == 'metCapabilities') {
+        return <Object?>[
+          'ayn-thor',
+          'dual-screen',
+          ' high-ram ',
+          'touchscreen',
+          '',
+          '   ',
+          42,
+          null,
+          'ayn-thor',
+        ];
+      }
+      return null;
+    });
+
+    final capabilities = await services.metCapabilities();
+    expect(capabilities, const <String>{
+      'ayn-thor',
+      'dual-screen',
+      'high-ram',
+      'touchscreen',
+    });
+    expect(recordedCalls.map((c) => c.method), ['metCapabilities']);
+  });
+
+  test('metCapabilities returns empty set when platform returns null', () async {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(_methodChannel, (
+      call,
+    ) async {
+      recordedCalls.add(call);
+      return null;
+    });
+
     expect(await services.metCapabilities(), isEmpty);
+    expect(recordedCalls.map((c) => c.method), ['metCapabilities']);
   });
 
   test(
