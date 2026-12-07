@@ -14,6 +14,8 @@ import type {
   AuthExchangeResponse,
   AuthLogoutResponse,
   AuthWhoamiResponse,
+  BulkUpdateSearchTagsRequest,
+  BulkUpdateSearchTagsResponse,
   CatalogDumpResponse,
   CatalogRestoreRequest,
   CatalogRestoreResponse,
@@ -217,6 +219,17 @@ export class AdminClient {
       "PATCH",
       ADMIN_PATHS.app(packageName),
       isMutateAppResponse,
+      body,
+    );
+  }
+
+  bulkUpdateSearchTags(
+    body: BulkUpdateSearchTagsRequest,
+  ): Promise<BulkUpdateSearchTagsResponse> {
+    return this.requestJson(
+      "POST",
+      ADMIN_PATHS.APPS_SEARCH_TAGS,
+      isBulkUpdateSearchTagsResponse,
       body,
     );
   }
@@ -991,6 +1004,20 @@ function isGetAppResponse(value: unknown): value is GetAppResponse {
 
 function isMutateAppResponse(value: unknown): value is MutateAppResponse {
   return isPlainRecord(value) && isPlainRecord(value.app);
+}
+
+function isBulkUpdateSearchTagsResponse(
+  value: unknown,
+): value is BulkUpdateSearchTagsResponse {
+  return (
+    isPlainRecord(value) &&
+    typeof value.dryRun === "boolean" &&
+    (value.mode === "merge" || value.mode === "replace") &&
+    typeof value.updatedCount === "number" &&
+    typeof value.unchangedCount === "number" &&
+    typeof value.notFoundCount === "number" &&
+    Array.isArray(value.results)
+  );
 }
 
 function isDeleteAppResponse(value: unknown): value is DeleteAppResponse {

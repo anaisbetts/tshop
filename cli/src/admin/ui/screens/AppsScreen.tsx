@@ -1,21 +1,34 @@
 import {
+  Alert,
   Badge,
   Box,
   Button,
   Drawer,
   Group,
+  Modal,
   SegmentedControl,
   Select,
   Stack,
   Switch,
+  Table,
   Text,
+  Textarea,
   TextInput,
   Title,
 } from "@mantine/core";
-import { IconEye, IconPlus, IconSearch } from "@tabler/icons-react";
-import { useQuery } from "@tanstack/react-query";
+import { notifications } from "@mantine/notifications";
+import { IconEye, IconPlus, IconSearch, IconTag } from "@tabler/icons-react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ColumnDef } from "@tanstack/react-table";
-import type { AdminApp, AppStatus, RehostMode } from "@tshop/shared";
+import type {
+  AdminApp,
+  AppStatus,
+  BulkSearchTagsItem,
+  BulkUpdateSearchTagsResponse,
+  JsonObject,
+  RehostMode,
+  SearchTagUpdateMode,
+} from "@tshop/shared";
 import { useMemo, useState } from "react";
 import type { Mode } from "../../../../../design/src/tshop/Chrome";
 import { formatShortDate, getAdminClient, localArtUrl } from "../api";
@@ -23,7 +36,21 @@ import { DataTable } from "../components/DataTable";
 import { BrowseShelfPreview, buildBackdropCss } from "../preview-adapter";
 import { navigateTo } from "../router";
 
+const BACKFILL_EXAMPLE_JSON = JSON.stringify(
+  {
+    "org.dolphinemu.dolphinemu": ["gamecube", "gcn", "wii", "nintendo"],
+  },
+  null,
+  2,
+);
+
+interface ParsedBackfillPayload {
+  mode: SearchTagUpdateMode;
+  items: Array<BulkSearchTagsItem>;
+}
+
 export function AppsScreen() {
+  const queryClient = useQueryClient();
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<AppStatus | null>(null);
   const [categoryFilter, setCategoryFilter] = useState<string>("");
@@ -31,6 +58,7 @@ export function AppsScreen() {
   const [needsAttention, setNeedsAttention] = useState(false);
   const [previewOpened, setPreviewOpened] = useState(false);
   const [previewMode, setPreviewMode] = useState<Mode>("day");
+  const [backfillOpened, setBackfillOpened] = useState(false);
 
   const categoriesQuery = useQuery({
     queryKey: ["categories"],
@@ -71,7 +99,8 @@ export function AppsScreen() {
         app.name.en.toLowerCase().includes(q) ||
         app.packageName.toLowerCase().includes(q) ||
         app.slug.toLowerCase().includes(q) ||
-        app.publisher.toLowerCase().includes(q),
+        app.publisher.toLowerCase().includes(q) ||
+        app.searchTags.some((tag) => tag.toLowerCase().includes(q)),
     );
   }, [appsQuery.data?.apps, search]);
 
@@ -252,6 +281,13 @@ export function AppsScreen() {
         <Group>
           <Button
             variant="default"
+            leftSection={<IconTag size={16} />}
+            onClick={() => setBackfillOpened(true)}
+          >
+            Backfill Keywords
+          </Button>
+          <Button
+            variant="default"
             leftSection={<IconEye size={16} />}
             onClick={() => setPreviewOpened(true)}
           >
@@ -268,7 +304,7 @@ export function AppsScreen() {
 
       <Group gap="sm" wrap="wrap">
         <TextInput
-          placeholder="Search name, package, publisher…"
+          placeholder="Search name, package, publisher, keywords…"
           leftSection={<IconSearch size={15} />}
           value={search}
           onChange={(e) => setSearch(e.currentTarget.value)}
@@ -360,7 +396,347 @@ export function AppsScreen() {
           />
         </Stack>
       </Drawer>
+      <BulkKeywordsModal
+        opened={backfillOpened}
+        onClose={() => setBackfillOpened(false)}
+        apps={appsQuery.data?.apps ?? []}
+        onApplied={() => {
+          void queryClient.invalidateQueries({ queryKey: ["apps"] });
+          void queryClient.invalidateQueries({ queryKey: ["overview"] });
+        }}
+      />
     </Stack>
+  );
+}
+
+function BulkKeywordsModal({
+  opened,
+  onClose,
+  apps,
+  onApplied,
+}: {
+  opened: boolean;
+  onClose: () => void;
+  apps: ReadonlyArray<AdminApp>;
+  onApplied: () => void;
+}) {
+  const [payloadText, setPayloadText] = useState(BACKFILL_EXAMPLE_JSON);
+  const [mode, setMode] = useState<SearchTagUpdateMode>("merge");
+  const [reason, setReason] = useState("");
+  const [lastResult, setLastResult] =
+    useState<BulkUpdateSearchTagsResponse | null>(null);
+
+  const missingCount = useMemo(
+    () => apps.filter((app) => app.searchTags.length === 0).length,
+    [apps],
+  );
+
+  const backfillMutation = useMutation({
+    mutationFn: (dryRun: boolean) => {
+      const parsed = parseBackfillPayloadJson(payloadText, mode);
+      return getAdminClient().bulkUpdateSearchTags({
+        mode: parsed.mode,
+        dryRun,
+        reason: reason.trim() || undefined,
+        items: parsed.items,
+      });
+    },
+    onSuccess: (res) => {
+      setLastResult(res);
+      if (!res.dryRun) {
+        onApplied();
+        notifications.show({
+          title: "Alias keywords backfilled",
+          message: `Updated ${res.updatedCount} app(s), ${res.unchangedCount} unchanged, ${res.notFoundCount} not found.`,
+          color: res.notFoundCount > 0 ? "orange" : "green",
+        });
+      }
+    },
+    onError: (error: Error) => {
+      notifications.show({
+        title: "Backfill failed",
+        message: error.message,
+        color: "red",
+      });
+    },
+  });
+
+  const loadTemplate = (onlyMissing: boolean) => {
+    const map: Record<string, Array<string>> = {};
+    const sorted = [...apps].sort((a, b) =>
+      a.packageName.localeCompare(b.packageName),
+    );
+    for (const app of sorted) {
+      if (onlyMissing && app.searchTags.length > 0) {
+        continue;
+      }
+      map[app.packageName] = [...app.searchTags];
+    }
+    setPayloadText(JSON.stringify(map, null, 2));
+    setLastResult(null);
+  };
+
+  return (
+    <Modal
+      opened={opened}
+      onClose={onClose}
+      title="Backfill Hidden Search Alias Keywords"
+      size="xl"
+    >
+      <Stack gap="sm">
+        <Text size="sm" c="dimmed">
+          Add or backfill hidden search alias keywords (e.g. console names like{" "}
+          <code>gamecube</code>, <code>wii</code>, <code>ps2</code>) across
+          multiple catalog items at once. Keys may be either Android{" "}
+          <code>packageName</code> or app <code>slug</code>.
+        </Text>
+
+        <Group justify="space-between" wrap="wrap">
+          <Group gap="xs">
+            <Button
+              size="xs"
+              variant="light"
+              onClick={() => loadTemplate(true)}
+            >
+              Load Missing Only ({missingCount})
+            </Button>
+            <Button
+              size="xs"
+              variant="default"
+              onClick={() => loadTemplate(false)}
+            >
+              Load All Current ({apps.length})
+            </Button>
+          </Group>
+          <SegmentedControl
+            size="xs"
+            value={mode}
+            onChange={(val) => setMode(val === "replace" ? "replace" : "merge")}
+            data={[
+              { label: "Merge (keep existing)", value: "merge" },
+              { label: "Replace", value: "replace" },
+            ]}
+          />
+        </Group>
+
+        <Textarea
+          label="Keywords JSON"
+          description='Accepts {"packageOrSlug": ["keyword1", "keyword2"]} or {"items": [{"app": "dolphin", "searchTags": ["gamecube"], "removeSearchTags": ["old"]}]}'
+          autosize
+          minRows={8}
+          maxRows={16}
+          styles={{ input: { fontFamily: "monospace", fontSize: 12 } }}
+          value={payloadText}
+          onChange={(e) => setPayloadText(e.currentTarget.value)}
+        />
+
+        <TextInput
+          label="Audit Reason (optional)"
+          placeholder="Backfill console alias keywords for emulators"
+          value={reason}
+          onChange={(e) => setReason(e.currentTarget.value)}
+        />
+
+        <Group justify="flex-end" gap="xs">
+          <Button variant="default" onClick={onClose}>
+            Close
+          </Button>
+          <Button
+            variant="light"
+            loading={backfillMutation.isPending}
+            onClick={() => backfillMutation.mutate(true)}
+          >
+            Dry Run Preview
+          </Button>
+          <Button
+            loading={backfillMutation.isPending}
+            onClick={() => backfillMutation.mutate(false)}
+          >
+            Apply Backfill
+          </Button>
+        </Group>
+
+        {lastResult ? (
+          <Stack gap="xs" mt="xs">
+            <Alert
+              color={
+                lastResult.notFoundCount > 0
+                  ? "orange"
+                  : lastResult.dryRun
+                    ? "blue"
+                    : "green"
+              }
+              title={
+                lastResult.dryRun
+                  ? `Dry-Run Preview (${lastResult.mode})`
+                  : `Applied (${lastResult.mode})`
+              }
+            >
+              {lastResult.updatedCount} updated · {lastResult.unchangedCount}{" "}
+              unchanged · {lastResult.notFoundCount} not found
+            </Alert>
+            <Table.ScrollContainer minWidth={560}>
+              <Table striped withTableBorder>
+                <Table.Thead>
+                  <Table.Tr>
+                    <Table.Th>App</Table.Th>
+                    <Table.Th>Status</Table.Th>
+                    <Table.Th>Added</Table.Th>
+                    <Table.Th>Removed</Table.Th>
+                    <Table.Th>Resulting Keywords</Table.Th>
+                  </Table.Tr>
+                </Table.Thead>
+                <Table.Tbody>
+                  {lastResult.results.map((row) => (
+                    <Table.Tr key={`${row.input}:${row.packageName ?? ""}`}>
+                      <Table.Td>
+                        <Text size="xs" fw={600}>
+                          {row.packageName ?? row.input}
+                        </Text>
+                      </Table.Td>
+                      <Table.Td>
+                        <Badge
+                          size="xs"
+                          color={
+                            row.status === "updated"
+                              ? "green"
+                              : row.status === "not_found"
+                                ? "red"
+                                : "gray"
+                          }
+                        >
+                          {row.status}
+                        </Badge>
+                      </Table.Td>
+                      <Table.Td>
+                        <Text size="xs" c="green">
+                          {row.added.length > 0
+                            ? `+${row.added.join(", +")}`
+                            : "—"}
+                        </Text>
+                      </Table.Td>
+                      <Table.Td>
+                        <Text size="xs" c="red">
+                          {row.removed.length > 0
+                            ? `-${row.removed.join(", -")}`
+                            : "—"}
+                        </Text>
+                      </Table.Td>
+                      <Table.Td>
+                        <Text size="xs" c="dimmed">
+                          {row.after.length > 0 ? row.after.join(", ") : "—"}
+                        </Text>
+                      </Table.Td>
+                    </Table.Tr>
+                  ))}
+                </Table.Tbody>
+              </Table>
+            </Table.ScrollContainer>
+          </Stack>
+        ) : null}
+      </Stack>
+    </Modal>
+  );
+}
+
+function parseBackfillPayloadJson(
+  raw: string,
+  defaultMode: SearchTagUpdateMode,
+): ParsedBackfillPayload {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    throw new Error("Keywords payload must be valid JSON.");
+  }
+
+  if (Array.isArray(parsed)) {
+    const items = parsed.map((entry, idx) => parseBackfillItem(entry, idx));
+    if (items.length === 0) {
+      throw new Error("Backfill list cannot be empty.");
+    }
+    return { mode: defaultMode, items };
+  }
+
+  if (!isJsonObjectValue(parsed)) {
+    throw new Error(
+      'Expected a JSON object mapping package/slug to keyword arrays, or {"items": [...]}.',
+    );
+  }
+
+  if ("items" in parsed) {
+    const rawItems = parsed.items;
+    if (!Array.isArray(rawItems) || rawItems.length === 0) {
+      throw new Error('"items" must be a non-empty JSON array.');
+    }
+    const mode =
+      parsed.mode === "merge" || parsed.mode === "replace"
+        ? parsed.mode
+        : defaultMode;
+    return {
+      mode,
+      items: rawItems.map((entry, idx) => parseBackfillItem(entry, idx)),
+    };
+  }
+
+  const items: Array<BulkSearchTagsItem> = [];
+  for (const [appRef, value] of Object.entries(parsed)) {
+    if (!isStringArray(value)) {
+      throw new Error(
+        `Entry "${appRef}" must map to an array of keyword strings.`,
+      );
+    }
+    items.push({ app: appRef, searchTags: value });
+  }
+  if (items.length === 0) {
+    throw new Error("Backfill object cannot be empty.");
+  }
+  return { mode: defaultMode, items };
+}
+
+function parseBackfillItem(entry: unknown, index: number): BulkSearchTagsItem {
+  if (!isJsonObjectValue(entry)) {
+    throw new Error(`Item #${index + 1} must be a JSON object.`);
+  }
+  const appRef =
+    typeof entry.app === "string"
+      ? entry.app
+      : typeof entry.packageName === "string"
+        ? entry.packageName
+        : typeof entry.slug === "string"
+          ? entry.slug
+          : "";
+  if (!appRef.trim()) {
+    throw new Error(
+      `Item #${index + 1} must specify "app" (or "packageName"/"slug").`,
+    );
+  }
+  const rawAdd = entry.searchTags ?? entry.keywords;
+  const rawRemove = entry.removeSearchTags ?? entry.removeKeywords;
+  if (rawAdd !== undefined && !isStringArray(rawAdd)) {
+    throw new Error(
+      `Item #${index + 1} "searchTags"/"keywords" must be an array of strings.`,
+    );
+  }
+  if (rawRemove !== undefined && !isStringArray(rawRemove)) {
+    throw new Error(
+      `Item #${index + 1} "removeSearchTags"/"removeKeywords" must be an array of strings.`,
+    );
+  }
+  return {
+    app: appRef.trim(),
+    searchTags: rawAdd,
+    removeSearchTags: rawRemove,
+  };
+}
+
+function isJsonObjectValue(value: unknown): value is JsonObject {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isStringArray(value: unknown): value is Array<string> {
+  return (
+    Array.isArray(value) && value.every((entry) => typeof entry === "string")
   );
 }
 

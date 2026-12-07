@@ -976,5 +976,235 @@ describe("CLI apps, certs, ops, and keys commands", () => {
     const bogusHelp = await runCliCapture(["apps", "nonexistent", "--help"]);
     expect(bogusHelp.exitCode).toBe(2);
     expect(bogusHelp.stderr).toContain("Unknown command");
+
+    const keywordsHelp = await runCliCapture(["apps", "keywords", "--help"]);
+    expect(keywordsHelp.exitCode).toBe(0);
+    expect(keywordsHelp.stdout).toContain("tshop apps keywords backfill");
+    expect(appsHelp.stdout).toContain("tshop apps keywords");
+  });
+
+  it("manages and bulk-backfills hidden search alias keywords via apps set and apps keywords", async () => {
+    const harness = createMockAdminHarness({ cliToken: TEST_TOKEN });
+    const deps = {
+      fetch: harness.fetchFn,
+      configDir: join(tempDir, "cfg-keywords"),
+      env: { TSHOP_URL: ADMIN_URL, TSHOP_TOKEN: TEST_TOKEN },
+    };
+
+    // Create two catalog apps: Dolphin (with initial tags) and PPSSPP (missing tags).
+    const addDolphin = await runCliCapture(
+      [
+        "apps",
+        "add",
+        "--package",
+        "org.dolphinemu.dolphinemu",
+        "--slug",
+        "dolphin",
+        "--name",
+        "Dolphin",
+        "--summary",
+        "Console emulator",
+        "--description",
+        "Runs console games.",
+        "--publisher",
+        "Dolphin Team",
+        "--homepage",
+        "https://dolphin-emu.org",
+        "--category",
+        "emulators",
+        "--license",
+        "GPL-2.0-or-later",
+        "--keywords",
+        "gamecube,wii",
+      ],
+      deps,
+    );
+    expect(addDolphin.exitCode).toBe(0);
+
+    const addPpsspp = await runCliCapture(
+      [
+        "apps",
+        "add",
+        "--package",
+        "org.ppsspp.ppsspp",
+        "--slug",
+        "ppsspp",
+        "--name",
+        "PPSSPP",
+        "--summary",
+        "Handheld emulator",
+        "--description",
+        "Runs handheld games.",
+        "--publisher",
+        "Henrik Rydgard",
+        "--homepage",
+        "https://ppsspp.org",
+        "--category",
+        "emulators",
+        "--license",
+        "GPL-2.0-or-later",
+      ],
+      deps,
+    );
+    expect(addPpsspp.exitCode).toBe(0);
+
+    // apps get shows Search tags.
+    const getDolphin = await runCliCapture(
+      ["apps", "get", "org.dolphinemu.dolphinemu"],
+      deps,
+    );
+    expect(getDolphin.exitCode).toBe(0);
+    expect(getDolphin.stdout).toContain("Search tags: gamecube, wii");
+
+    // Incremental apps set --add-keywords and --remove-keywords.
+    const incSet = await runCliCapture(
+      [
+        "apps",
+        "set",
+        "org.dolphinemu.dolphinemu",
+        "--add-keywords",
+        "gcn,nintendo",
+        "--remove-keywords",
+        "wii",
+      ],
+      deps,
+    );
+    expect(incSet.exitCode).toBe(0);
+    expect(
+      harness.state.apps.get("org.dolphinemu.dolphinemu")?.searchTags,
+    ).toEqual(["gamecube", "gcn", "nintendo"]);
+
+    // Conflicting --keywords and --add-keywords is rejected by CLI.
+    const conflictSet = await runCliCapture(
+      [
+        "apps",
+        "set",
+        "org.dolphinemu.dolphinemu",
+        "--keywords",
+        "gamecube",
+        "--add-keywords",
+        "wii",
+      ],
+      deps,
+    );
+    expect(conflictSet.exitCode).toBe(2);
+
+    // apps keywords list --missing identifies PPSSPP only.
+    const listMissing = await runCliCapture(
+      ["--json", "apps", "keywords", "list", "--missing"],
+      deps,
+    );
+    expect(listMissing.exitCode).toBe(0);
+    const missingRows = JSON.parse(listMissing.stdout) as {
+      apps: Array<{ packageName: string; searchTags: Array<string> }>;
+    };
+    expect(missingRows.apps).toHaveLength(1);
+    expect(missingRows.apps[0]?.packageName).toBe("org.ppsspp.ppsspp");
+
+    // apps keywords export --missing emits a backfill-ready JSON map.
+    const exported = await runCliCapture(
+      ["apps", "keywords", "export", "--missing"],
+      deps,
+    );
+    expect(exported.exitCode).toBe(0);
+    expect(JSON.parse(exported.stdout)).toEqual({
+      "org.ppsspp.ppsspp": [],
+    });
+
+    // apps keywords add / remove / set on a single app.
+    const kwAdd = await runCliCapture(
+      ["apps", "keywords", "add", "org.dolphinemu.dolphinemu", "wii", "ngc"],
+      deps,
+    );
+    expect(kwAdd.exitCode).toBe(0);
+    expect(
+      harness.state.apps.get("org.dolphinemu.dolphinemu")?.searchTags,
+    ).toEqual(["gamecube", "gcn", "nintendo", "wii", "ngc"]);
+
+    const kwRemove = await runCliCapture(
+      ["apps", "keywords", "remove", "org.dolphinemu.dolphinemu", "NGC"],
+      deps,
+    );
+    expect(kwRemove.exitCode).toBe(0);
+    expect(
+      harness.state.apps.get("org.dolphinemu.dolphinemu")?.searchTags,
+    ).toEqual(["gamecube", "gcn", "nintendo", "wii"]);
+
+    // Bulk backfill from a simple map JSON file with --dry-run first, then apply.
+    const mapFile = join(tempDir, "keywords-map.json");
+    await writeFile(
+      mapFile,
+      JSON.stringify({
+        dolphin: ["gamecube", "dolphin-emu"],
+        "org.ppsspp.ppsspp": ["psp", "playstation portable", "sony"],
+        "com.unknown.app": ["foo"],
+      }),
+      "utf8",
+    );
+
+    const dryBackfill = await runCliCapture(
+      ["--json", "apps", "keywords", "backfill", "-f", mapFile, "--dry-run"],
+      deps,
+    );
+    expect(dryBackfill.exitCode).toBe(0);
+    const dryJson = JSON.parse(dryBackfill.stdout) as {
+      dryRun: boolean;
+      updatedCount: number;
+      notFoundCount: number;
+    };
+    expect(dryJson.dryRun).toBe(true);
+    expect(dryJson.updatedCount).toBe(2);
+    expect(dryJson.notFoundCount).toBe(1);
+    expect(harness.state.apps.get("org.ppsspp.ppsspp")?.searchTags).toEqual([]);
+
+    const applyBackfill = await runCliCapture(
+      [
+        "--json",
+        "apps",
+        "keywords",
+        "backfill",
+        "-f",
+        mapFile,
+        "--reason",
+        "Backfill console aliases",
+      ],
+      deps,
+    );
+    expect(applyBackfill.exitCode).toBe(0);
+    expect(
+      harness.state.apps.get("org.dolphinemu.dolphinemu")?.searchTags,
+    ).toEqual(["gamecube", "gcn", "nintendo", "wii", "dolphin-emu"]);
+    expect(harness.state.apps.get("org.ppsspp.ppsspp")?.searchTags).toEqual([
+      "psp",
+      "playstation portable",
+      "sony",
+    ]);
+
+    // Bulk backfill structured format with --replace.
+    const itemsFile = join(tempDir, "keywords-items.json");
+    await writeFile(
+      itemsFile,
+      JSON.stringify({
+        items: [{ slug: "ppsspp", keywords: ["psp", "sony psp"] }],
+      }),
+      "utf8",
+    );
+    const replaceBackfill = await runCliCapture(
+      ["apps", "keywords", "backfill", "-f", itemsFile, "--replace"],
+      deps,
+    );
+    expect(replaceBackfill.exitCode).toBe(0);
+    expect(harness.state.apps.get("org.ppsspp.ppsspp")?.searchTags).toEqual([
+      "psp",
+      "sony psp",
+    ]);
+
+    // apps keywords set --clear empties keywords cleanly.
+    const clearKw = await runCliCapture(
+      ["apps", "keywords", "set", "org.ppsspp.ppsspp", "--clear"],
+      deps,
+    );
+    expect(clearKw.exitCode).toBe(0);
+    expect(harness.state.apps.get("org.ppsspp.ppsspp")?.searchTags).toEqual([]);
   });
 });

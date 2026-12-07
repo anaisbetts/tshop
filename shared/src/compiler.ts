@@ -1,4 +1,4 @@
-import { isValidCategoryId } from "./admin-api";
+import { isValidCategoryId, normalizeSearchTags } from "./admin-api";
 import type { PublishBundle, VerifyApkSpec } from "./admin-api";
 import { rankPublishedApps } from "./ranking";
 import type { RankableCategory, RankingResult } from "./ranking";
@@ -573,9 +573,8 @@ function buildEntry(
       validCategoryIds,
       app.package_name,
     ),
-    searchTags: parseJsonStringArray(
-      app.search_tags,
-      `${app.package_name}.search_tags`,
+    searchTags: normalizeSearchTags(
+      parseJsonStringArray(app.search_tags, `${app.package_name}.search_tags`),
     ),
     summary: parseJsonLocalized(
       app.summary_i18n,

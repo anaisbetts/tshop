@@ -3,9 +3,12 @@ import {
   DEFAULT_NORMAL_APK_BASE_URL,
   DEFAULT_STORE_STATS_URL,
   DUMP_FORMAT_VERSION,
+  diffSearchTags,
   dumpBlobLocalPath,
   isValidArtFilename,
   isValidSha256,
+  mergeSearchTags,
+  normalizeSearchTags,
   sha256Hex,
 } from "@tshop/shared";
 import type {
@@ -17,6 +20,9 @@ import type {
   AdminClientRelease,
   AdminReleaseWithVariants,
   AuditLogRecord,
+  BulkSearchTagsResultItem,
+  BulkUpdateSearchTagsRequest,
+  BulkUpdateSearchTagsResponse,
   CatalogDumpResponse,
   CatalogRestoreRequest,
   CatalogRestoreResponse,
@@ -29,6 +35,7 @@ import type {
   PublishHistoryRecord,
   RestoreCheckBlobsRequest,
   RestoreCheckBlobsResponse,
+  SearchTagUpdateMode,
   StoreRuntimeSettings,
   VerifyApkResult,
 } from "@tshop/shared";
@@ -503,7 +510,7 @@ async function handleMockRequest(
       publisher: body.publisher ?? "Pub",
       homepageUrl: body.homepageUrl ?? "https://example.org",
       primaryCategory: body.primaryCategory ?? "utilities",
-      searchTags: body.searchTags ?? [],
+      searchTags: normalizeSearchTags(body.searchTags ?? []),
       capabilities: body.capabilities ?? [],
       backdropColors: body.backdropColors ?? ["#112233"],
       backdropAngle: body.backdropAngle ?? 160,
@@ -522,6 +529,10 @@ async function handleMockRequest(
     state.apps.set(app.packageName, app);
     pushAudit(state, actor, "app.create", "app", app.packageName, null);
     return okJson({ app }, 201);
+  }
+
+  if (path === "/api/admin/apps/search-tags" && method === "POST") {
+    return handleMockBulkSearchTags(state, actor, request);
   }
 
   if (path.startsWith("/api/admin/apps/")) {
@@ -1081,16 +1092,48 @@ async function handleAppRoute(
     }
     if (method === "PATCH") {
       const body = (await request.json()) as Partial<AdminApp> & {
+        addSearchTags?: Array<string>;
+        removeSearchTags?: Array<string>;
         reason?: string;
       };
+      if (
+        body.searchTags !== undefined &&
+        (body.addSearchTags !== undefined ||
+          body.removeSearchTags !== undefined)
+      ) {
+        return errJson(
+          "bad_request",
+          "Cannot combine searchTags with addSearchTags or removeSearchTags in the same request.",
+          400,
+        );
+      }
+      let nextSearchTags = app.searchTags;
+      if (body.searchTags !== undefined) {
+        nextSearchTags = normalizeSearchTags(body.searchTags);
+      } else if (
+        body.addSearchTags !== undefined ||
+        body.removeSearchTags !== undefined
+      ) {
+        nextSearchTags = mergeSearchTags(app.searchTags, {
+          add: body.addSearchTags,
+          remove: body.removeSearchTags,
+        });
+      }
+      const {
+        addSearchTags: _add,
+        removeSearchTags: _remove,
+        reason,
+        ...appFields
+      } = body;
       const updated: AdminApp = {
         ...app,
-        ...body,
+        ...appFields,
+        searchTags: nextSearchTags,
         packageName: app.packageName,
         updatedAt: new Date().toISOString(),
       };
       state.apps.set(pkg, updated);
-      pushAudit(state, actor, "app.update", "app", pkg, body.reason ?? null);
+      pushAudit(state, actor, "app.update", "app", pkg, reason ?? null);
       return okJson({ app: updated });
     }
     if (method === "DELETE") {
@@ -1389,6 +1432,119 @@ async function handleAppRoute(
   }
 
   return errJson("not_found", `Unhandled app route: ${method} ${path}`, 404);
+}
+
+async function handleMockBulkSearchTags(
+  state: MockAdminState,
+  actor: string,
+  request: Request,
+): Promise<Response> {
+  const body = (await request.json()) as Partial<BulkUpdateSearchTagsRequest>;
+  const mode: SearchTagUpdateMode = body.mode ?? "merge";
+  if (mode !== "merge" && mode !== "replace") {
+    return errJson("bad_request", 'mode must be "merge" or "replace".', 400);
+  }
+  const dryRun = body.dryRun === true;
+  if (!Array.isArray(body.items) || body.items.length === 0) {
+    return errJson(
+      "bad_request",
+      "items must be a non-empty array of search-tag updates.",
+      400,
+    );
+  }
+
+  const bySlug = new Map<string, AdminApp>();
+  for (const app of state.apps.values()) {
+    bySlug.set(app.slug, app);
+  }
+
+  const seenPackages = new Set<string>();
+  const results: Array<BulkSearchTagsResultItem> = [];
+  const pendingUpdates: Array<{ app: AdminApp; nextTags: Array<string> }> = [];
+
+  for (const item of body.items) {
+    const ref = typeof item.app === "string" ? item.app.trim() : "";
+    if (!ref) {
+      return errJson(
+        "bad_request",
+        "Each item must specify a non-empty app packageName or slug.",
+        400,
+      );
+    }
+    const matched = state.apps.get(ref) ?? bySlug.get(ref);
+    if (!matched) {
+      results.push({
+        input: ref,
+        packageName: null,
+        slug: null,
+        status: "not_found",
+        before: [],
+        after: [],
+        added: [],
+        removed: [],
+      });
+      continue;
+    }
+
+    if (seenPackages.has(matched.packageName)) {
+      return errJson(
+        "bad_request",
+        `Duplicate target app "${matched.packageName}" in bulk search-tags request.`,
+        400,
+      );
+    }
+    seenPackages.add(matched.packageName);
+
+    const previousTags = normalizeSearchTags(matched.searchTags);
+    const nextTags =
+      mode === "replace"
+        ? normalizeSearchTags(item.searchTags ?? [])
+        : mergeSearchTags(previousTags, {
+            add: item.searchTags,
+            remove: item.removeSearchTags,
+          });
+    const diff = diffSearchTags(previousTags, nextTags);
+    const changed = diff.changed;
+    if (changed) {
+      pendingUpdates.push({ app: matched, nextTags });
+    }
+    results.push({
+      input: ref,
+      packageName: matched.packageName,
+      slug: matched.slug,
+      status: changed ? "updated" : "unchanged",
+      before: previousTags,
+      after: nextTags,
+      added: diff.added,
+      removed: diff.removed,
+    });
+  }
+
+  if (!dryRun && pendingUpdates.length > 0) {
+    const now = new Date().toISOString();
+    for (const update of pendingUpdates) {
+      update.app.searchTags = update.nextTags;
+      update.app.updatedAt = now;
+      pushAudit(
+        state,
+        actor,
+        "app.search_tags.backfill",
+        "app",
+        update.app.packageName,
+        body.reason ?? null,
+      );
+    }
+  }
+
+  const response: BulkUpdateSearchTagsResponse = {
+    mode,
+    dryRun,
+    updatedCount: results.filter((r) => r.status === "updated").length,
+    unchangedCount: results.filter((r) => r.status === "unchanged").length,
+    notFoundCount: results.filter((r) => r.status === "not_found").length,
+    results,
+  };
+  return okJson(response);
 }
 
 function buildPublishBundle(
