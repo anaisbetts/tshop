@@ -34,9 +34,11 @@ import type {
   DeleteAssetResponse,
   DeleteCapabilityTagResponse,
   DeleteCategoryResponse,
+  DeleteCrashReportResponse,
   DeleteReleaseResponse,
   GetAppResponse,
   GetCategoryResponse,
+  GetCrashReportResponse,
   GetDegradeSettingsResponse,
   ListAlertsQuery,
   ListAlertsResponse,
@@ -49,6 +51,8 @@ import type {
   ListCategoriesResponse,
   ListCertsResponse,
   ListClientReleasesResponse,
+  ListCrashReportsQuery,
+  ListCrashReportsResponse,
   ListPublishHistoryQuery,
   ListPublishHistoryResponse,
   ListQuarantinedReleasesResponse,
@@ -675,6 +679,46 @@ export class AdminClient {
     );
   }
 
+  listCrashReports(
+    query: ListCrashReportsQuery = {},
+  ): Promise<ListCrashReportsResponse> {
+    return this.requestJson(
+      "GET",
+      ADMIN_PATHS.CRASH_REPORTS,
+      isListCrashReportsResponse,
+      undefined,
+      {
+        crashKind: query.crashKind,
+        channel: query.channel,
+        appVersionCode:
+          query.appVersionCode !== undefined
+            ? String(query.appVersionCode)
+            : undefined,
+        search: query.search,
+        since: query.since,
+        until: query.until,
+        limit: query.limit !== undefined ? String(query.limit) : undefined,
+        cursor: query.cursor !== undefined ? String(query.cursor) : undefined,
+      },
+    );
+  }
+
+  getCrashReport(id: number): Promise<GetCrashReportResponse> {
+    return this.requestJson(
+      "GET",
+      ADMIN_PATHS.crashReport(id),
+      isGetCrashReportResponse,
+    );
+  }
+
+  deleteCrashReport(id: number): Promise<DeleteCrashReportResponse> {
+    return this.requestJson(
+      "DELETE",
+      ADMIN_PATHS.crashReport(id),
+      isDeleteCrashReportResponse,
+    );
+  }
+
   listTokens(query: ListTokensQuery = {}): Promise<ListTokensResponse> {
     return this.requestJson(
       "GET",
@@ -1268,7 +1312,11 @@ function isRunGcResponse(value: unknown): value is RunGcResponse {
     (value.prunedBackupKeys === undefined ||
       Array.isArray(value.prunedBackupKeys)) &&
     (value.orphanedAssetKeys === undefined ||
-      Array.isArray(value.orphanedAssetKeys))
+      Array.isArray(value.orphanedAssetKeys)) &&
+    (value.prunedCrashReportsCount === undefined ||
+      typeof value.prunedCrashReportsCount === "number") &&
+    (value.prunedCrashReports === undefined ||
+      Array.isArray(value.prunedCrashReports))
   );
 }
 
@@ -1288,6 +1336,32 @@ function isListAlertsResponse(value: unknown): value is ListAlertsResponse {
 
 function isUpdateAlertResponse(value: unknown): value is UpdateAlertResponse {
   return isPlainRecord(value) && isPlainRecord(value.alert);
+}
+
+function isListCrashReportsResponse(
+  value: unknown,
+): value is ListCrashReportsResponse {
+  return (
+    isPlainRecord(value) &&
+    Array.isArray(value.crashReports) &&
+    typeof value.totalCount === "number"
+  );
+}
+
+function isGetCrashReportResponse(
+  value: unknown,
+): value is GetCrashReportResponse {
+  return isPlainRecord(value) && isPlainRecord(value.crashReport);
+}
+
+function isDeleteCrashReportResponse(
+  value: unknown,
+): value is DeleteCrashReportResponse {
+  return (
+    isPlainRecord(value) &&
+    value.deleted === true &&
+    typeof value.id === "number"
+  );
 }
 
 function isListTokensResponse(value: unknown): value is ListTokensResponse {

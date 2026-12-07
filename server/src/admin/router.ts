@@ -28,6 +28,10 @@ import {
 } from "./routes/categories";
 import { handleAppCertsCollection, handleRevokeAppCert } from "./routes/certs";
 import {
+  handleCrashReportItem,
+  handleCrashReportsCollection,
+} from "./routes/crash-reports";
+import {
   handleCatalogDump,
   handleCatalogRestore,
   handleDumpApk,
@@ -80,6 +84,7 @@ const CATEGORIES_PREFIX = "/api/admin/categories/";
 const CAPABILITY_TAGS_PREFIX = "/api/admin/capability-tags/";
 const CLIENT_RELEASES_PREFIX = "/api/admin/client-releases/";
 const ALERTS_PREFIX = "/api/admin/alerts/";
+const CRASH_REPORTS_PREFIX = "/api/admin/crash-reports/";
 const TOKENS_PREFIX = "/api/admin/tokens/";
 const PUBLISH_BACKUP_PREFIX = "/api/admin/publish/backup/";
 const DUMP_APK_PREFIX = "/api/admin/dump/apk/";
@@ -342,6 +347,25 @@ async function dispatchAdminRoute(
 
   if (pathname === ADMIN_PATHS.ALERTS) {
     return handleAlertsCollection(request, env);
+  }
+
+  if (pathname === ADMIN_PATHS.CRASH_REPORTS) {
+    return handleCrashReportsCollection(request, env);
+  }
+
+  if (pathname.startsWith(CRASH_REPORTS_PREFIX)) {
+    const rawId = pathname.slice(CRASH_REPORTS_PREFIX.length);
+    if (!rawId.includes("/")) {
+      const crashReportId = parsePositiveIntParam(rawId);
+      if (crashReportId === null) {
+        return adminError(
+          "bad_request",
+          `Invalid crash report id "${rawId}".`,
+          400,
+        );
+      }
+      return handleCrashReportItem(request, env, auth, crashReportId);
+    }
   }
 
   if (pathname === ADMIN_PATHS.DUMP) {

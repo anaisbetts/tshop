@@ -10,6 +10,7 @@ export type AdminRoute =
   | { name: "quarantine" }
   | { name: "publish" }
   | { name: "alerts" }
+  | { name: "crashes" }
   | { name: "audit" }
   | { name: "client-releases" }
   | { name: "system" };
@@ -47,6 +48,9 @@ export function parseAdminPath(pathname: string, search = ""): AdminRoute {
   }
   if (clean === "/alerts") {
     return { name: "alerts" };
+  }
+  if (clean === "/crashes") {
+    return { name: "crashes" };
   }
   if (clean === "/audit") {
     return { name: "audit" };

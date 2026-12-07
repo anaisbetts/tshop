@@ -112,6 +112,14 @@ void main() {
     await services.notifyUpdates(count: 2);
     await services.openInstallPermissionSettings();
     await services.requestNotificationPermission();
+    await services.configureCrashReporter(
+      serverBaseUrl: Uri.parse('https://tshop.dev'),
+      channel: 'dev',
+      userAgent: 'tShop/1.0.0',
+    );
+    expect(await services.captureLogcat(), LogcatCapture.empty);
+    expect(await services.readPendingCrashReport(), isNull);
+    await services.clearPendingCrashReport();
   });
 
   test('InstalledPackage exposes signingSha256s default and explicit', () {

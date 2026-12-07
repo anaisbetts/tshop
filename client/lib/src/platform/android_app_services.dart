@@ -310,6 +310,78 @@ final class AndroidAppServices implements AppServices {
       'android: requestNotificationPermission skipped until notifications land',
     );
   }
+
+  @override
+  Future<void> configureCrashReporter({
+    required Uri serverBaseUrl,
+    required String channel,
+    required String userAgent,
+  }) async {
+    try {
+      await _methodChannel.invokeMethod<void>(
+        'configureCrashReporter',
+        <String, Object?>{
+          'serverBaseUrl': serverBaseUrl.toString(),
+          'channel': channel,
+          'userAgent': userAgent,
+        },
+      );
+    } on PlatformException catch (error, stackTrace) {
+      talker.warning(
+        'android: configureCrashReporter failed',
+        error,
+        stackTrace,
+      );
+    }
+  }
+
+  @override
+  Future<LogcatCapture> captureLogcat() async {
+    try {
+      final raw = await _methodChannel.invokeMapMethod<String, Object?>(
+        'captureLogcat',
+      );
+      if (raw == null) {
+        return LogcatCapture.empty;
+      }
+      final output = raw['output'] is String ? raw['output']! as String : '';
+      final source = raw['source'] is String && (raw['source']! as String).isNotEmpty ? raw['source']! as String : 'none';
+      return LogcatCapture(output: output, source: source);
+    } on PlatformException catch (error, stackTrace) {
+      talker.warning('android: captureLogcat failed', error, stackTrace);
+      return LogcatCapture.empty;
+    }
+  }
+
+  @override
+  Future<Map<String, Object?>?> readPendingCrashReport() async {
+    try {
+      final raw = await _methodChannel.invokeMapMethod<String, Object?>(
+        'readPendingCrashReport',
+      );
+      return raw;
+    } on PlatformException catch (error, stackTrace) {
+      talker.warning(
+        'android: readPendingCrashReport failed',
+        error,
+        stackTrace,
+      );
+      return null;
+    }
+  }
+
+  @override
+  Future<void> clearPendingCrashReport() async {
+    try {
+      await _methodChannel.invokeMethod<void>('clearPendingCrashReport');
+    } on PlatformException catch (error, stackTrace) {
+      talker.warning(
+        'android: clearPendingCrashReport failed',
+        error,
+        stackTrace,
+      );
+    }
+  }
 }
 
 DeviceInfo _parseDeviceInfo(Map<String, Object?> raw) {
@@ -322,6 +394,9 @@ DeviceInfo _parseDeviceInfo(Map<String, Object?> raw) {
   final appPackageName = raw['appPackageName'] is String ? raw['appPackageName']! as String : '';
   final appVersionCode = (raw['appVersionCode'] as num?)?.toInt() ?? 0;
   final appVersionName = raw['appVersionName'] is String ? raw['appVersionName']! as String : '';
+  final deviceManufacturer = raw['deviceManufacturer'] is String ? raw['deviceManufacturer']! as String : '';
+  final deviceModel = raw['deviceModel'] is String ? raw['deviceModel']! as String : '';
+  final deviceBoard = raw['deviceBoard'] is String ? raw['deviceBoard']! as String : '';
   return DeviceInfo(
     supportedAbis: supportedAbis,
     sdkInt: sdkInt,
@@ -331,6 +406,9 @@ DeviceInfo _parseDeviceInfo(Map<String, Object?> raw) {
     appPackageName: appPackageName,
     appVersionCode: appVersionCode,
     appVersionName: appVersionName,
+    deviceManufacturer: deviceManufacturer,
+    deviceModel: deviceModel,
+    deviceBoard: deviceBoard,
   );
 }
 

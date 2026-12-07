@@ -6,6 +6,7 @@ const ADMIN_PAGE_PREFIX = "/admin/";
 const ADMIN_API_PREFIX = "/api/admin/";
 const AUTH_API_PREFIX = "/api/auth/";
 const AUTH_CLI_PATH = "/auth/cli";
+const CRASH_REPORTS_PATH = "/api/crash-reports";
 const NOT_FOUND_BODY = { error: "not_found" } as const;
 
 export default defineMiddleware(async (c, next) => {
@@ -25,6 +26,7 @@ export default defineMiddleware(async (c, next) => {
 export function isAdminOrAuthPath(pathname: string): boolean {
   return (
     pathname === AUTH_CLI_PATH ||
+    pathname === CRASH_REPORTS_PATH ||
     pathname.startsWith(ADMIN_API_PREFIX) ||
     pathname.startsWith(AUTH_API_PREFIX)
   );

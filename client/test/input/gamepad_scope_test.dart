@@ -270,4 +270,24 @@ final class _FakeHatAppServices implements AppServices {
 
   @override
   Future<void> requestNotificationPermission() => _delegate.requestNotificationPermission();
+
+  @override
+  Future<void> configureCrashReporter({
+    required Uri serverBaseUrl,
+    required String channel,
+    required String userAgent,
+  }) => _delegate.configureCrashReporter(
+    serverBaseUrl: serverBaseUrl,
+    channel: channel,
+    userAgent: userAgent,
+  );
+
+  @override
+  Future<LogcatCapture> captureLogcat() => _delegate.captureLogcat();
+
+  @override
+  Future<Map<String, Object?>?> readPendingCrashReport() => _delegate.readPendingCrashReport();
+
+  @override
+  Future<void> clearPendingCrashReport() => _delegate.clearPendingCrashReport();
 }

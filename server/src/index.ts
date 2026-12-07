@@ -1,3 +1,4 @@
+import { CRASH_REPORT_PATH } from "@tshop/shared";
 import { handleAdminRequest } from "./admin/router";
 import {
   adminCorsPreflightResponse,
@@ -8,6 +9,7 @@ import {
 } from "./http";
 import { handleInstallFailureRequest } from "./routes/analytics";
 import { handleApkRequest } from "./routes/apk";
+import { handlePublicCrashReport } from "./routes/crash-reports";
 import { handleStaticRequest } from "./routes/static";
 import type { Env } from "./types";
 
@@ -29,6 +31,7 @@ type RouteKind =
   | "apk"
   | "analytics"
   | "static"
+  | "crash_reports"
   | "admin"
   | "not_found";
 
@@ -44,6 +47,7 @@ export default {
     if (request.method === "OPTIONS") {
       switch (route) {
         case "admin":
+        case "crash_reports":
           return adminCorsPreflightResponse();
         case "analytics":
           return analyticsCorsPreflightResponse();
@@ -66,6 +70,8 @@ export default {
         return handleInstallFailureRequest(request, env, ctx);
       case "static":
         return handleStaticRequest(request, env);
+      case "crash_reports":
+        return handlePublicCrashReport(request, env);
       case "admin":
         return handleAdminRequest(request, env, ctx);
       case "not_found":
@@ -109,6 +115,9 @@ function classifyRoute(pathname: string): RouteKind {
     pathname.startsWith(STATS_PREFIX)
   ) {
     return "static";
+  }
+  if (pathname === CRASH_REPORT_PATH) {
+    return "crash_reports";
   }
   if (pathname === AUTH_CLI_PATH || pathname.startsWith(API_PREFIX)) {
     return "admin";

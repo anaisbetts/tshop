@@ -148,6 +148,22 @@ final class _FakeAppServices implements AppServices {
 
   @override
   Future<void> requestNotificationPermission() async {}
+
+  @override
+  Future<void> configureCrashReporter({
+    required Uri serverBaseUrl,
+    required String channel,
+    required String userAgent,
+  }) async {}
+
+  @override
+  Future<LogcatCapture> captureLogcat() async => LogcatCapture.empty;
+
+  @override
+  Future<Map<String, Object?>?> readPendingCrashReport() async => null;
+
+  @override
+  Future<void> clearPendingCrashReport() async {}
 }
 
 final class _FakeApkDownloader implements ApkDownloader {

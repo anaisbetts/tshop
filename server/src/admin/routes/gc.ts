@@ -1,11 +1,14 @@
 import type {
+  CrashKind,
   GcCandidate,
   GcClientReleaseCandidate,
+  GcPrunedCrashReport,
   GcPrunedRelease,
   ReleaseState,
   RunGcResponse,
 } from "@tshop/shared";
 import {
+  CRASH_REPORT_RETENTION_DAYS,
   isValidArtFilename,
   isValidIsoDate,
   isValidSha256,
@@ -41,6 +44,20 @@ const APP_RELEASES_KEEP_COUNT = 10;
 const CLIENT_RELEASES_KEEP_COUNT = 10;
 const CATALOG_SNAPSHOTS_KEEP_COUNT = 10;
 const BACKUP_DAYS_KEEP_COUNT = 30;
+const CRASH_REPORTS_GC_PREVIEW_LIMIT = 200;
+
+const SELECT_EXPIRED_CRASH_REPORTS_COUNT_SQL = `SELECT COUNT(*) AS count
+FROM crash_reports
+WHERE created_at <= ?`;
+
+const SELECT_EXPIRED_CRASH_REPORTS_PREVIEW_SQL = `SELECT id, crash_kind, error_summary, created_at
+FROM crash_reports
+WHERE created_at <= ?
+ORDER BY created_at ASC, id ASC
+LIMIT ?`;
+
+const DELETE_EXPIRED_CRASH_REPORTS_SQL = `DELETE FROM crash_reports
+WHERE created_at <= ?`;
 
 const SELECT_GC_CANDIDATES_SQL = `SELECT
   rv.id AS variant_id,
@@ -177,6 +194,13 @@ export interface AssetKeySourceRow {
   thumb_webp_sha256: string | null;
 }
 
+interface CrashReportGcDbRow {
+  id: number;
+  crash_kind: string;
+  error_summary: string;
+  created_at: string;
+}
+
 export async function handleRunGc(
   request: Request,
   env: AdminEnv,
@@ -200,6 +224,7 @@ export async function handleRunGc(
   const now = nowIso();
   const nowMs = Date.parse(now);
   const staleCutoff = addDaysIso(now, -STALE_CANDIDATE_GC_GRACE_DAYS);
+  const crashReportCutoff = addDaysIso(now, -CRASH_REPORT_RETENTION_DAYS);
   const candidateRows = await queryAll<GcCandidateDbRow>(
     env.CATALOG_DB,
     SELECT_GC_CANDIDATES_SQL,
@@ -258,6 +283,8 @@ export async function handleRunGc(
     prunedCatalogKeys,
     prunedBackupKeys,
     orphanedAssetKeys,
+    expiredCrashCountRow,
+    expiredCrashRows,
   ] = await Promise.all([
     findOrphanedApkKeys(
       env.APKS_BUCKET,
@@ -276,11 +303,30 @@ export async function handleRunGc(
       env.ASSETS_BUCKET,
       nowMs - ORPHAN_ASSET_GRACE_MS,
     ),
+    queryOne<{ count: number }>(
+      env.CATALOG_DB,
+      SELECT_EXPIRED_CRASH_REPORTS_COUNT_SQL,
+      [crashReportCutoff],
+    ),
+    queryAll<CrashReportGcDbRow>(
+      env.CATALOG_DB,
+      SELECT_EXPIRED_CRASH_REPORTS_PREVIEW_SQL,
+      [crashReportCutoff, CRASH_REPORTS_GC_PREVIEW_LIMIT],
+    ),
   ]);
   const prunedReleases = selectPrunableReleases(
     releaseRows,
     releaseIdsWithRemainingPresentVariants,
     staleCutoff,
+  );
+  const prunedCrashReportsCount = Number(expiredCrashCountRow?.count ?? 0);
+  const prunedCrashReports: Array<GcPrunedCrashReport> = expiredCrashRows.map(
+    (row) => ({
+      id: Number(row.id),
+      crashKind: normalizeCrashKind(row.crash_kind),
+      errorSummary: row.error_summary,
+      createdAt: row.created_at,
+    }),
   );
 
   if (dryRun) {
@@ -294,6 +340,8 @@ export async function handleRunGc(
       prunedCatalogKeys,
       prunedBackupKeys,
       orphanedAssetKeys,
+      prunedCrashReportsCount,
+      prunedCrashReports,
     };
     return adminJson(payload, 200);
   }
@@ -350,6 +398,12 @@ export async function handleRunGc(
     await env.ASSETS_BUCKET.delete(assetKey);
   }
 
+  if (prunedCrashReportsCount > 0) {
+    await executeSql(env.CATALOG_DB, DELETE_EXPIRED_CRASH_REPORTS_SQL, [
+      crashReportCutoff,
+    ]);
+  }
+
   await recordAuditLog(env.CATALOG_DB, {
     actor: auth.actor,
     action: "gc.run",
@@ -366,6 +420,7 @@ export async function handleRunGc(
       prunedCatalogKeys,
       prunedBackupKeys,
       deletedOrphanedAssetKeys: orphanedAssetKeys,
+      prunedCrashReportsCount,
     },
     createdAt: now,
   });
@@ -380,6 +435,8 @@ export async function handleRunGc(
     prunedCatalogKeys,
     prunedBackupKeys,
     orphanedAssetKeys,
+    prunedCrashReportsCount,
+    prunedCrashReports,
   };
   return adminJson(payload, 200);
 }
@@ -745,6 +802,18 @@ function shouldPruneReleaseRow(
       return false;
     default:
       return assertNever(state);
+  }
+}
+
+function normalizeCrashKind(raw: string): CrashKind {
+  switch (raw) {
+    case "flutter":
+    case "dart":
+    case "android":
+    case "unknown":
+      return raw;
+    default:
+      return "unknown";
   }
 }
 

@@ -453,7 +453,8 @@ class _PrivacyPolicyCard extends StatelessWidget {
           Text(
             'tShop counts completed APK downloads. On failed installs, it also records '
             'the failure reason with Android OS version and coarse build info. '
-            'No account, no device identifier, no crash reporter, no SDK phoning home.',
+            'No account, no device identifier, no automatic crash reporter, no SDK phoning home. '
+            'If tShop crashes, it asks before sending anything — crash reports are only sent when you choose Yes.',
             style: text.bodyMedium?.copyWith(color: tokens.ink, height: 1.35),
           ),
           LayoutBuilder(

@@ -97,6 +97,9 @@ void main() {
             'appPackageName': 'dev.anais.tshop.staging',
             'appVersionCode': 128,
             'appVersionName': '0.1.0-staging',
+            'deviceManufacturer': 'AYN',
+            'deviceModel': 'AYN Thor',
+            'deviceBoard': 'thor',
           };
         }
         return null;
@@ -114,6 +117,9 @@ void main() {
           appPackageName: 'dev.anais.tshop.staging',
           appVersionCode: 128,
           appVersionName: '0.1.0-staging',
+          deviceManufacturer: 'AYN',
+          deviceModel: 'AYN Thor',
+          deviceBoard: 'thor',
         ),
       );
       expect(recordedCalls.map((c) => c.method), ['deviceInfo']);
@@ -416,6 +422,58 @@ void main() {
         builtInDisconnected: true,
       ),
     ]);
+  });
+
+  test('crash reporter channel methods configure, capture root logcat, read, and clear pending crash', () async {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(_methodChannel, (
+      call,
+    ) async {
+      recordedCalls.add(call);
+      switch (call.method) {
+        case 'captureLogcat':
+          return <String, Object?>{
+            'output': '=== app logcat ===\nE/tShop: boom',
+            'source': 'pservice_root',
+          };
+        case 'readPendingCrashReport':
+          return <String, Object?>{
+            'crashKind': 'android',
+            'errorMessage': 'java.lang.RuntimeException: boom',
+            'logcatSource': 'pservice_root',
+          };
+        default:
+          return null;
+      }
+    });
+
+    await services.configureCrashReporter(
+      serverBaseUrl: Uri.parse('https://tshop.dev'),
+      channel: 'release',
+      userAgent: 'tShop/1.0.0 (Android)',
+    );
+    final logcat = await services.captureLogcat();
+    final pending = await services.readPendingCrashReport();
+    await services.clearPendingCrashReport();
+
+    expect(
+      logcat,
+      const LogcatCapture(
+        output: '=== app logcat ===\nE/tShop: boom',
+        source: 'pservice_root',
+      ),
+    );
+    expect(pending?['errorMessage'], 'java.lang.RuntimeException: boom');
+    expect(recordedCalls.map((c) => c.method), [
+      'configureCrashReporter',
+      'captureLogcat',
+      'readPendingCrashReport',
+      'clearPendingCrashReport',
+    ]);
+    expect(recordedCalls[0].arguments, {
+      'serverBaseUrl': 'https://tshop.dev',
+      'channel': 'release',
+      'userAgent': 'tShop/1.0.0 (Android)',
+    });
   });
 }
 

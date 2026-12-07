@@ -269,8 +269,66 @@ describe("tshop admin local Bun BFF server", () => {
     expect(overviewRes.status).toBe(200);
     const overview = (await overviewRes.json()) as {
       apps: { published: number };
+      crashReportsCount: number;
     };
     expect(overview.apps.published).toBe(1);
+    expect(overview.crashReportsCount).toBe(0);
+
+    // 2b. Proxy crash reports list, detail, and delete through /local-api/proxy/crash-reports.
+    state.crashReports.push({
+      id: 7,
+      crashKind: "flutter",
+      errorSummary: "StateError: Bad state",
+      errorMessage: "StateError: Bad state",
+      hasStackTrace: true,
+      hasLogcat: true,
+      logcatBytes: 24,
+      logcatSource: "pservice_root",
+      appVersionName: "0.3.0",
+      appVersionCode: 120,
+      appPackageName: "dev.anais.tshop",
+      channel: "release",
+      platform: "android",
+      androidSdkInt: 33,
+      deviceManufacturer: "AYN",
+      deviceModel: "AYN Thor",
+      deviceBoard: "kalama",
+      supportedAbis: ["arm64-v8a"],
+      hasPServiceBridge: true,
+      occurredAt: "2026-12-07T22:00:00Z",
+      createdAt: "2026-12-07T22:00:01Z",
+      stackTrace: "#0 main",
+      logcat: "=== app logcat ===\nboom",
+    });
+    const crashesRes = await fetch(
+      `${serverHandle.url}/local-api/proxy/crash-reports`,
+    );
+    expect(crashesRes.status).toBe(200);
+    const crashesJson = (await crashesRes.json()) as {
+      crashReports: Array<{ id: number; logcatSource: string }>;
+      totalCount: number;
+    };
+    expect(crashesJson.totalCount).toBe(1);
+    expect(crashesJson.crashReports[0]).toMatchObject({
+      id: 7,
+      logcatSource: "pservice_root",
+    });
+
+    const crashDetailRes = await fetch(
+      `${serverHandle.url}/local-api/proxy/crash-reports/7`,
+    );
+    expect(crashDetailRes.status).toBe(200);
+    const crashDetail = (await crashDetailRes.json()) as {
+      crashReport: { logcat: string };
+    };
+    expect(crashDetail.crashReport.logcat).toContain("boom");
+
+    const crashDeleteRes = await fetch(
+      `${serverHandle.url}/local-api/proxy/crash-reports/7`,
+      { method: "DELETE", headers: tokenHeaders },
+    );
+    expect(crashDeleteRes.status).toBe(200);
+    expect(state.crashReports).toHaveLength(0);
 
     // 3. Authenticated artwork proxy returns WebP bytes.
     const artRes = await fetch(

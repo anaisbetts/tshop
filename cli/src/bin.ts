@@ -22,7 +22,8 @@ import { handleAdmin } from "./commands/admin";
 import { handleApps } from "./commands/apps";
 import { handleAssets } from "./commands/assets";
 import { handleLogin, handleLogout, handleWhoami } from "./commands/auth";
-import { handleStore } from "./commands/ops";
+import { handleCrashes } from "./commands/crashes";
+import { handleGc, handleStore } from "./commands/ops";
 import { handlePublish } from "./commands/publish";
 import { handleReleases, prepareClientApkForUpload } from "./commands/releases";
 import { resolveConfigDir, resolveConnection } from "./config";
@@ -144,6 +145,12 @@ export async function runCli(
         return 0;
       case "publish":
         await handlePublish(ctx, commandArgs);
+        return 0;
+      case "crashes":
+        await handleCrashes(ctx, commandArgs);
+        return 0;
+      case "gc":
+        await handleGc(ctx, commandArgs);
         return 0;
       case "store":
         await handleStore(ctx, commandArgs, prepareClientApkForUpload);

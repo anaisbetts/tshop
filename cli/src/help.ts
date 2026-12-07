@@ -780,9 +780,10 @@ EXAMPLES:
   tshop store degrade on --reason "R2 egress incident"
   tshop store degrade off --reason "Incident resolved"`;
 
-const STORE_GC_HELP = `tshop store gc — Garbage-collect expired releases, client builds, and stale R2 objects
+const STORE_GC_HELP = `tshop gc / tshop store gc — Garbage-collect expired releases, crash reports, client builds, and stale R2 objects
 
 USAGE:
+  tshop gc [--dry-run]
   tshop store gc [--dry-run]
 
 DESCRIPTION:
@@ -797,13 +798,76 @@ DESCRIPTION:
     - Stale public/catalog/ snapshots beyond the last 10 publishes (+ pointer)
     - Old backups/<YYYY-MM-DD>/ snapshots beyond the latest 30 backup dates
     - Orphaned public/art/ and raw/ objects in ASSETS_BUCKET (>7d old)
+    - Voluntary crash reports older than 30 days in CATALOG_DB
 
 OPTIONS:
   --dry-run   Preview every eligible item without deleting anything.
 
 EXAMPLES:
-  tshop store gc --dry-run
-  tshop store gc`;
+  tshop gc --dry-run
+  tshop gc
+  tshop store gc --dry-run`;
+
+const CRASHES_HELP = `tshop crashes / tshop store crashes — Dump, inspect, and manage voluntary crash reports
+
+USAGE:
+  tshop crashes dump   [<out-path>] [options]
+  tshop crashes list   [options]
+  tshop crashes get    <id>
+  tshop crashes delete <id>
+
+DESCRIPTION:
+  Exports and inspects voluntary crash reports submitted to the tShop server,
+  including stack traces and AYN Thor root logcat output.
+
+  "tshop crashes dump" dumps either a specific time range (--since / --until)
+  or the entire crash_reports table when no time range is specified,
+  automatically paginating through all matching reports and fetching full
+  stack traces and logcat blobs.
+
+DUMP OUTPUT MODES:
+  - No output path (stdout):
+      Prints the full JSON dump envelope (or newline-delimited JSON with
+      --format jsonl) to stdout.
+  - File ending in .json (or --format json):
+      Writes a single JSON file containing metadata and all matching records.
+  - File ending in .jsonl/.ndjson (or --format jsonl):
+      Writes one full CrashReportRecord JSON object per line.
+  - Directory path (or --format dir):
+      Writes:
+        <dir>/manifest.json        Dump metadata and report index
+        <dir>/crash-reports.json   Full JSON array of all dumped reports
+        <dir>/reports/<id>-*.json  Per-report full JSON
+        <dir>/reports/<id>-*.log   Raw captured logcat (when present)
+        <dir>/reports/<id>-*.stack.txt  Stack trace (when present)
+
+OPTIONS (for "crashes dump" and "crashes list"):
+  --since <ts|date|dur>   Inclusive lower bound on createdAt (alias: --from).
+                          Accepts ISO-8601 (2026-12-01T00:00:00Z), YYYY-MM-DD,
+                          or relative duration (30m, 24h, 7d, 2w).
+  --until <ts|date|dur>   Inclusive upper bound on createdAt (alias: --to).
+                          Bare YYYY-MM-DD expands to end of UTC day (23:59:59.999Z).
+  --kind <kind>           Filter by crashKind: flutter | dart | android | unknown
+  --channel <channel>     Filter by release channel (dev, staging, release)
+  --version-code <int>    Filter by client appVersionCode
+  --search <text>         Substring search across summary, message, device, package
+
+ADDITIONAL OPTIONS (for "crashes dump"):
+  -o, --out <path>        Output file or directory (alternative to positional <out-path>)
+  --format <dir|json|jsonl>  Explicit output format (auto-detected from path by default)
+  --concurrency <n>       Parallel detail fetches (1-16, default: 4)
+
+ADDITIONAL OPTIONS (for "crashes list"):
+  --limit <n>             Maximum rows to display (positive int)
+
+EXAMPLES:
+  tshop crashes dump ./crash-dump
+  tshop crashes dump ./crash-dump --since 7d
+  tshop crashes dump --since 2026-12-01 --until 2026-12-07 -o ./dec-crashes.json
+  tshop crashes dump --since 24h --format jsonl > recent.jsonl
+  tshop crashes list --since 7d --kind android
+  tshop crashes get 42
+  tshop crashes delete 42`;
 
 const STORE_AUDIT_HELP = `tshop store audit — Query the Admin Worker audit log
 
@@ -937,10 +1001,10 @@ const PUBLISH_FULL_HELP = [
   PUBLISH_KEYS_HELP,
 ].join("\n\n");
 
-const STORE_FULL_HELP = `tshop store — Manage store-wide settings, categories, client releases, GC, audit log, alerts, tokens, and dump/restore
+const STORE_FULL_HELP = `tshop store — Manage store-wide settings, categories, client releases, GC, audit log, alerts, crashes, tokens, and dump/restore
 
 USAGE:
-  tshop store <status|categories|tags|client|degrade|gc|audit|alerts|tokens|dump|restore> [subcommand] [options]
+  tshop store <status|categories|tags|client|degrade|gc|audit|alerts|crashes|tokens|dump|restore> [subcommand] [options]
 
 SUBCOMMAND GROUPS:
   status                                  Show store overview metrics and unpublished status
@@ -948,9 +1012,10 @@ SUBCOMMAND GROUPS:
   tags      <list|add|set|remove>         Manage capability tag definitions
   client    <list|add|set-current>        Manage tShop client self-update releases
   degrade   <status|on|off>               View or toggle APK download degrade mode
-  gc        [--dry-run]                   Garbage-collect expired releases, client builds, and stale R2 objects
+  gc        [--dry-run]                   Garbage-collect expired releases, crash reports (>30d), client builds, and stale R2 objects
   audit     [--package <pkg>] [--limit N] Query the admin audit log
   alerts    <list|ack|resolve>            Triage anomaly and operational alerts
+  crashes   <dump|list|get|delete>        Dump and manage voluntary crash reports
   tokens    <list|revoke>                 List and revoke CLI bearer tokens
   dump      <dir> [options]               Incrementally dump catalog, analytics, images, and APKs
   restore   <dir> [options]               Restore a catalog dump into the target store
@@ -986,6 +1051,10 @@ ${STORE_AUDIT_HELP}
 ================================================================================
 
 ${STORE_ALERTS_HELP}
+
+================================================================================
+
+${CRASHES_HELP}
 
 ================================================================================
 
@@ -1094,6 +1163,16 @@ EXHAUSTIVE COMMAND TREE:
                                  --op [<url>] | --op-ref <op://...> | --op-item <item>]
     tshop publish keys verify   <pointer-url-or-file> [--pubkey <base64>]
 
+  CRASH REPORTS & GARBAGE COLLECTION ("tshop crashes --help", "tshop gc --help")
+    tshop crashes dump   [<out-path>] [--since <ts|date|dur>] [--until <ts|date|dur>]
+                         [--kind <k>] [--channel <c>] [--version-code <n>]
+                         [--search <text>] [--format dir|json|jsonl] [-o <path>]
+    tshop crashes list   [--since <ts|date|dur>] [--until <ts|date|dur>]
+                         [--kind <k>] [--channel <c>] [--search <text>] [--limit <n>]
+    tshop crashes get    <id>
+    tshop crashes delete <id>
+    tshop gc             [--dry-run]
+
   STORE SETTINGS & OPERATIONS ("tshop store --help" for full guide)
     tshop store status
     tshop store categories list
@@ -1118,6 +1197,7 @@ EXHAUSTIVE COMMAND TREE:
                                [--severity critical|warning|info] [--limit <n>]
     tshop store alerts ack     <alert-id>
     tshop store alerts resolve <alert-id>
+    tshop store crashes <dump|list|get|delete> ...
     tshop store tokens list    [--include-revoked]
     tshop store tokens revoke  <token-id>
     tshop store dump    <dir> [--from <prev-dir>] [--verify] [--prune]
@@ -1228,6 +1308,13 @@ const HELP_TOPICS = {
   "publish keys pubkey": PUBLISH_KEYS_HELP,
   "publish keys verify": PUBLISH_KEYS_HELP,
 
+  crashes: CRASHES_HELP,
+  "crashes dump": CRASHES_HELP,
+  "crashes list": CRASHES_HELP,
+  "crashes get": CRASHES_HELP,
+  "crashes delete": CRASHES_HELP,
+  gc: STORE_GC_HELP,
+
   store: STORE_FULL_HELP,
   "store status": STORE_STATUS_HELP,
   "store categories": STORE_CATEGORIES_HELP,
@@ -1255,6 +1342,11 @@ const HELP_TOPICS = {
   "store alerts list": STORE_ALERTS_HELP,
   "store alerts ack": STORE_ALERTS_HELP,
   "store alerts resolve": STORE_ALERTS_HELP,
+  "store crashes": CRASHES_HELP,
+  "store crashes dump": CRASHES_HELP,
+  "store crashes list": CRASHES_HELP,
+  "store crashes get": CRASHES_HELP,
+  "store crashes delete": CRASHES_HELP,
   "store tokens": STORE_TOKENS_HELP,
   "store tokens list": STORE_TOKENS_HELP,
   "store tokens revoke": STORE_TOKENS_HELP,
@@ -1332,12 +1424,14 @@ function isPureGroupTopic(topic: HelpTopic): boolean {
     topic === "apps keywords" ||
     topic === "apps releases" ||
     topic === "publish keys" ||
+    topic === "crashes" ||
     topic === "store" ||
     topic === "store categories" ||
     topic === "store tags" ||
     topic === "store client" ||
     topic === "store degrade" ||
     topic === "store alerts" ||
+    topic === "store crashes" ||
     topic === "store tokens"
   );
 }

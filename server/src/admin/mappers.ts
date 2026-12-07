@@ -14,10 +14,14 @@ import type {
   AssetKind,
   AuditLogRecord,
   CategoryId,
+  CrashKind,
+  CrashReportRecord,
+  CrashReportSummary,
   DegradeMode,
   JsonObject,
   JsonValue,
   Localized,
+  LogcatSource,
   OpsAlertRecord,
   PublishHistoryRecord,
   RehostMode,
@@ -233,6 +237,53 @@ export interface OpsAlertDbRow {
   emailed_at: string | null;
   created_at: string;
   resolved_at: string | null;
+}
+
+export interface CrashReportSummaryDbRow {
+  id: number;
+  crash_kind: CrashKind;
+  error_summary: string;
+  error_message: string;
+  has_stack_trace: number;
+  has_logcat: number;
+  logcat_bytes: number;
+  logcat_source: LogcatSource;
+  app_version_name: string | null;
+  app_version_code: number | null;
+  app_package_name: string | null;
+  channel: string | null;
+  platform: string;
+  android_sdk_int: number | null;
+  device_manufacturer: string | null;
+  device_model: string | null;
+  device_board: string | null;
+  supported_abis: string;
+  has_pservice_bridge: number;
+  occurred_at: string;
+  created_at: string;
+}
+
+export interface CrashReportDbRow {
+  id: number;
+  crash_kind: CrashKind;
+  error_summary: string;
+  error_message: string;
+  stack_trace: string | null;
+  logcat: string | null;
+  logcat_source: LogcatSource;
+  app_version_name: string | null;
+  app_version_code: number | null;
+  app_package_name: string | null;
+  channel: string | null;
+  platform: string;
+  android_sdk_int: number | null;
+  device_manufacturer: string | null;
+  device_model: string | null;
+  device_board: string | null;
+  supported_abis: string;
+  has_pservice_bridge: number;
+  occurred_at: string;
+  created_at: string;
 }
 
 interface StoreSettingsDbRow {
@@ -578,6 +629,70 @@ export function mapOpsAlertRow(row: OpsAlertDbRow): OpsAlertRecord {
     emailedAt: row.emailed_at,
     createdAt: row.created_at,
     resolvedAt: row.resolved_at,
+  };
+}
+
+export function mapCrashReportSummaryRow(
+  row: CrashReportSummaryDbRow,
+): CrashReportSummary {
+  return {
+    id: Number(row.id),
+    crashKind: row.crash_kind,
+    errorSummary: row.error_summary,
+    errorMessage: row.error_message,
+    hasStackTrace: Number(row.has_stack_trace) === 1,
+    hasLogcat: Number(row.has_logcat) === 1,
+    logcatBytes: Number(row.logcat_bytes),
+    logcatSource: row.logcat_source,
+    appVersionName: row.app_version_name,
+    appVersionCode:
+      row.app_version_code === null ? null : Number(row.app_version_code),
+    appPackageName: row.app_package_name,
+    channel: row.channel,
+    platform: row.platform,
+    androidSdkInt:
+      row.android_sdk_int === null ? null : Number(row.android_sdk_int),
+    deviceManufacturer: row.device_manufacturer,
+    deviceModel: row.device_model,
+    deviceBoard: row.device_board,
+    supportedAbis: parseStringArray(row.supported_abis),
+    hasPServiceBridge: Number(row.has_pservice_bridge) === 1,
+    occurredAt: row.occurred_at,
+    createdAt: row.created_at,
+  };
+}
+
+export function mapCrashReportRow(row: CrashReportDbRow): CrashReportRecord {
+  const stackTrace = row.stack_trace;
+  const logcat = row.logcat;
+  const logcatBytes =
+    logcat === null ? 0 : new TextEncoder().encode(logcat).byteLength;
+  return {
+    id: Number(row.id),
+    crashKind: row.crash_kind,
+    errorSummary: row.error_summary,
+    errorMessage: row.error_message,
+    hasStackTrace: stackTrace !== null && stackTrace.length > 0,
+    hasLogcat: logcat !== null && logcat.length > 0,
+    logcatBytes,
+    logcatSource: row.logcat_source,
+    appVersionName: row.app_version_name,
+    appVersionCode:
+      row.app_version_code === null ? null : Number(row.app_version_code),
+    appPackageName: row.app_package_name,
+    channel: row.channel,
+    platform: row.platform,
+    androidSdkInt:
+      row.android_sdk_int === null ? null : Number(row.android_sdk_int),
+    deviceManufacturer: row.device_manufacturer,
+    deviceModel: row.device_model,
+    deviceBoard: row.device_board,
+    supportedAbis: parseStringArray(row.supported_abis),
+    hasPServiceBridge: Number(row.has_pservice_bridge) === 1,
+    occurredAt: row.occurred_at,
+    createdAt: row.created_at,
+    stackTrace,
+    logcat,
   };
 }
 
