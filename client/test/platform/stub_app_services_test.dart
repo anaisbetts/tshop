@@ -61,6 +61,13 @@ void main() {
       },
     );
     expect(await services.metCapabilities(), demoDeviceCapabilities);
+    expect(
+      await services.controllerLayout(),
+      const ControllerLayoutInfo(
+        glyphMode: PadFaceGlyphMode.direct,
+        source: 'demo',
+      ),
+    );
     expect(await services.canRequestPackageInstalls(), isFalse);
   });
 
@@ -72,6 +79,7 @@ void main() {
     await services.cancelPendingConfirmation(packageName: 'org.example.app');
     expect(await services.installEvents.toList(), isEmpty);
     expect(await services.gamepadHatEvents.toList(), isEmpty);
+    expect(await services.controllerLayoutEvents.toList(), isEmpty);
   });
 
   test('install, uninstall, and open throw', () async {

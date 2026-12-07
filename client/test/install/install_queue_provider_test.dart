@@ -1529,6 +1529,9 @@ final class _FakeAppServices implements AppServices {
   Future<Set<String>> metCapabilities() async => const <String>{};
 
   @override
+  Future<ControllerLayoutInfo> controllerLayout() async => ControllerLayoutInfo.defaultDirect;
+
+  @override
   Future<bool> canRequestPackageInstalls() async => canRequestInstalls;
 
   @override
@@ -1557,6 +1560,9 @@ final class _FakeAppServices implements AppServices {
 
   @override
   Stream<GamepadHatEvent> get gamepadHatEvents => const Stream<GamepadHatEvent>.empty();
+
+  @override
+  Stream<ControllerLayoutInfo> get controllerLayoutEvents => const Stream<ControllerLayoutInfo>.empty();
 
   @override
   Future<void> enqueueInstall({

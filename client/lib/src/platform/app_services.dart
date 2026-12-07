@@ -14,6 +14,11 @@ const _stubDeviceInfo = DeviceInfo(
   hasPServiceBridge: false,
 );
 
+const _stubControllerLayout = ControllerLayoutInfo(
+  glyphMode: PadFaceGlyphMode.direct,
+  source: 'demo',
+);
+
 /// Hardware capabilities pretended by demo hosts (Linux, web, and other
 /// non-Android targets), matching an AYN Thor handheld.
 const Set<String> demoDeviceCapabilities = <String>{
@@ -250,6 +255,66 @@ final class InstallFailed extends InstallEvent {
       'message: $message, aborted: $aborted)';
 }
 
+/// How semantic Android face buttons (`A`/`B`/`X`/`Y`) map to the letters
+/// printed on the active controller's physical shell.
+enum PadFaceGlyphMode {
+  /// Semantic letters match the printed shell directly (`A` confirms, `B`
+  /// cancels, `X` secondary, `Y` search). Used on AYN/Moorechip handhelds in
+  /// Odin/Nintendo mode (`flip_button_layout == 0`) and on standard
+  /// Xbox/Android controllers.
+  direct,
+
+  /// Semantic letters are swapped relative to the printed shell (`B` confirms,
+  /// `A` cancels, `Y` secondary, `X` search). Used on AYN/Moorechip handhelds
+  /// in Xbox mode (`flip_button_layout == 1`) and external Nintendo Switch
+  /// controllers.
+  swapped,
+}
+
+/// Active controller layout snapshot reported by the host platform.
+@immutable
+final class ControllerLayoutInfo {
+  /// Creates a controller layout snapshot.
+  const ControllerLayoutInfo({
+    required this.glyphMode,
+    required this.source,
+    this.builtInDisconnected = false,
+  });
+
+  /// Default layout when no platform-specific remapping is active.
+  static const defaultDirect = ControllerLayoutInfo(
+    glyphMode: PadFaceGlyphMode.direct,
+    source: 'default',
+  );
+
+  /// Whether on-screen face-button glyphs render directly or swapped.
+  final PadFaceGlyphMode glyphMode;
+
+  /// Platform source tag (for example `moorechip-xbox`, `moorechip-nintendo`,
+  /// `external-standard`, `external-nintendo`, `default`, or `demo`).
+  final String source;
+
+  /// Whether a built-in Moorechip gamepad is currently in Disconnect mode.
+  final bool builtInDisconnected;
+
+  @override
+  bool operator ==(Object other) {
+    return identical(this, other) ||
+        (other is ControllerLayoutInfo &&
+            glyphMode == other.glyphMode &&
+            source == other.source &&
+            builtInDisconnected == other.builtInDisconnected);
+  }
+
+  @override
+  int get hashCode => Object.hash(glyphMode, source, builtInDisconnected);
+
+  @override
+  String toString() =>
+      'ControllerLayoutInfo(glyphMode: $glyphMode, source: $source, '
+      'builtInDisconnected: $builtInDisconnected)';
+}
+
 /// Quantized directional hat (`AXIS_HAT_X` / `AXIS_HAT_Y`) event from a
 /// gamepad d-pad.
 @immutable
@@ -296,6 +361,9 @@ abstract interface class AppServices {
   /// [demoDeviceCapabilities].
   Future<Set<String>> metCapabilities();
 
+  /// Active controller face-button glyph layout detected by the host.
+  Future<ControllerLayoutInfo> controllerLayout();
+
   /// Whether the app currently holds Android's "Install unknown apps" grant.
   Future<bool> canRequestPackageInstalls();
 
@@ -319,6 +387,9 @@ abstract interface class AppServices {
 
   /// Broadcast stream of Android gamepad `AXIS_HAT_X/Y` d-pad events.
   Stream<GamepadHatEvent> get gamepadHatEvents;
+
+  /// Broadcast stream of live controller layout changes from the host.
+  Stream<ControllerLayoutInfo> get controllerLayoutEvents;
 
   /// Enqueue a download and package install.
   Future<void> enqueueInstall({
@@ -385,6 +456,11 @@ final class StubAppServices implements AppServices {
   }
 
   @override
+  Future<ControllerLayoutInfo> controllerLayout() async {
+    return _stubControllerLayout;
+  }
+
+  @override
   Future<bool> canRequestPackageInstalls() async {
     talker.info('demo: install-unknown-apps permission is unavailable');
     return false;
@@ -414,6 +490,9 @@ final class StubAppServices implements AppServices {
 
   @override
   Stream<GamepadHatEvent> get gamepadHatEvents => const Stream<GamepadHatEvent>.empty();
+
+  @override
+  Stream<ControllerLayoutInfo> get controllerLayoutEvents => const Stream<ControllerLayoutInfo>.empty();
 
   @override
   Future<void> enqueueInstall({

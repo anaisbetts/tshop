@@ -176,6 +176,9 @@ final class _FakeHatAppServices implements AppServices {
   Future<Set<String>> metCapabilities() => _delegate.metCapabilities();
 
   @override
+  Future<ControllerLayoutInfo> controllerLayout() => _delegate.controllerLayout();
+
+  @override
   Future<bool> canRequestPackageInstalls() => _delegate.canRequestPackageInstalls();
 
   @override
@@ -195,6 +198,9 @@ final class _FakeHatAppServices implements AppServices {
 
   @override
   Stream<GamepadHatEvent> get gamepadHatEvents => _hatStream;
+
+  @override
+  Stream<ControllerLayoutInfo> get controllerLayoutEvents => _delegate.controllerLayoutEvents;
 
   @override
   Future<void> enqueueInstall({
