@@ -131,7 +131,7 @@ export interface Entry {
   name: Localized;
   publisher: string;
   category: CategoryId;
-  /** Matched by on-device search together with name, summary, and description. */
+  /** Hidden alias keywords matched by on-device search (e.g. console names like "gamecube", "wii", or fork names). */
   searchTags: Array<string>;
   summary: Localized;
   /** Paragraphs. */

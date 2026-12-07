@@ -47,6 +47,7 @@ export const ADMIN_PATHS = {
   AUTH_LOGOUT: "/api/auth/logout",
 
   APPS: "/api/admin/apps",
+  APPS_SEARCH_TAGS: "/api/admin/apps/search-tags",
   app: (packageName: string): string =>
     `/api/admin/apps/${encodeURIComponent(packageName)}`,
   appStatus: (packageName: string): string =>
@@ -427,7 +428,57 @@ export interface CreateAppRequest {
 export interface UpdateAppRequest extends Partial<
   Omit<CreateAppRequest, "packageName">
 > {
+  /** Incrementally merge alias keywords into existing searchTags (mutually exclusive with searchTags). */
+  addSearchTags?: Array<string>;
+  /** Incrementally remove alias keywords from existing searchTags (mutually exclusive with searchTags). */
+  removeSearchTags?: Array<string>;
   reason?: string;
+}
+
+export type SearchTagUpdateMode = "merge" | "replace";
+
+export type BulkSearchTagsStatus = "updated" | "unchanged" | "not_found";
+
+export interface BulkSearchTagsItem {
+  /** Android packageName or catalog slug. */
+  app: string;
+  /** Alias keywords to add (in merge mode) or set (in replace mode). */
+  searchTags?: Array<string>;
+  /** Alias keywords to remove (only allowed in merge mode). */
+  removeSearchTags?: Array<string>;
+}
+
+export interface BulkUpdateSearchTagsRequest {
+  mode?: SearchTagUpdateMode;
+  dryRun?: boolean;
+  reason?: string;
+  items: Array<BulkSearchTagsItem>;
+}
+
+export interface BulkSearchTagsResultItem {
+  input: string;
+  packageName: string | null;
+  slug: string | null;
+  status: BulkSearchTagsStatus;
+  before: Array<string>;
+  after: Array<string>;
+  added: Array<string>;
+  removed: Array<string>;
+}
+
+export interface SearchTagDiff {
+  added: Array<string>;
+  removed: Array<string>;
+  changed: boolean;
+}
+
+export interface BulkUpdateSearchTagsResponse {
+  dryRun: boolean;
+  mode: SearchTagUpdateMode;
+  updatedCount: number;
+  unchangedCount: number;
+  notFoundCount: number;
+  results: Array<BulkSearchTagsResultItem>;
 }
 
 export interface UpdateAppStatusRequest {
@@ -1298,6 +1349,59 @@ export function normalizeLocalizedStringArray(
     return { en: input };
   }
   return input;
+}
+
+export function normalizeSearchTags(
+  tags: ReadonlyArray<string>,
+): Array<string> {
+  const result: Array<string> = [];
+  const seen = new Set<string>();
+  for (const raw of tags) {
+    const normalized = raw.trim().replaceAll(/\s+/g, " ");
+    if (normalized.length === 0) {
+      continue;
+    }
+    const key = normalized.toLowerCase();
+    if (seen.has(key)) {
+      continue;
+    }
+    seen.add(key);
+    result.push(normalized);
+  }
+  return result;
+}
+
+export function mergeSearchTags(
+  existing: ReadonlyArray<string>,
+  changes: {
+    add?: ReadonlyArray<string>;
+    remove?: ReadonlyArray<string>;
+  },
+): Array<string> {
+  const removeSet = new Set(
+    normalizeSearchTags(changes.remove ?? []).map((tag) => tag.toLowerCase()),
+  );
+  const base = normalizeSearchTags(existing).filter(
+    (tag) => !removeSet.has(tag.toLowerCase()),
+  );
+  if (!changes.add || changes.add.length === 0) {
+    return base;
+  }
+  return normalizeSearchTags([...base, ...changes.add]);
+}
+
+export function diffSearchTags(
+  before: ReadonlyArray<string>,
+  after: ReadonlyArray<string>,
+): SearchTagDiff {
+  const beforeKeys = new Set(before.map((tag) => tag.toLowerCase()));
+  const afterKeys = new Set(after.map((tag) => tag.toLowerCase()));
+  const added = after.filter((tag) => !beforeKeys.has(tag.toLowerCase()));
+  const removed = before.filter((tag) => !afterKeys.has(tag.toLowerCase()));
+  const changed =
+    before.length !== after.length ||
+    before.some((tag, idx) => tag !== after[idx]);
+  return { added, removed, changed };
 }
 
 export function isAdminErrorBody(value: unknown): value is AdminApiErrorBody {

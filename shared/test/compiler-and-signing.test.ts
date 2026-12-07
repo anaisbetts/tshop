@@ -8,7 +8,10 @@ import {
   compileCatalog,
   compileCatalogFromBundle,
   derivePublicKeyBase64,
+  diffSearchTags,
   generateEd25519KeyPair,
+  mergeSearchTags,
+  normalizeSearchTags,
   sha256Hex,
   signPointer,
   verifyPointer,
@@ -492,6 +495,134 @@ describe("compileCatalog and compileCatalogFromBundle", () => {
     expect(signed.pointer.minClientVersionCode).toBe(3);
     expect(verifyPointer(signed.pointer, keyPair.publicKeyBase64)).toBe(true);
     expect(sha256Hex(signed.catalogBytes)).toBe(signed.catalogSha256);
+  });
+
+  it("normalizes, merges, diffs, and compiles hidden alias searchTags", () => {
+    expect(
+      normalizeSearchTags([
+        "  GameCube ",
+        "gamecube",
+        "Nintendo   Wii",
+        "",
+        "   ",
+        "gcn",
+        "NINTENDO WII",
+      ]),
+    ).toEqual(["GameCube", "Nintendo Wii", "gcn"]);
+
+    expect(
+      mergeSearchTags(["gamecube", "wii", "old-tag"], {
+        add: ["GCN", "GameCube", "nintendo"],
+        remove: ["OLD-TAG"],
+      }),
+    ).toEqual(["gamecube", "wii", "GCN", "nintendo"]);
+
+    expect(
+      diffSearchTags(
+        ["gamecube", "wii", "old"],
+        ["GameCube", "gcn", "nintendo"],
+      ),
+    ).toEqual({
+      added: ["gcn", "nintendo"],
+      removed: ["wii", "old"],
+      changed: true,
+    });
+
+    const bundle: PublishBundle = {
+      fetchedAt: "2026-11-30T12:00:00.000Z",
+      settings: {
+        mode: "normal",
+        normalApkBaseUrl: "https://apk.tshop.example",
+        degradeApkBaseUrl: "https://degrade.tshop.example",
+        statsUrl: "https://stats.tshop.example/",
+        pagesProject: null,
+        updatedBy: null,
+        updatedAt: null,
+      },
+      activeApkBaseUrl: "https://apk.tshop.example",
+      previousPublish: null,
+      apps: [
+        {
+          ...makeCompilerApp({
+            package_name: "org.dolphinemu.dolphinemu",
+            slug: "dolphin",
+            primary_category: "emulators",
+            search_tags: JSON.stringify([
+              " GameCube ",
+              "gamecube",
+              "wii",
+              "  ",
+              "gcn",
+            ]),
+            approved_release_id: 1,
+          }),
+          created_at: "2026-11-28T00:00:00.000Z",
+        },
+      ],
+      categories: [
+        {
+          id: "emulators",
+          name_i18n: JSON.stringify({ en: "Emulators" }),
+          description_i18n: null,
+          sort_order: 10,
+        },
+      ],
+      certs: [
+        {
+          package_name: "org.dolphinemu.dolphinemu",
+          sha256_fingerprint: CERT_SHA,
+        },
+      ],
+      capabilityTags: [],
+      releases: [
+        {
+          id: 1,
+          package_name: "org.dolphinemu.dolphinemu",
+          version_code: 10,
+          version_name: "5.0",
+          released_at: "2026-11-28T00:00:00.000Z",
+          changelog_i18n: null,
+          state: "approved",
+          variants_are_user_choice: 0,
+        },
+      ],
+      variants: [
+        {
+          release_id: 1,
+          sha256: APK_SHA_1,
+          size_bytes: 1111,
+          abis: JSON.stringify(["arm64-v8a"]),
+          min_sdk: 26,
+          target_sdk: 34,
+          label_i18n: null,
+          note_i18n: null,
+          upstream_url: "https://example.org/dolphin.apk",
+        },
+      ],
+      assets: [
+        {
+          package_name: "org.dolphinemu.dolphinemu",
+          kind: "icon",
+          sort_order: 0,
+          webp_sha256: ICON_SHA,
+          thumb_webp_sha256: null,
+          width: 512,
+          height: 512,
+        },
+      ],
+      currentClientRelease: null,
+      completions: [],
+      artFiles: [`${ICON_SHA}.webp`],
+    };
+
+    const compiled = compileCatalogFromBundle(bundle, {
+      generatedAt: "2026-11-30T12:00:00.000Z",
+    });
+    expect(compiled.catalog.entries[0]?.searchTags).toEqual([
+      "GameCube",
+      "wii",
+      "gcn",
+    ]);
   });
 });
 
