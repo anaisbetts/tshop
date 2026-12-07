@@ -299,6 +299,50 @@ describe("publish invariants", () => {
       ),
     ).toBe(true);
   });
+
+  it("rejects missing, relative, or non-http upstreamUrl on rehost variants and client releases", () => {
+    const input = createValidInvariantsInput();
+    const baseVariant = input.catalog.entries[0].release!.variants[0];
+
+    const badVariantResult = checkPublishInvariants({
+      ...input,
+      catalog: {
+        ...input.catalog,
+        entries: [
+          {
+            ...input.catalog.entries[0],
+            release: {
+              ...input.catalog.entries[0].release!,
+              variants: [
+                { ...baseVariant, upstreamUrl: "/apk/relative.apk" },
+                { ...baseVariant, upstreamUrl: "ftp://files.example/app.apk" },
+                { ...baseVariant, upstreamUrl: "   " },
+              ],
+            },
+          },
+          input.catalog.entries[1],
+        ],
+        client: {
+          ...input.catalog.client!,
+          upstreamUrl: "/apk/client.apk",
+        },
+      },
+    });
+
+    expect(badVariantResult.ok).toBe(false);
+    const variantViolations = badVariantResult.violations.filter(
+      (v) =>
+        v.invariant === "entry_completeness" &&
+        v.message.includes("invalid upstreamUrl"),
+    );
+    expect(variantViolations).toHaveLength(3);
+    const clientViolations = badVariantResult.violations.filter(
+      (v) =>
+        v.invariant === "catalog_schema" &&
+        v.message.includes("Client release upstreamUrl"),
+    );
+    expect(clientViolations).toHaveLength(1);
+  });
 });
 
 function createValidInvariantsInput(): PublishInvariantsInput {
