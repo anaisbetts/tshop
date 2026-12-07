@@ -401,6 +401,7 @@ Future<DetailTestHarness> pumpDetailApp(
   FakeApkDownloader? downloader,
   InstallQueueState? initialQueueState,
   bool isOffline = false,
+  bool privacyMode = false,
   List<CatalogCapabilityTag> capabilityTags = const <CatalogCapabilityTag>[],
   List<CatalogCategoryFrame>? categories,
   Brightness brightness = Brightness.light,
@@ -509,7 +510,12 @@ Future<DetailTestHarness> pumpDetailApp(
         tshopConfigProvider.overrideWithValue(
           TshopConfig(catalogBaseUrl: Uri.parse('http://127.0.0.1:8787')),
         ),
-        settingsStoreProvider.overrideWithValue(InMemorySettingsStore()),
+        settingsStoreProvider.overrideWithValue(
+          InMemorySettingsStore(initial: UserSettings(privacyMode: privacyMode)),
+        ),
+        initialUserSettingsProvider.overrideWithValue(
+          UserSettings(privacyMode: privacyMode),
+        ),
         appServicesProvider.overrideWithValue(effectiveServices),
         apkDownloaderProvider.overrideWithValue(effectiveDownloader),
         imageCacheProvider.overrideWithValue(cacheManager),

@@ -256,6 +256,22 @@ final class ResolvedAppState {
   /// Whether the device is missing one or more required capabilities.
   bool get hasUnmetCapabilities => unmetCapabilities.isNotEmpty;
 
+  /// Whether installing or updating this app is blocked in Privacy Mode
+  /// because no compatible variant points directly to an `.apk` upstream URL.
+  bool isBlockedByPrivacyMode({required bool privacyMode}) {
+    if (!privacyMode) {
+      return false;
+    }
+    if (needsUserChoice && compatibleVariants.length > 1) {
+      return !compatibleVariants.any((variant) => variant.supportsPrivacyModeDownload);
+    }
+    final variant = selectedVariant;
+    if (variant == null) {
+      return false;
+    }
+    return !variant.supportsPrivacyModeDownload;
+  }
+
   /// Whether the installed version code is strictly ahead of the catalog
   /// release while carrying a trusted signing certificate.
   bool get isDeviceAhead {

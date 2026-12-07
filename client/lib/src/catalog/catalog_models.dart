@@ -396,6 +396,12 @@ class CatalogEntry {
           variant.upstreamUrl,
         );
       }
+      if (!parsed.path.toLowerCase().endsWith('.apk')) {
+        throw FormatException(
+          'Upstream download is not a direct APK.',
+          variant.upstreamUrl,
+        );
+      }
       return parsed;
     }
     final resolvedBase = catalogBaseUrl.resolve(apkBaseUrl);
@@ -892,6 +898,16 @@ class CatalogVariant {
 
   /// Direct upstream URL used when Privacy Mode is enabled.
   final String upstreamUrl;
+
+  /// Whether [upstreamUrl] is an absolute `http(s)` URL ending in `.apk`
+  /// (case-insensitive) and can be installed directly in Privacy Mode.
+  bool get supportsPrivacyModeDownload {
+    final parsed = Uri.tryParse(upstreamUrl.trim());
+    if (parsed == null || (parsed.scheme != 'https' && parsed.scheme != 'http') || parsed.host.isEmpty) {
+      return false;
+    }
+    return parsed.path.toLowerCase().endsWith('.apk');
+  }
 
   @override
   bool operator ==(Object other) {

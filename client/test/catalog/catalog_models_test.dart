@@ -137,7 +137,26 @@ void main() {
         Uri.parse(variant.upstreamUrl),
       );
 
-      for (final badUrl in <String>['', '   ', '/apk/foo.apk', 'file:///tmp/app.apk']) {
+      expect(variant.supportsPrivacyModeDownload, isTrue);
+
+      final uppercaseApkWithQuery = CatalogVariant(
+        sha256: variant.sha256,
+        sizeBytes: variant.sizeBytes,
+        abis: variant.abis,
+        minSdk: variant.minSdk,
+        targetSdk: variant.targetSdk,
+        upstreamUrl: 'https://github.com/anaisbetts/thor-wayfinder/releases/v2.1.0.APK?download=1',
+      );
+      expect(uppercaseApkWithQuery.supportsPrivacyModeDownload, isTrue);
+
+      for (final badUrl in <String>[
+        '',
+        '   ',
+        '/apk/foo.apk',
+        'file:///tmp/app.apk',
+        'https://github.com/HighDrexler/RACiT/releases/download/v1.2/RACiT_Android_0.2.zip',
+        'https://example.com/release/app.tar.gz',
+      ]) {
         final badVariant = CatalogVariant(
           sha256: variant.sha256,
           sizeBytes: variant.sizeBytes,
@@ -146,6 +165,7 @@ void main() {
           targetSdk: variant.targetSdk,
           upstreamUrl: badUrl,
         );
+        expect(badVariant.supportsPrivacyModeDownload, isFalse);
         expect(
           () => entry.apkDownloadUri(
             catalogBaseUrl: base,

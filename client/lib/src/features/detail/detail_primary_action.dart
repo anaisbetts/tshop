@@ -10,6 +10,8 @@ import 'package:tshop/src/theme/widgets/tshop_button.dart';
 const String _offlineExplainer = "You're offline. Browsing still works from the saved catalog.";
 const String _installPermissionExplainer = 'Allow tShop to install unknown apps, then retry.';
 const String _otherSourceExplainer = 'Signed by someone else. Uninstall it so tShop can manage updates.';
+const String _privacyModeNonApkExplainer = "Can't install in Privacy Mode: upstream download is not an APK.";
+const String _privacyModeNonApkUpdateExplainer = "Can't update in Privacy Mode: upstream download is not an APK.";
 const double _wideMaxWidth = 300;
 const double _compactExpandedButtonMaxWidth = 260;
 const double _explainerCollapseCutoff = 0.45;
@@ -32,6 +34,7 @@ class DetailPrimaryAction extends StatelessWidget {
     required this.onUninstallOtherSource,
     required this.onGoToPublisher,
     super.key,
+    this.privacyMode = false,
     this.compact = false,
     this.collapseProgress = 0,
   });
@@ -41,6 +44,9 @@ class DetailPrimaryAction extends StatelessWidget {
 
   /// Whether the client currently has network connectivity.
   final bool online;
+
+  /// Whether Privacy Mode is currently enabled.
+  final bool privacyMode;
 
   /// Whether gamepad focus currently rests on this primary action.
   final bool focused;
@@ -180,6 +186,7 @@ class DetailPrimaryAction extends StatelessWidget {
     final entry = appState.entry;
     final task = appState.activeTask;
     final selectedVariant = appState.selectedVariant;
+    final blockedByPrivacyMode = appState.isBlockedByPrivacyMode(privacyMode: privacyMode);
 
     switch (appState.status) {
       case AppCatalogStatus.landing:
@@ -196,6 +203,13 @@ class DetailPrimaryAction extends StatelessWidget {
             focused: focused,
           );
         }
+        if (blockedByPrivacyMode) {
+          return TshopButton(
+            label: 'Install',
+            tone: TshopButtonTone.disabled,
+            focused: focused,
+          );
+        }
         return TshopButton(
           label: 'Install',
           sub: selectedVariant == null ? null : formatByteSize(selectedVariant.sizeBytes),
@@ -206,6 +220,13 @@ class DetailPrimaryAction extends StatelessWidget {
         if (!online) {
           return TshopButton(
             label: 'Install when online',
+            tone: TshopButtonTone.disabled,
+            focused: focused,
+          );
+        }
+        if (blockedByPrivacyMode) {
+          return TshopButton(
+            label: 'Update',
             tone: TshopButtonTone.disabled,
             focused: focused,
           );
@@ -295,6 +316,7 @@ class DetailPrimaryAction extends StatelessWidget {
   _Explainer? _resolveExplainer() {
     final entry = appState.entry;
     final task = appState.activeTask;
+    final blockedByPrivacyMode = appState.isBlockedByPrivacyMode(privacyMode: privacyMode);
     final unmetWarning = unmetCapabilityLabels.isEmpty
         ? null
         : "Needs ${unmetCapabilityLabels.join(', ')}. "
@@ -311,6 +333,9 @@ class DetailPrimaryAction extends StatelessWidget {
         if (!online) {
           return const _Explainer(text: _offlineExplainer);
         }
+        if (blockedByPrivacyMode) {
+          return const _Explainer(text: _privacyModeNonApkExplainer);
+        }
         if (unmetWarning != null) {
           return _Explainer(text: unmetWarning, isWarning: true);
         }
@@ -318,6 +343,9 @@ class DetailPrimaryAction extends StatelessWidget {
       case AppCatalogStatus.updateAvailable:
         if (!online) {
           return const _Explainer(text: _offlineExplainer);
+        }
+        if (blockedByPrivacyMode) {
+          return const _Explainer(text: _privacyModeNonApkUpdateExplainer);
         }
         if (unmetWarning != null) {
           return _Explainer(text: unmetWarning, isWarning: true);

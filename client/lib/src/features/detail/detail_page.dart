@@ -136,6 +136,7 @@ class DetailPage extends HookConsumerWidget {
     final appState = ref.watch(resolvedAppStateProvider(packageName));
     final libraryCount = ref.watch(libraryBadgeCountProvider);
     final cacheManager = ref.watch(imageCacheProvider);
+    final privacyMode = ref.watch(privacyModeProvider);
 
     final catalogState = catalogAsync.value;
     final online = !(catalogState?.isOffline ?? false);
@@ -249,9 +250,10 @@ class DetailPage extends HookConsumerWidget {
       capabilityDefs,
     );
     final canUninstall = _isInstalledStatus(appState.status);
+    final blockedByPrivacyMode = appState.isBlockedByPrivacyMode(privacyMode: privacyMode);
 
     void handleInstallOrUpdate() {
-      if (!online) {
+      if (!online || blockedByPrivacyMode) {
         return;
       }
       if (appState.needsUserChoice && appState.compatibleVariants.length > 1) {
@@ -396,13 +398,16 @@ class DetailPage extends HookConsumerWidget {
     }
 
     final activeFocus = focus.value;
+    final primaryActionDisabledByPrivacyMode =
+        blockedByPrivacyMode && (appState.status == AppCatalogStatus.available || appState.status == AppCatalogStatus.updateAvailable);
     final leftLegend = <LegendItem>[
-      switch (activeFocus) {
-        DetailFocusPrimaryAction() => LegendItem(
+      ?switch (activeFocus) {
+        DetailFocusPrimaryAction() when !primaryActionDisabledByPrivacyMode => LegendItem(
           button: PadButton.a,
           label: 'Select',
           onTap: activatePrimaryAction,
         ),
+        DetailFocusPrimaryAction() => null,
         DetailFocusScreenshot(:final index) => LegendItem(
           button: PadButton.a,
           label: 'View',
@@ -467,6 +472,7 @@ class DetailPage extends HookConsumerWidget {
                                 appName: appName,
                                 categoryLabel: categoryLabel,
                                 online: online,
+                                privacyMode: privacyMode,
                                 compact: compact,
                                 actionFocused: focus.value is DetailFocusPrimaryAction && !choosingVariant.value,
                                 unmetCapabilityLabels: unmetCapabilityLabels,
@@ -556,6 +562,7 @@ class DetailPage extends HookConsumerWidget {
                   child: VariantChoiceDialog(
                     appName: appName,
                     variants: appState.compatibleVariants,
+                    privacyMode: privacyMode,
                     onSelected: (variant) {
                       choosingVariant.value = false;
                       unawaited(
@@ -579,6 +586,7 @@ class _DetailHeaderSliverDelegate extends SliverPersistentHeaderDelegate {
     required this.appName,
     required this.categoryLabel,
     required this.online,
+    required this.privacyMode,
     required this.compact,
     required this.actionFocused,
     required this.unmetCapabilityLabels,
@@ -596,6 +604,7 @@ class _DetailHeaderSliverDelegate extends SliverPersistentHeaderDelegate {
   final String appName;
   final String categoryLabel;
   final bool online;
+  final bool privacyMode;
   final bool compact;
   final bool actionFocused;
   final List<String> unmetCapabilityLabels;
@@ -764,6 +773,7 @@ class _DetailHeaderSliverDelegate extends SliverPersistentHeaderDelegate {
     final primaryAction = DetailPrimaryAction(
       appState: appState,
       online: online,
+      privacyMode: privacyMode,
       focused: actionFocused,
       unmetCapabilityLabels: unmetCapabilityLabels,
       onInstallOrUpdate: onInstallOrUpdate,
@@ -959,6 +969,7 @@ class _DetailHeaderSliverDelegate extends SliverPersistentHeaderDelegate {
         appName != oldDelegate.appName ||
         categoryLabel != oldDelegate.categoryLabel ||
         online != oldDelegate.online ||
+        privacyMode != oldDelegate.privacyMode ||
         compact != oldDelegate.compact ||
         actionFocused != oldDelegate.actionFocused ||
         !listEquals(unmetCapabilityLabels, oldDelegate.unmetCapabilityLabels) ||
