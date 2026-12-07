@@ -53,6 +53,9 @@ final class DeviceInfo {
     this.appPackageName = '',
     this.appVersionCode = 0,
     this.appVersionName = '',
+    this.deviceManufacturer = '',
+    this.deviceModel = '',
+    this.deviceBoard = '',
   });
 
   /// Supported Android ABIs in preference order (for example `arm64-v8a`).
@@ -74,6 +77,15 @@ final class DeviceInfo {
   /// Android `versionName` of the running tShop build (empty when unknown).
   final String appVersionName;
 
+  /// Hardware manufacturer (`Build.MANUFACTURER`), empty when unknown.
+  final String deviceManufacturer;
+
+  /// Hardware model (`Build.MODEL`), empty when unknown.
+  final String deviceModel;
+
+  /// Hardware board (`Build.BOARD`), empty when unknown.
+  final String deviceBoard;
+
   @override
   bool operator ==(Object other) {
     return identical(this, other) ||
@@ -83,7 +95,10 @@ final class DeviceInfo {
             hasPServiceBridge == other.hasPServiceBridge &&
             appPackageName == other.appPackageName &&
             appVersionCode == other.appVersionCode &&
-            appVersionName == other.appVersionName);
+            appVersionName == other.appVersionName &&
+            deviceManufacturer == other.deviceManufacturer &&
+            deviceModel == other.deviceModel &&
+            deviceBoard == other.deviceBoard);
   }
 
   @override
@@ -94,6 +109,9 @@ final class DeviceInfo {
     appPackageName,
     appVersionCode,
     appVersionName,
+    deviceManufacturer,
+    deviceModel,
+    deviceBoard,
   );
 
   @override
@@ -101,7 +119,39 @@ final class DeviceInfo {
       'DeviceInfo(supportedAbis: $supportedAbis, sdkInt: $sdkInt, '
       'hasPServiceBridge: $hasPServiceBridge, '
       'appPackageName: $appPackageName, appVersionCode: $appVersionCode, '
-      'appVersionName: $appVersionName)';
+      'appVersionName: $appVersionName, '
+      'deviceManufacturer: $deviceManufacturer, deviceModel: $deviceModel, '
+      'deviceBoard: $deviceBoard)';
+}
+
+/// Result of capturing native logcat output on the host device.
+@immutable
+final class LogcatCapture {
+  /// Creates a captured logcat snapshot.
+  const LogcatCapture({
+    required this.output,
+    required this.source,
+  });
+
+  /// Empty capture used when native logcat is unavailable.
+  static const empty = LogcatCapture(output: '', source: 'none');
+
+  /// Captured logcat text (empty when unavailable).
+  final String output;
+
+  /// Origin of [output]: `pservice_root`, `app_logcat`, `talker`, or `none`.
+  final String source;
+
+  @override
+  bool operator ==(Object other) {
+    return identical(this, other) || (other is LogcatCapture && output == other.output && source == other.source);
+  }
+
+  @override
+  int get hashCode => Object.hash(output, source);
+
+  @override
+  String toString() => 'LogcatCapture(source: $source, length: ${output.length})';
 }
 
 /// A package present on the device, as Library and tile marks need it.
@@ -411,6 +461,22 @@ abstract interface class AppServices {
 
   /// Request notification permission.
   Future<void> requestNotificationPermission();
+
+  /// Persists server URL, channel, and user-agent for native crash reporting.
+  Future<void> configureCrashReporter({
+    required Uri serverBaseUrl,
+    required String channel,
+    required String userAgent,
+  });
+
+  /// Captures logcat output on Android, preferring AYN Thor root (`PServiceBridge`).
+  Future<LogcatCapture> captureLogcat();
+
+  /// Reads any pending native crash report captured before process termination.
+  Future<Map<String, Object?>?> readPendingCrashReport();
+
+  /// Deletes any persisted pending native crash report from disk.
+  Future<void> clearPendingCrashReport();
 }
 
 /// Binds device services for this process.
@@ -526,6 +592,24 @@ final class StubAppServices implements AppServices {
   Future<void> requestNotificationPermission() async {
     talker.info('demo: skipped notification permission');
   }
+
+  @override
+  Future<void> configureCrashReporter({
+    required Uri serverBaseUrl,
+    required String channel,
+    required String userAgent,
+  }) async {
+    talker.debug('demo: skipped configureCrashReporter($serverBaseUrl, $channel)');
+  }
+
+  @override
+  Future<LogcatCapture> captureLogcat() async => LogcatCapture.empty;
+
+  @override
+  Future<Map<String, Object?>?> readPendingCrashReport() async => null;
+
+  @override
+  Future<void> clearPendingCrashReport() async {}
 
   Never _refuse(String action, String detail) {
     talker.warning('demo: refused $action ($detail)');

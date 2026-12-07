@@ -14,6 +14,7 @@ import {
   IconAlertTriangle,
   IconApps,
   IconBell,
+  IconBug,
   IconCheck,
   IconCloudUpload,
   IconRefresh,
@@ -136,7 +137,7 @@ export function OverviewScreen({
         </Alert>
       ) : null}
 
-      <SimpleGrid cols={{ base: 1, sm: 2, lg: 4 }} spacing="md">
+      <SimpleGrid cols={{ base: 1, sm: 2, lg: 5 }} spacing="md">
         <Card withBorder padding="lg" radius="md">
           <Group justify="space-between" mb="xs">
             <Text size="xs" c="dimmed" tt="uppercase" fw={700}>
@@ -232,6 +233,35 @@ export function OverviewScreen({
                   </Badge>
                 ) : null}
               </Group>
+            </>
+          )}
+        </Card>
+
+        <Card
+          withBorder
+          padding="lg"
+          radius="md"
+          style={{ cursor: "pointer" }}
+          onClick={() => navigateTo("/crashes")}
+        >
+          <Group justify="space-between" mb="xs">
+            <Text size="xs" c="dimmed" tt="uppercase" fw={700}>
+              Crash Reports
+            </Text>
+            <IconBug size={18} />
+          </Group>
+          {overviewQuery.isLoading ? (
+            <Skeleton h={34} />
+          ) : (
+            <>
+              <Text fz={28} fw={700}>
+                {overview?.crashReportsCount ?? 0}
+              </Text>
+              <Text size="xs" c="dimmed" mt="xs">
+                {(overview?.crashReportsCount ?? 0) > 0
+                  ? "Click to inspect crash logs"
+                  : "No crashes reported"}
+              </Text>
             </>
           )}
         </Card>

@@ -18,6 +18,7 @@ import { notifications } from "@mantine/notifications";
 import {
   IconApps,
   IconBell,
+  IconBug,
   IconCategory,
   IconCloudUpload,
   IconDeviceMobileUp,
@@ -45,6 +46,7 @@ import { AuditLogScreen } from "./screens/AuditLogScreen";
 import { CapabilityTagsScreen } from "./screens/CapabilityTagsScreen";
 import { CategoriesScreen } from "./screens/CategoriesScreen";
 import { ClientReleasesScreen } from "./screens/ClientReleasesScreen";
+import { CrashReportsScreen } from "./screens/CrashReportsScreen";
 import { NewAppScreen } from "./screens/NewAppScreen";
 import { OverviewScreen } from "./screens/OverviewScreen";
 import { PublishScreen } from "./screens/PublishScreen";
@@ -141,6 +143,7 @@ export function App() {
 
   const quarantinedCount = overviewQuery.data?.quarantinedReleasesCount ?? 0;
   const openAlertsCount = overviewQuery.data?.openAlerts.total ?? 0;
+  const crashReportsCount = overviewQuery.data?.crashReportsCount ?? 0;
 
   const go = (path: string) => {
     navigateTo(path);
@@ -285,6 +288,19 @@ export function App() {
             onClick={() => go("/alerts")}
           />
           <NavLink
+            label="Crash Reports"
+            leftSection={<IconBug size={16} />}
+            active={route.name === "crashes"}
+            rightSection={
+              crashReportsCount > 0 ? (
+                <Badge size="xs" color="red" circle>
+                  {crashReportsCount}
+                </Badge>
+              ) : null
+            }
+            onClick={() => go("/crashes")}
+          />
+          <NavLink
             label="Audit Log"
             leftSection={<IconHistory size={16} />}
             active={route.name === "audit"}
@@ -345,6 +361,8 @@ function renderScreen(
       return <PublishScreen session={session} />;
     case "alerts":
       return <AlertsScreen />;
+    case "crashes":
+      return <CrashReportsScreen />;
     case "audit":
       return <AuditLogScreen />;
     case "client-releases":

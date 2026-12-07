@@ -1,3 +1,4 @@
+import { CRASH_REPORT_PATH } from "@tshop/shared";
 import { handleAdminRequest } from "./admin/router";
 import {
   adminCorsPreflightResponse,
@@ -6,6 +7,7 @@ import {
   methodNotAllowedResponse,
 } from "./http";
 import { handleApkRequest } from "./routes/apk";
+import { handlePublicCrashReport } from "./routes/crash-reports";
 import { handleStaticRequest } from "./routes/static";
 import type { Env } from "./types";
 
@@ -21,7 +23,13 @@ const STATS_PREFIX = "/stats/";
 const AUTH_CLI_PATH = "/auth/cli";
 const API_PREFIX = "/api/";
 
-type RouteKind = "health" | "apk" | "static" | "admin" | "not_found";
+type RouteKind =
+  | "health"
+  | "apk"
+  | "static"
+  | "crash_reports"
+  | "admin"
+  | "not_found";
 
 export default {
   async fetch(
@@ -33,7 +41,7 @@ export default {
     const route = classifyRoute(url.pathname);
 
     if (request.method === "OPTIONS") {
-      return route === "admin"
+      return route === "admin" || route === "crash_reports"
         ? adminCorsPreflightResponse()
         : corsPreflightResponse();
     }
@@ -45,6 +53,8 @@ export default {
         return handleApkRequest(request, env, ctx);
       case "static":
         return handleStaticRequest(request, env);
+      case "crash_reports":
+        return handlePublicCrashReport(request, env);
       case "admin":
         return handleAdminRequest(request, env, ctx);
       case "not_found":
@@ -85,6 +95,9 @@ function classifyRoute(pathname: string): RouteKind {
     pathname.startsWith(STATS_PREFIX)
   ) {
     return "static";
+  }
+  if (pathname === CRASH_REPORT_PATH) {
+    return "crash_reports";
   }
   if (pathname === AUTH_CLI_PATH || pathname.startsWith(API_PREFIX)) {
     return "admin";

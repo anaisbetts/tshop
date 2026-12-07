@@ -168,6 +168,7 @@ const NON_PUBLISH_AUDIT_MUTATION_ACTIONS = new Set([
   "auth.cli_token_revoked",
   "gc.run",
   "alert.update",
+  "crash_report.delete",
 ]);
 
 interface CliTokenListDbRow {
@@ -192,6 +193,7 @@ export async function handleOverview(
     appCounts,
     quarantinedRow,
     alertCounts,
+    crashReportsRow,
     latestPublishRow,
     latestAuditRows,
   ] = await Promise.all([
@@ -206,6 +208,10 @@ export async function handleOverview(
     queryAll<{ severity: string; count: number }>(
       env.CATALOG_DB,
       "SELECT severity, COUNT(*) AS count FROM ops_alerts WHERE status != 'resolved' GROUP BY severity",
+    ),
+    queryOne<{ count: number }>(
+      env.CATALOG_DB,
+      "SELECT COUNT(*) AS count FROM crash_reports",
     ),
     queryOne<PublishHistoryDbRow>(
       env.CATALOG_DB,
@@ -274,6 +280,7 @@ export async function handleOverview(
     latestPublish,
     latestMutationAt,
     hasUnpublishedChanges,
+    crashReportsCount: Number(crashReportsRow?.count ?? 0),
   };
   return adminJson(payload, 200);
 }

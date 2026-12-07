@@ -14,6 +14,11 @@ private const val TRANSACT_EXEC = 0
 private const val FAIL_BACKOFF_MS = 10_000L
 private const val SCRIPT_PREFIX = "tshop_pservice_"
 private const val SCRIPT_SUFFIX = ".sh"
+private const val LOGCAT_PREFIX = "tshop_logcat_"
+private const val LOGCAT_SUFFIX = ".log"
+private const val DEFAULT_LOGCAT_MAX_LINES = 1000
+private const val DEFAULT_CRASH_BUFFER_LINES = 300
+private const val DEFAULT_LOGCAT_MAX_BYTES = 180_000
 private const val OK_MARKER = "OK"
 private const val ERR_PREFIX = "ERR:"
 
@@ -167,6 +172,63 @@ object PServiceBridge {
         }
     }
 
+    /**
+     * Captures our app's logcat output (plus the system crash buffer) as root
+     * via `PServerBinder`.
+     *
+     * Writes output to an app-owned temporary file in `context.cacheDir` because
+     * `pservice` truncates stdout replies to a single line, then reads and
+     * deletes the temp file.
+     */
+    fun captureLogcat(
+        context: Context,
+        uid: Int = android.os.Process.myUid(),
+        maxLines: Int = DEFAULT_LOGCAT_MAX_LINES,
+        maxBytes: Int = DEFAULT_LOGCAT_MAX_BYTES,
+    ): Result<String> {
+        var outFile: File? = null
+        return try {
+            val tempOut = File.createTempFile(LOGCAT_PREFIX, LOGCAT_SUFFIX, context.cacheDir)
+            outFile = tempOut
+            val outPath = tempOut.absolutePath
+            if (outPath.any { it.isWhitespace() || it == '\u0000' }) {
+                return Result.failure(
+                    IllegalStateException("Unsafe cacheDir path for logcat capture"),
+                )
+            }
+
+            val script = buildLogcatScript(
+                outPath = outPath,
+                uid = uid,
+                maxLines = maxLines,
+                crashLines = DEFAULT_CRASH_BUFFER_LINES,
+            )
+            val reply = runScript(context, script).getOrElse { return Result.failure(it) }
+            val firstLine = reply.lineSequence().firstOrNull()?.trim().orEmpty()
+            when {
+                firstLine == OK_MARKER -> {
+                    val bytes = tempOut.readBytes()
+                    Result.success(tailUtf8Text(bytes, maxBytes))
+                }
+                firstLine.startsWith(ERR_PREFIX) -> {
+                    val detail = firstLine.removePrefix(ERR_PREFIX).trim()
+                        .ifEmpty { "logcat capture failed" }
+                    Result.failure(IllegalStateException(detail))
+                }
+                else -> Result.failure(
+                    IllegalStateException(
+                        "Unexpected pservice logcat reply: ${firstLine.ifEmpty { "<empty>" }}",
+                    ),
+                )
+            }
+        } catch (t: Throwable) {
+            Log.w(TAG, "captureLogcat failed", t)
+            Result.failure(t)
+        } finally {
+            runCatching { outFile?.delete() }
+        }
+    }
+
     private fun execRaw(command: String): String? = synchronized(execLock) {
         execRawLocked(command)
     }
@@ -215,3 +277,64 @@ object PServiceBridge {
 
 private fun shellSingleQuote(value: String): String =
     "'" + value.replace("'", "'\\''") + "'"
+
+internal fun buildLogcatScript(
+    outPath: String,
+    uid: Int,
+    maxLines: Int = DEFAULT_LOGCAT_MAX_LINES,
+    crashLines: Int = DEFAULT_CRASH_BUFFER_LINES,
+): String {
+    val safeUid = uid.coerceAtLeast(0)
+    val safeMaxLines = maxLines.coerceIn(50, 5000)
+    val safeCrashLines = crashLines.coerceIn(50, 1000)
+    val quotedOut = shellSingleQuote(outPath)
+    return buildString {
+        append("#!/system/bin/sh\n")
+        append("OUT=").append(quotedOut).append('\n')
+        append("{\n")
+        append("  echo \"=== app logcat (uid=").append(safeUid).append(") ===\"\n")
+        append("  logcat -b main,system,crash -d -v threadtime --uid=")
+            .append(safeUid)
+            .append(" -t ")
+            .append(safeMaxLines)
+            .append(" 2>&1\n")
+        append("  RC=\$?\n")
+        append("  if [ \"\$RC\" -ne 0 ]; then\n")
+        append("    echo \"=== fallback logcat (all buffers) ===\"\n")
+        append("    logcat -b main,system,crash -d -v threadtime -t ")
+            .append(safeMaxLines)
+            .append(" 2>&1\n")
+        append("  fi\n")
+        append("  echo \"\"\n")
+        append("  echo \"=== crash buffer ===\"\n")
+        append("  logcat -b crash -d -v threadtime -t ")
+            .append(safeCrashLines)
+            .append(" 2>&1\n")
+        append("} > \"\$OUT\"\n")
+        append("if [ -s \"\$OUT\" ]; then\n")
+        append("  echo '").append(OK_MARKER).append("'\n")
+        append("else\n")
+        append("  echo '").append(ERR_PREFIX).append("empty logcat output'\n")
+        append("fi\n")
+    }
+}
+
+internal fun tailUtf8Text(bytes: ByteArray, maxBytes: Int): String {
+    if (bytes.isEmpty() || maxBytes <= 0) {
+        return ""
+    }
+    if (bytes.size <= maxBytes) {
+        return String(bytes, Charsets.UTF_8)
+    }
+    var start = bytes.size - maxBytes
+    // Advance past UTF-8 continuation bytes (10xxxxxx) so we start on a valid character.
+    while (start < bytes.size && (bytes[start].toInt() and 0xC0) == 0x80) {
+        start++
+    }
+    // Prefer starting on the next full line if one is nearby.
+    val newlineIndex = (start until bytes.size).firstOrNull { bytes[it] == '\n'.code.toByte() }
+    if (newlineIndex != null && newlineIndex + 1 < bytes.size) {
+        start = newlineIndex + 1
+    }
+    return String(bytes, start, bytes.size - start, Charsets.UTF_8)
+}

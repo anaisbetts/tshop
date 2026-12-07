@@ -20,6 +20,7 @@ import type {
   CatalogDumpResponse,
   CatalogRestoreRequest,
   CatalogRestoreResponse,
+  CrashReportRecord,
   DumpBlobEntry,
   DumpBlobKind,
   JsonObject,
@@ -70,6 +71,7 @@ export interface MockAdminState {
   publishHistory: Array<PublishHistoryRecord>;
   auditLog: Array<AuditLogRecord>;
   alerts: Array<OpsAlertRecord>;
+  crashReports: Array<CrashReportRecord>;
   nextId: number;
   requests: Array<{ method: string; path: string }>;
 }
@@ -174,6 +176,7 @@ export function createMockAdminHarness(
     publishHistory: [],
     auditLog: [],
     alerts: [],
+    crashReports: [],
     nextId: 1,
     requests: [],
   };
@@ -791,7 +794,36 @@ async function handleMockRequest(
       hasUnpublishedChanges:
         latestMutationAt !== null &&
         (!latestPublish || latestMutationAt > latestPublish.createdAt),
+      crashReportsCount: state.crashReports.length,
     });
+  }
+
+  if (path === "/api/admin/crash-reports" && method === "GET") {
+    return okJson({
+      crashReports: state.crashReports.map(
+        ({ stackTrace: _s, logcat: _l, ...summary }) => summary,
+      ),
+      totalCount: state.crashReports.length,
+      nextCursor: null,
+    });
+  }
+
+  if (path.startsWith("/api/admin/crash-reports/")) {
+    const id = Number.parseInt(
+      path.slice("/api/admin/crash-reports/".length),
+      10,
+    );
+    const idx = state.crashReports.findIndex((item) => item.id === id);
+    if (idx === -1) {
+      return errJson("not_found", `Crash report ${id} not found.`, 404);
+    }
+    if (method === "GET") {
+      return okJson({ crashReport: state.crashReports[idx] });
+    }
+    if (method === "DELETE") {
+      state.crashReports.splice(idx, 1);
+      return okJson({ deleted: true, id });
+    }
   }
 
   if (path === "/api/admin/tokens" && method === "GET") {

@@ -35,6 +35,13 @@ export const DUMP_CATALOG_TABLES = [
 
 export const DUMP_ANALYTICS_TABLES = ["completions"] as const;
 
+export const CRASH_REPORT_PATH = "/api/crash-reports";
+export const CRASH_REPORT_MAX_BODY_BYTES = 512 * 1024;
+export const CRASH_REPORT_MAX_SUMMARY_CHARS = 512;
+export const CRASH_REPORT_MAX_MESSAGE_CHARS = 8 * 1024;
+export const CRASH_REPORT_MAX_STACK_CHARS = 64 * 1024;
+export const CRASH_REPORT_MAX_LOGCAT_CHARS = 200 * 1024;
+
 export const ADMIN_PATHS = {
   AUTH_CLI: "/auth/cli",
   AUTH_EXCHANGE: "/api/auth/exchange",
@@ -105,6 +112,8 @@ export const ADMIN_PATHS = {
   AUDIT_LOG: "/api/admin/audit-log",
   ALERTS: "/api/admin/alerts",
   alert: (id: number): string => `/api/admin/alerts/${id}`,
+  CRASH_REPORTS: "/api/admin/crash-reports",
+  crashReport: (id: number): string => `/api/admin/crash-reports/${id}`,
 
   PUBLISH_BUNDLE: "/api/admin/publish/bundle",
   PUBLISH_VERIFY_APKS: "/api/admin/publish/verify-apks",
@@ -850,6 +859,90 @@ export interface AdminOverviewResponse {
   latestPublish: PublishHistoryRecord | null;
   latestMutationAt: string | null;
   hasUnpublishedChanges: boolean;
+  crashReportsCount?: number;
+}
+
+export type CrashKind = "flutter" | "dart" | "android" | "unknown";
+
+export type LogcatSource = "pservice_root" | "app_logcat" | "talker" | "none";
+
+export interface SubmitCrashReportRequest {
+  crashKind?: CrashKind;
+  errorSummary?: string;
+  errorMessage: string;
+  stackTrace?: string | null;
+  logcat?: string | null;
+  logcatSource?: LogcatSource;
+  appVersionName?: string | null;
+  appVersionCode?: number | null;
+  appPackageName?: string | null;
+  channel?: string | null;
+  platform?: string;
+  androidSdkInt?: number | null;
+  deviceManufacturer?: string | null;
+  deviceModel?: string | null;
+  deviceBoard?: string | null;
+  supportedAbis?: Array<string>;
+  hasPServiceBridge?: boolean;
+  occurredAt?: string;
+}
+
+export interface SubmitCrashReportResponse {
+  id: number;
+  createdAt: string;
+}
+
+export interface CrashReportSummary {
+  id: number;
+  crashKind: CrashKind;
+  errorSummary: string;
+  errorMessage: string;
+  hasStackTrace: boolean;
+  hasLogcat: boolean;
+  logcatBytes: number;
+  logcatSource: LogcatSource;
+  appVersionName: string | null;
+  appVersionCode: number | null;
+  appPackageName: string | null;
+  channel: string | null;
+  platform: string;
+  androidSdkInt: number | null;
+  deviceManufacturer: string | null;
+  deviceModel: string | null;
+  deviceBoard: string | null;
+  supportedAbis: Array<string>;
+  hasPServiceBridge: boolean;
+  occurredAt: string;
+  createdAt: string;
+}
+
+export interface CrashReportRecord extends CrashReportSummary {
+  stackTrace: string | null;
+  logcat: string | null;
+}
+
+export interface ListCrashReportsQuery {
+  crashKind?: CrashKind;
+  channel?: string;
+  appVersionCode?: number;
+  search?: string;
+  limit?: number;
+  cursor?: number;
+}
+
+export interface ListCrashReportsResponse {
+  crashReports: Array<CrashReportSummary>;
+  totalCount: number;
+  nextCursor?: number | null;
+}
+
+export interface GetCrashReportResponse {
+  crashReport: CrashReportRecord;
+}
+
+export interface DeleteCrashReportResponse {
+  deleted: true;
+  id: number;
 }
 
 export type CliTokenStatus = "active" | "expired" | "revoked";

@@ -208,6 +208,22 @@ class MainActivity : FlutterActivity() {
                 handleUninstallPackage(call, result)
             }
 
+            "configureCrashReporter" -> {
+                handleConfigureCrashReporter(call, result)
+            }
+
+            "captureLogcat" -> {
+                handleCaptureLogcat(result)
+            }
+
+            "readPendingCrashReport" -> {
+                handleReadPendingCrashReport(result)
+            }
+
+            "clearPendingCrashReport" -> {
+                handleClearPendingCrashReport(result)
+            }
+
             else -> {
                 result.notImplemented()
             }
@@ -387,6 +403,85 @@ class MainActivity : FlutterActivity() {
             result.success(null)
         } catch (t: Throwable) {
             result.error("UNINSTALL_FAILED", t.message ?: "Failed to uninstall $packageName", null)
+        }
+    }
+
+    private fun handleConfigureCrashReporter(
+        call: MethodCall,
+        result: MethodChannel.Result,
+    ) {
+        val serverBaseUrl = call.argument<String>("serverBaseUrl")?.trim().orEmpty()
+        val channel = call.argument<String>("channel")?.trim().orEmpty()
+        val userAgent = call.argument<String>("userAgent")?.trim().orEmpty()
+        if (serverBaseUrl.isEmpty()) {
+            result.error("INVALID_ARGS", "configureCrashReporter requires serverBaseUrl", null)
+            return
+        }
+        try {
+            CrashReporterBridge.configure(
+                context = applicationContext,
+                serverBaseUrl = serverBaseUrl,
+                channel = channel,
+                userAgent = userAgent,
+            )
+            result.success(null)
+        } catch (t: Throwable) {
+            result.error(
+                "CRASH_CONFIG_FAILED",
+                t.message ?: "Failed to configure crash reporter",
+                null,
+            )
+        }
+    }
+
+    private fun handleCaptureLogcat(result: MethodChannel.Result) {
+        ioExecutor.execute {
+            try {
+                val capture = CrashReporterBridge.captureLogcat(applicationContext)
+                postSuccess(
+                    result,
+                    mapOf(
+                        "output" to capture.output,
+                        "source" to capture.source,
+                    ),
+                )
+            } catch (t: Throwable) {
+                postError(
+                    result,
+                    "LOGCAT_CAPTURE_FAILED",
+                    t.message ?: "Failed to capture logcat",
+                )
+            }
+        }
+    }
+
+    private fun handleReadPendingCrashReport(result: MethodChannel.Result) {
+        ioExecutor.execute {
+            try {
+                val pending = CrashReporterBridge.readPendingCrashReport(applicationContext)
+                postSuccess(result, pending)
+            } catch (t: Throwable) {
+                postError(
+                    result,
+                    "READ_PENDING_CRASH_FAILED",
+                    t.message ?: "Failed to read pending crash report",
+                )
+            }
+        }
+    }
+
+    private fun handleClearPendingCrashReport(result: MethodChannel.Result) {
+        ioExecutor.execute {
+            try {
+                CrashReporterBridge.clearPendingCrashReport(applicationContext)
+                postSuccess(result, null)
+            } catch (t: Throwable) {
+                postError(
+                    result,
+                    "CLEAR_PENDING_CRASH_FAILED",
+                    t.message ?: "Failed to clear pending crash report",
+                )
+            }
         }
     }
 

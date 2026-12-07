@@ -5,6 +5,8 @@ import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:tshop/src/catalog/catalog_provider.dart';
+import 'package:tshop/src/crash/crash_report_dialog.dart';
+import 'package:tshop/src/crash/crash_reporter.dart';
 import 'package:tshop/src/input/input_providers.dart';
 import 'package:tshop/src/routing/app_router.dart';
 import 'package:tshop/src/theme/tshop_theme.dart';
@@ -20,6 +22,13 @@ class TshopApp extends HookConsumerWidget {
     final router = ref.watch(appRouterProvider);
     final padLayout = ref.watch(padFaceGlyphModeProvider);
     final refreshInterval = ref.watch(catalogRefreshIntervalProvider);
+
+    useEffect(() {
+      final crashController = ref.read(crashReportControllerProvider.notifier);
+      unawaited(crashController.configureNativeBridge());
+      unawaited(crashController.checkPendingNativeCrash());
+      return null;
+    }, const <Object?>[]);
 
     useEffect(() {
       Timer? periodicTimer;
@@ -84,7 +93,9 @@ class TshopApp extends HookConsumerWidget {
           );
           return AnnotatedRegion<SystemUiOverlayStyle>(
             value: overlayStyle,
-            child: child ?? const SizedBox.shrink(),
+            child: CrashReportOverlay(
+              child: child ?? const SizedBox.shrink(),
+            ),
           );
         },
       ),

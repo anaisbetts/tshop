@@ -62,6 +62,9 @@ object PackageScanner {
             "appPackageName" to packageName,
             "appVersionCode" to appVersionCode,
             "appVersionName" to appVersionName,
+            "deviceManufacturer" to Build.MANUFACTURER.orEmpty(),
+            "deviceModel" to Build.MODEL.orEmpty(),
+            "deviceBoard" to Build.BOARD.orEmpty(),
         )
     }
 
