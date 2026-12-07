@@ -612,6 +612,7 @@ describe("compileCatalog and compileCatalogFromBundle", () => {
       ],
       currentClientRelease: null,
       completions: [],
+      installFailures: [],
       artFiles: [`${ICON_SHA}.webp`],
     };
 
