@@ -136,6 +136,28 @@ void main() {
         ),
         Uri.parse(variant.upstreamUrl),
       );
+
+      for (final badUrl in <String>['', '   ', '/apk/foo.apk', 'file:///tmp/app.apk']) {
+        final badVariant = CatalogVariant(
+          sha256: variant.sha256,
+          sizeBytes: variant.sizeBytes,
+          abis: variant.abis,
+          minSdk: variant.minSdk,
+          targetSdk: variant.targetSdk,
+          upstreamUrl: badUrl,
+        );
+        expect(
+          () => entry.apkDownloadUri(
+            catalogBaseUrl: base,
+            apkBaseUrl: '/apk',
+            variant: badVariant,
+            intent: 'install',
+            privacyMode: true,
+          ),
+          throwsA(isA<FormatException>()),
+          reason: 'Expected Privacy Mode to reject "$badUrl"',
+        );
+      }
     });
   });
 
