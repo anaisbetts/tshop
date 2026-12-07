@@ -9,8 +9,8 @@ import 'package:tshop/src/features/browse/browse_catalog_helpers.dart';
 import 'package:tshop/src/features/browse/browse_page.dart';
 import 'package:tshop/src/features/browse/browse_widgets.dart';
 import 'package:tshop/src/features/library/library_page.dart';
+import 'package:tshop/src/features/settings/settings_page.dart';
 import 'package:tshop/src/install/install_queue_provider.dart';
-import 'package:tshop/src/routing/app_router.dart';
 import 'package:tshop/src/routing/app_routes.dart';
 import 'package:tshop/src/theme/widgets/tshop_chrome.dart';
 import 'package:tshop/src/theme/widgets/tshop_wallpaper.dart';
@@ -205,7 +205,7 @@ class TshopHomeShell extends HookConsumerWidget {
                                 isActive: activeDestination == TshopDestination.library,
                                 onDestination: selectDestination,
                               ),
-                              TshopDestination.settings => SettingsStubPage(
+                              TshopDestination.settings => SettingsPage(
                                 embedded: true,
                                 isActive: activeDestination == TshopDestination.settings,
                                 onDestination: selectDestination,
