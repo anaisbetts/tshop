@@ -11,6 +11,8 @@ import 'package:tshop/src/install/apk_downloader.dart';
 
 const String _apkCacheDirName = 'tshop_apks';
 const String _partExtension = '.part';
+const int _maxRedirects = 10;
+const Set<int> _redirectStatusCodes = <int>{301, 302, 303, 307, 308};
 
 /// Callback returning the base temporary directory used by [IoApkDownloader].
 typedef ApkTempDirectoryProvider = Future<Directory> Function();
@@ -68,15 +70,9 @@ final class IoApkDownloader implements ApkDownloader {
 
     await _safeDelete(partFile);
 
-    final response = await _dio.getUri<ResponseBody>(
-      uri,
+    final response = await _getFollowingRedirects(
+      uri: uri,
       cancelToken: cancelToken,
-      options: Options(
-        responseType: ResponseType.stream,
-        headers: <String, Object?>{
-          'User-Agent': _config.userAgent,
-        },
-      ),
     );
 
     final body = response.data;
@@ -145,6 +141,71 @@ final class IoApkDownloader implements ApkDownloader {
     final partFile = File('${finalFile.path}$_partExtension');
     await _safeDelete(finalFile);
     await _safeDelete(partFile);
+  }
+
+  Future<Response<ResponseBody>> _getFollowingRedirects({
+    required Uri uri,
+    CancelToken? cancelToken,
+  }) async {
+    var currentUri = uri;
+    for (var hops = 0; hops <= _maxRedirects; hops++) {
+      final response = await _dio.getUri<ResponseBody>(
+        currentUri,
+        cancelToken: cancelToken,
+        options: Options(
+          responseType: ResponseType.stream,
+          followRedirects: false,
+          validateStatus: (status) => status != null && status >= 200 && status < 400,
+          headers: <String, Object?>{
+            'User-Agent': _config.userAgent,
+          },
+        ),
+      );
+      final statusCode = response.statusCode ?? 0;
+      if (!_redirectStatusCodes.contains(statusCode)) {
+        if (statusCode >= 300) {
+          await _drainStream(response.data?.stream);
+          throw DioException.badResponse(
+            statusCode: statusCode,
+            requestOptions: response.requestOptions,
+            response: response,
+          );
+        }
+        return response;
+      }
+
+      await _drainStream(response.data?.stream);
+      if (hops >= _maxRedirects) {
+        throw DioException(
+          requestOptions: response.requestOptions,
+          response: response,
+          type: DioExceptionType.badResponse,
+          message: 'Too many redirects while downloading $uri.',
+        );
+      }
+
+      final location = response.headers.value(HttpHeaders.locationHeader)?.trim();
+      if (location == null || location.isEmpty) {
+        throw DioException.badResponse(
+          statusCode: statusCode,
+          requestOptions: response.requestOptions,
+          response: response,
+        );
+      }
+
+      final nextUri = currentUri.resolve(location);
+      if ((nextUri.scheme != 'http' && nextUri.scheme != 'https') || nextUri.host.isEmpty) {
+        throw DioException(
+          requestOptions: response.requestOptions,
+          response: response,
+          type: DioExceptionType.badResponse,
+          message: 'Redirect target uses unsupported URL scheme: ${nextUri.scheme}.',
+        );
+      }
+      currentUri = nextUri;
+    }
+
+    throw StateError('Unreachable redirect termination for $uri.');
   }
 
   Future<Directory> _apkDir() async {
@@ -291,5 +352,16 @@ Future<void> _safeDelete(File file) async {
     }
   } on Object {
     // Best-effort cleanup of temp/partial files.
+  }
+}
+
+Future<void> _drainStream(Stream<Uint8List>? stream) async {
+  if (stream == null) {
+    return;
+  }
+  try {
+    await stream.drain<void>();
+  } on Object {
+    // Best-effort drain of intermediate redirect response bodies.
   }
 }

@@ -15,8 +15,11 @@ import 'package:tshop/src/install/apk_downloader_io.dart';
 import 'package:tshop/src/install/apk_downloader_stub.dart';
 import 'package:tshop/src/install/app_install_state.dart';
 import 'package:tshop/src/install/install_queue_provider.dart';
+import 'package:tshop/src/install/self_update.dart';
 import 'package:tshop/src/logging/app_talker.dart';
 import 'package:tshop/src/platform/app_services.dart';
+import 'package:tshop/src/settings/settings_providers.dart';
+import 'package:tshop/src/settings/settings_store.dart';
 
 void main() {
   group('InstallQueueNotifier & derived providers', () {
@@ -539,9 +542,216 @@ void main() {
           fakeDownloader.requests.single.uri.toString(),
           'https://upstream.example/releases/priv.apk',
         );
+        final failedTask = container.read(installQueueProvider).taskFor(entry.packageName);
+        expect(failedTask?.stage, InstallTaskStage.failed);
         expect(
-          container.read(installQueueProvider).taskFor(entry.packageName)?.stage,
-          InstallTaskStage.failed,
+          failedTask?.errorMessage,
+          'Publisher host unreachable. Privacy Mode does not fall back to tShop.',
+        );
+      },
+    );
+
+    test(
+      'Privacy Mode reports rate limits, SHA-256 mismatch, and invalid upstreamUrl without falling back',
+      () async {
+        final fakeServices = _FakeAppServices(
+          device: const DeviceInfo(
+            supportedAbis: <String>['arm64-v8a'],
+            sdkInt: 34,
+            hasPServiceBridge: true,
+          ),
+        );
+        final fakeDownloader = _FakeApkDownloader(
+          onDownload: (request) async {
+            final path = request.uri.toString();
+            if (path.contains('ratelimit-429')) {
+              final reqOptions = RequestOptions(path: path);
+              throw DioException(
+                requestOptions: reqOptions,
+                response: Response<void>(
+                  requestOptions: reqOptions,
+                  statusCode: 429,
+                ),
+                type: DioExceptionType.badResponse,
+              );
+            }
+            if (path.contains('ratelimit-gh')) {
+              final reqOptions = RequestOptions(path: path);
+              throw DioException(
+                requestOptions: reqOptions,
+                response: Response<void>(
+                  requestOptions: reqOptions,
+                  statusCode: 403,
+                  headers: Headers.fromMap(const <String, List<String>>{
+                    'x-ratelimit-remaining': <String>['0'],
+                  }),
+                ),
+                type: DioExceptionType.badResponse,
+              );
+            }
+            throw ApkVerificationException(
+              expectedSha256: request.expectedSha256,
+              actualSha256: '0' * 64,
+              uri: request.uri,
+            );
+          },
+        );
+        final rateLimit429 = _makeEntry(
+          packageName: 'org.example.rl429',
+          name: 'Rate Limited 429',
+          versionCode: 10,
+          sha256: '1' * 64,
+          upstreamUrl: 'https://github.com/org/repo/releases/download/v1/ratelimit-429.apk',
+        );
+        final rateLimitGh = _makeEntry(
+          packageName: 'org.example.rlgh',
+          name: 'Rate Limited GitHub',
+          versionCode: 10,
+          sha256: '2' * 64,
+          upstreamUrl: 'https://github.com/org/repo/releases/download/v1/ratelimit-gh.apk',
+        );
+        final badHash = _makeEntry(
+          packageName: 'org.example.badhash',
+          name: 'Bad Hash App',
+          versionCode: 10,
+          sha256: '3' * 64,
+          upstreamUrl: 'https://github.com/org/repo/releases/download/v1/mutated.apk',
+        );
+        final badUrl = _makeEntry(
+          packageName: 'org.example.badurl',
+          name: 'Relative URL App',
+          versionCode: 10,
+          sha256: '4' * 64,
+          upstreamUrl: '/apk/should-never-hit-tshop.apk',
+        );
+
+        final container = _createTestContainer(
+          services: fakeServices,
+          downloader: fakeDownloader,
+          entries: <CatalogEntry>[rateLimit429, rateLimitGh, badHash, badUrl],
+        );
+        addTearDown(() async {
+          container.dispose();
+          await fakeServices.close();
+        });
+
+        await container.read(catalogProvider.future);
+        await container.read(installedPackagesProvider.future);
+        container.read(privacyModeProvider.notifier).setEnabled(enabled: true);
+
+        final notifier = container.read(installQueueProvider.notifier);
+        await notifier.enqueueInstall(rateLimit429);
+        await notifier.enqueueInstall(rateLimitGh);
+        await notifier.enqueueInstall(badHash);
+        await notifier.enqueueInstall(badUrl);
+        await _pumpMicrotasks();
+
+        // Only the 3 valid upstream URLs were requested; badUrl never even hit
+        // the downloader, and zero requests touched tShop's /apk host.
+        expect(fakeDownloader.requests, hasLength(3));
+        expect(
+          fakeDownloader.requests.every((r) => r.uri.host == 'github.com'),
+          isTrue,
+        );
+
+        expect(
+          container.read(installQueueProvider).taskFor(rateLimit429.packageName)?.errorMessage,
+          'Publisher host rate-limited this download. Privacy Mode does not fall back to tShop.',
+        );
+        expect(
+          container.read(installQueueProvider).taskFor(rateLimitGh.packageName)?.errorMessage,
+          'Publisher host rate-limited this download. Privacy Mode does not fall back to tShop.',
+        );
+        expect(
+          container.read(installQueueProvider).taskFor(badHash.packageName)?.errorMessage,
+          'Upstream APK failed SHA-256 verification. Privacy Mode does not fall back to tShop.',
+        );
+        expect(
+          container.read(installQueueProvider).taskFor(badUrl.packageName)?.errorMessage,
+          'No valid upstream URL available. Privacy Mode does not fall back to tShop.',
+        );
+      },
+    );
+
+    test(
+      'Privacy Mode applies to Update All and client self-update without touching tShop /apk',
+      () async {
+        final appUpdate = _makeEntry(
+          packageName: 'org.example.app',
+          name: 'Example App',
+          versionCode: 20,
+          sha256: 'a' * 64,
+          upstreamUrl: 'https://github.com/example/app/releases/download/v2/app.apk',
+        );
+        const device = DeviceInfo(
+          supportedAbis: <String>['arm64-v8a'],
+          sdkInt: 34,
+          hasPServiceBridge: true,
+          appPackageName: 'dev.anais.tshop',
+          appVersionCode: 10,
+          appVersionName: '1.0.0',
+        );
+        final clientRelease = CatalogClientRelease(
+          versionCode: 12,
+          versionName: '1.2.0',
+          releasedAt: DateTime.utc(2026, 12),
+          notes: LocalizedStringList(const <String, List<String>>{
+            'en': <String>['Privacy Mode update'],
+          }),
+          sha256: 'b' * 64,
+          sizeBytes: 2048,
+          minSdk: 26,
+          upstreamUrl: 'https://github.com/anaisbetts/tshop/releases/download/v1.2.0/tshop.apk',
+        );
+        final selfEntry = buildSelfUpdateCatalogEntry(
+          config: TshopConfig(
+            catalogBaseUrl: Uri.parse('https://tshop.dev'),
+            channel: TshopChannel.release,
+          ),
+          deviceInfo: device,
+          clientRelease: clientRelease,
+        )!;
+
+        final fakeServices = _FakeAppServices(
+          device: device,
+          installedPackages: const <InstalledPackage>[
+            InstalledPackage(
+              packageName: 'org.example.app',
+              versionCode: 10,
+              signingSha256: 'aabbccdd',
+            ),
+          ],
+        );
+        final fakeDownloader = _FakeApkDownloader(
+          onDownload: (request) async => '/tmp/${request.expectedSha256}.apk',
+        );
+
+        final container = _createTestContainer(
+          services: fakeServices,
+          downloader: fakeDownloader,
+          entries: <CatalogEntry>[appUpdate],
+        );
+        addTearDown(() async {
+          container.dispose();
+          await fakeServices.close();
+        });
+
+        await container.read(catalogProvider.future);
+        await container.read(installedPackagesProvider.future);
+        container.read(privacyModeProvider.notifier).setEnabled(enabled: true);
+
+        await container.read(installQueueProvider.notifier).updateAll(<CatalogEntry>[
+          selfEntry,
+          appUpdate,
+        ]);
+        await _pumpMicrotasks();
+
+        expect(
+          fakeDownloader.requests.map((r) => r.uri.toString()).toList(),
+          <String>[
+            'https://github.com/example/app/releases/download/v2/app.apk',
+            'https://github.com/anaisbetts/tshop/releases/download/v1.2.0/tshop.apk',
+          ],
         );
       },
     );
@@ -1356,6 +1566,73 @@ void main() {
       final apkDir = Directory('${tempDir.path}/tshop_apks');
       expect(apkDir.listSync(), isEmpty);
     });
+
+    test('IoApkDownloader follows multi-hop HTTP 302 redirects and verifies SHA-256', () async {
+      final tempDir = await Directory.systemTemp.createTemp('tshop_apk_redirect_');
+      addTearDown(() async {
+        if (tempDir.existsSync()) {
+          await tempDir.delete(recursive: true);
+        }
+      });
+
+      final payload = Uint8List.fromList(List<int>.generate(2048, (i) => (i * 13) & 0xff));
+      final expectedHash = sha256.convert(payload).toString();
+      final requestedPaths = <String>[];
+      final receivedUserAgents = <String?>[];
+
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(() => server.close(force: true));
+
+      server.listen((request) async {
+        requestedPaths.add(request.uri.path);
+        receivedUserAgents.add(request.headers.value(HttpHeaders.userAgentHeader));
+        if (request.uri.path == '/owner/repo/releases/download/v1.0/app.apk') {
+          request.response
+            ..statusCode = HttpStatus.found
+            ..headers.set(
+              HttpHeaders.locationHeader,
+              'http://${server.address.host}:${server.port}/release-assets/signed-blob.apk?sig=abc',
+            );
+          await request.response.close();
+          return;
+        }
+        if (request.uri.path == '/release-assets/signed-blob.apk') {
+          request.response
+            ..statusCode = HttpStatus.ok
+            ..headers.contentLength = payload.length
+            ..add(payload);
+          await request.response.close();
+          return;
+        }
+        request.response.statusCode = HttpStatus.notFound;
+        await request.response.close();
+      });
+
+      final dio = Dio();
+      addTearDown(dio.close);
+      final downloader = IoApkDownloader(
+        dio: dio,
+        config: TshopConfig(
+          catalogBaseUrl: Uri.parse('https://tshop.dev'),
+          userAgent: 'tShop/1.0.0 (Test)',
+        ),
+        tempDirectoryProvider: () async => tempDir,
+      );
+
+      final filePath = await downloader.downloadAndVerify(
+        uri: Uri.parse('http://${server.address.host}:${server.port}/owner/repo/releases/download/v1.0/app.apk'),
+        expectedSha256: expectedHash,
+        expectedSizeBytes: payload.length,
+      );
+
+      expect(requestedPaths, <String>[
+        '/owner/repo/releases/download/v1.0/app.apk',
+        '/release-assets/signed-blob.apk',
+      ]);
+      expect(receivedUserAgents, everyElement('tShop/1.0.0 (Test)'));
+      expect(File(filePath).existsSync(), isTrue);
+      expect(await File(filePath).readAsBytes(), payload);
+    });
   });
 }
 
@@ -1401,6 +1678,7 @@ ProviderContainer _createTestContainer({
   return ProviderContainer(
     overrides: [
       talkerProvider.overrideWithValue(Talker()),
+      settingsStoreProvider.overrideWithValue(InMemorySettingsStore()),
       tshopConfigProvider.overrideWithValue(
         TshopConfig(catalogBaseUrl: Uri.parse('http://127.0.0.1:8787')),
       ),

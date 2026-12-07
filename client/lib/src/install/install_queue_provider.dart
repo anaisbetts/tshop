@@ -240,13 +240,30 @@ class InstallQueueNotifier extends Notifier<InstallQueueState> {
       }
       final config = ref.read(tshopConfigProvider);
       final apkBaseUrl = ref.read(catalogProvider).value?.catalog.apkBaseUrl ?? _defaultApkBasePath;
-      final downloadUri = entry.apkDownloadUri(
-        catalogBaseUrl: config.catalogBaseUrl,
-        apkBaseUrl: apkBaseUrl,
-        variant: variant,
-        intent: intent,
-        privacyMode: effectivePrivacyMode,
-      );
+      final Uri downloadUri;
+      try {
+        downloadUri = entry.apkDownloadUri(
+          catalogBaseUrl: config.catalogBaseUrl,
+          apkBaseUrl: apkBaseUrl,
+          variant: variant,
+          intent: intent,
+          privacyMode: effectivePrivacyMode,
+        );
+      } on FormatException catch (error, stackTrace) {
+        ref.read(talkerProvider).warning('Invalid download URL for $packageName', error, stackTrace);
+        _upsertTask(
+          InstallTask(
+            packageName: packageName,
+            appName: appName,
+            variant: variant,
+            intent: intent,
+            stage: InstallTaskStage.failed,
+            totalBytes: variant.sizeBytes,
+            errorMessage: _formatErrorMessage(error, privacyMode: effectivePrivacyMode),
+          ),
+        );
+        return;
+      }
 
       _pendingRequests[packageName] = _DownloadRequest(
         entry: entry,
@@ -1060,17 +1077,43 @@ Map<String, InstalledPackage> _indexPackages(List<InstalledPackage> packages) {
 
 String _formatErrorMessage(Object error, {bool privacyMode = false}) {
   if (error is ApkVerificationException) {
+    if (privacyMode) {
+      return 'Upstream APK failed SHA-256 verification. Privacy Mode does not fall back to tShop.';
+    }
     return error.description;
   }
   if (error is AppServiceUnsupported) {
     return error.message;
   }
+  if (error is FormatException && privacyMode) {
+    return 'No valid upstream URL available. Privacy Mode does not fall back to tShop.';
+  }
   if (error is DioException) {
-    final detail = error.message ?? 'Network error (${error.type.name}).';
     if (privacyMode) {
-      return 'Upstream download failed in Privacy Mode: $detail';
+      return _formatPrivacyModeDioError(error);
     }
-    return detail;
+    return error.message ?? 'Network error (${error.type.name}).';
+  }
+  if (privacyMode) {
+    return 'Upstream download failed. Privacy Mode does not fall back to tShop.';
   }
   return error.toString();
+}
+
+String _formatPrivacyModeDioError(DioException error) {
+  final response = error.response;
+  final statusCode = response?.statusCode;
+  final rateLimited =
+      statusCode == 429 ||
+      (statusCode == 403 && (response?.headers.value('x-ratelimit-remaining') == '0' || response?.headers.value('retry-after') != null));
+  if (rateLimited) {
+    return 'Publisher host rate-limited this download. Privacy Mode does not fall back to tShop.';
+  }
+  if (statusCode != null) {
+    if (statusCode >= 500) {
+      return 'Publisher host unreachable (HTTP $statusCode). Privacy Mode does not fall back to tShop.';
+    }
+    return 'Publisher download failed (HTTP $statusCode). Privacy Mode does not fall back to tShop.';
+  }
+  return 'Publisher host unreachable. Privacy Mode does not fall back to tShop.';
 }

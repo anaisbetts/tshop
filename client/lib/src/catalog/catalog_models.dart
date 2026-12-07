@@ -374,7 +374,9 @@ class CatalogEntry {
   /// Builds the APK download URI for [variant].
   ///
   /// When [privacyMode] is `true`, returns [CatalogVariant.upstreamUrl]
-  /// directly. Otherwise builds
+  /// directly as an absolute `http` or `https` URI (throwing a
+  /// [FormatException] if missing or relative so Privacy Mode can never fall
+  /// back to [catalogBaseUrl]). Otherwise builds
   /// `${apkBaseUrl}/${variant.sha256}.apk?r=$intent` resolved against
   /// [catalogBaseUrl].
   Uri apkDownloadUri({
@@ -385,7 +387,16 @@ class CatalogEntry {
     bool privacyMode = false,
   }) {
     if (privacyMode) {
-      return catalogBaseUrl.resolve(variant.upstreamUrl);
+      final rawUpstream = variant.upstreamUrl.trim();
+      final parsed = Uri.tryParse(rawUpstream);
+      final isHttp = parsed != null && (parsed.scheme == 'https' || parsed.scheme == 'http') && parsed.host.isNotEmpty;
+      if (!isHttp) {
+        throw FormatException(
+          'Upstream URL is missing or invalid for Privacy Mode.',
+          variant.upstreamUrl,
+        );
+      }
+      return parsed;
     }
     final resolvedBase = catalogBaseUrl.resolve(apkBaseUrl);
     final basePath = resolvedBase.path.endsWith('/') ? resolvedBase.path : '${resolvedBase.path}/';
