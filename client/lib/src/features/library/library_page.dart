@@ -41,7 +41,6 @@ const String _emptySummary =
     'show up here.';
 const String _emptyGridMessage = 'Library fills in as you install.';
 const String _updateAllSummary = 'Downloads start now. The rest of the queue keeps going if one fails.';
-const String _unknownSourcesFallbackMessage = 'Allow "Install unknown apps" for tShop in Android Settings to continue.';
 const String _genericFailureMessage = 'Download or installation failed.';
 
 const DeviceInfo _fallbackDeviceInfo = DeviceInfo(
@@ -346,14 +345,14 @@ class LibraryPage extends HookConsumerWidget {
       if (item == null || item.status != AppCatalogStatus.failed) {
         return;
       }
+      final notifier = ref.read(installQueueProvider.notifier);
       if (item.activeTask?.needsInstallPermission ?? false) {
-        unawaited(
-          ref.read(installQueueProvider.notifier).openInstallPermissionSettings(),
-        );
+        unawaited(notifier.openInstallPermissionSettings());
+      } else if (item.activeTask?.isOtherSourceFailure ?? false) {
+        unawaited(notifier.uninstallApp(item.entry.packageName));
+        notifier.dismissFailed(item.entry.packageName);
       } else {
-        unawaited(
-          ref.read(installQueueProvider.notifier).retryTask(item.entry),
-        );
+        unawaited(notifier.retryTask(item.entry));
       }
     }
 
@@ -858,14 +857,13 @@ TshopInfoStrip _buildInfoStrip({
 String _summaryLineForItem(LibraryEntryItem item, String locale) {
   if (item.status == AppCatalogStatus.failed) {
     final task = item.activeTask;
-    final error = task?.errorMessage?.trim();
-    if (error != null && error.isNotEmpty) {
-      return error;
-    }
-    if (task?.needsInstallPermission ?? false) {
-      return _unknownSourcesFallbackMessage;
+    if (task != null) {
+      return task.resolvedErrorMessage;
     }
     return _genericFailureMessage;
+  }
+  if (item.status == AppCatalogStatus.otherSource) {
+    return otherSourceFailureMessage;
   }
   return item.entry.summary.resolve(locale);
 }
@@ -904,9 +902,8 @@ TshopChip? _statusChipForItem(LibraryEntryItem item) {
     case AppCatalogStatus.awaitingConfirm:
       return const TshopChip('Confirm with Android', tone: TshopChipTone.good);
     case AppCatalogStatus.failed:
-      final needsPermission = item.activeTask?.needsInstallPermission ?? false;
       return TshopChip(
-        needsPermission ? 'Permission needed' : 'Download failed',
+        item.activeTask?.failureChipLabel ?? 'Install failed',
         tone: TshopChipTone.bad,
       );
     case AppCatalogStatus.otherSource:
@@ -971,11 +968,17 @@ List<LegendItem> _legendForFocus({
   switch (status) {
     case AppCatalogStatus.failed:
       final needsPermission = focusedItem?.activeTask?.needsInstallPermission ?? false;
+      final isOtherSource = focusedItem?.activeTask?.isOtherSourceFailure ?? false;
+      final actionLabel = needsPermission
+          ? 'Settings'
+          : isOtherSource
+          ? 'Uninstall'
+          : 'Retry';
       return <LegendItem>[
         ...base,
         LegendItem(
           button: PadButton.y,
-          label: needsPermission ? 'Settings' : 'Retry',
+          label: actionLabel,
           onTap: onRetryOrSettings,
         ),
         LegendItem(

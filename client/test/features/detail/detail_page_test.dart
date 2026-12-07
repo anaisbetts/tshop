@@ -345,6 +345,45 @@ void main() {
     );
 
     testWidgets(
+      'shows Uninstall existing app and Play Store explainer on otherSource failure',
+      (tester) async {
+        final entry = buildWayfinderEntry();
+        final variant = entry.release!.variants.single;
+        final services = FakeAppServices();
+        final queueState = InstallQueueState(
+          tasks: <String, InstallTask>{
+            entry.packageName: InstallTask(
+              packageName: entry.packageName,
+              appName: 'Wayfinder',
+              variant: variant,
+              intent: installIntentInstall,
+              stage: InstallTaskStage.failed,
+              failureReason: InstallFailureReason.otherSource,
+              errorMessage: otherSourceFailureMessage,
+            ),
+          },
+          order: <String>[entry.packageName],
+        );
+
+        await pumpDetailApp(
+          tester,
+          entries: <CatalogEntry>[entry],
+          initialLocation: '/app/${entry.packageName}',
+          services: services,
+          initialQueueState: queueState,
+        );
+
+        expect(find.text('Uninstall existing app'), findsOneWidget);
+        expect(find.text(otherSourceFailureMessage), findsOneWidget);
+
+        await tester.tap(find.text('Uninstall existing app'));
+        await tester.pump();
+
+        expect(services.uninstalledPackages, <String>[entry.packageName]);
+      },
+    );
+
+    testWidgets(
       'opens VariantChoiceDialog when variantsAreUserChoice is true and '
       'enqueues chosen variant',
       (tester) async {

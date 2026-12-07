@@ -225,7 +225,7 @@ class TshopInfoStrip extends StatelessWidget {
                   ),
                   Text(
                     summary,
-                    maxLines: 1,
+                    maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                     style: text.bodyMedium?.copyWith(
                       color: context.tshop.ink2,

@@ -1316,6 +1316,7 @@ function isPublishBundle(value: unknown): value is PublishBundle {
     Array.isArray(value.variants) &&
     Array.isArray(value.assets) &&
     Array.isArray(value.completions) &&
+    Array.isArray(value.installFailures) &&
     Array.isArray(value.artFiles)
   );
 }

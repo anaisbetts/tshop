@@ -33,6 +33,7 @@ import type {
   PublishBundle,
   PublishCompletionRow,
   PublishHistoryRecord,
+  PublishInstallFailureRow,
   RestoreCheckBlobsRequest,
   RestoreCheckBlobsResponse,
   SearchTagUpdateMode,
@@ -74,6 +75,7 @@ export interface MockAdminState {
   r2Artifacts: Map<string, string>;
   backups: Map<string, Map<string, string>>;
   completions: Array<PublishCompletionRow>;
+  installFailures: Array<PublishInstallFailureRow>;
   publishHistory: Array<PublishHistoryRecord>;
   auditLog: Array<AuditLogRecord>;
   alerts: Array<OpsAlertRecord>;
@@ -178,6 +180,7 @@ export function createMockAdminHarness(
     r2Artifacts: new Map(),
     backups: new Map(),
     completions: [],
+    installFailures: [],
     publishHistory: [],
     auditLog: [],
     alerts: [],
@@ -1051,7 +1054,8 @@ async function handleMockRequest(
       state.apps.size > 0 ||
       state.clientReleases.size > 0 ||
       state.capabilityTags.size > 0 ||
-      state.completions.length > 0;
+      state.completions.length > 0 ||
+      state.installFailures.length > 0;
     if (hasExisting && body.force !== true) {
       return errJson(
         "conflict",
@@ -1677,6 +1681,7 @@ function buildPublishBundle(
         }
       : null,
     completions: state.completions,
+    installFailures: state.installFailures,
     artFiles: artFiles.sort(),
   };
 
@@ -1695,6 +1700,17 @@ function buildPublishBundle(
           utc_day: c.utc_day,
           intent: c.intent,
           n: c.n,
+        })),
+        install_failures: state.installFailures.map((row) => ({
+          package_name: row.package_name,
+          sha256: row.sha256,
+          utc_day: row.utc_day,
+          intent: row.intent,
+          reason: row.reason,
+          android_release: row.android_release,
+          sdk_int: row.sdk_int,
+          build_info: row.build_info,
+          n: row.n,
         })),
       },
     };
@@ -1865,6 +1881,20 @@ function buildCatalogDump(state: MockAdminState): CatalogDumpResponse {
     n: c.n,
   }));
 
+  const install_failures: Array<JsonObject> = state.installFailures.map(
+    (row) => ({
+      package_name: row.package_name,
+      sha256: row.sha256,
+      utc_day: row.utc_day,
+      intent: row.intent,
+      reason: row.reason,
+      android_release: row.android_release,
+      sdk_int: row.sdk_int,
+      build_info: row.build_info,
+      n: row.n,
+    }),
+  );
+
   const blobMap = new Map<string, DumpBlobEntry>();
   const addBlob = (
     kind: DumpBlobKind,
@@ -1952,6 +1982,7 @@ function buildCatalogDump(state: MockAdminState): CatalogDumpResponse {
     },
     analyticsTables: {
       completions,
+      install_failures,
     },
     blobs,
   };
@@ -2215,6 +2246,20 @@ function applyMockRestore(
     n: Number(row.n),
   }));
 
+  state.installFailures = (body.analyticsTables.install_failures ?? []).map(
+    (row) => ({
+      package_name: String(row.package_name),
+      sha256: String(row.sha256 ?? ""),
+      utc_day: String(row.utc_day),
+      intent: String(row.intent) as PublishInstallFailureRow["intent"],
+      reason: String(row.reason) as PublishInstallFailureRow["reason"],
+      android_release: String(row.android_release ?? ""),
+      sdk_int: Number(row.sdk_int ?? 0),
+      build_info: String(row.build_info ?? ""),
+      n: Number(row.n),
+    }),
+  );
+
   pushAudit(
     state,
     actor,
@@ -2234,6 +2279,7 @@ function applyMockRestore(
     app_assets: (body.catalogTables.app_assets ?? []).length,
     client_releases: (body.catalogTables.client_releases ?? []).length,
     completions: (body.analyticsTables.completions ?? []).length,
+    install_failures: (body.analyticsTables.install_failures ?? []).length,
   };
   if (settingsRestored) {
     tableCounts.store_settings = (

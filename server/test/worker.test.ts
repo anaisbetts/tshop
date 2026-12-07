@@ -613,3 +613,160 @@ describe("public current client APK route (/tshop.apk and /apk/tshop.apk)", () =
     expect(new Uint8Array(await res.arrayBuffer())).toEqual(SAMPLE_APK_BYTES);
   });
 });
+
+describe("install failure analytics (/analytics/install-failure)", () => {
+  it("records install failures with reason, Android OS version, and build info and increments daily counters", async () => {
+    const { env, ctx, analyticsDb } = createTestHarness();
+    const payload = {
+      packageName: "org.ppsspp.ppsspp",
+      sha256: SAMPLE_APK_SHA,
+      intent: "install",
+      reason: "other_source",
+      androidRelease: "13",
+      sdkInt: 33,
+      buildInfo: "AYN Thor (Thor_V1.0.3)",
+    };
+
+    const first = await worker.fetch(
+      new Request(`${BASE_URL}/analytics/install-failure`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      }),
+      env,
+      ctx.asExecutionContext(),
+    );
+    expect(first.status).toBe(202);
+    expect(first.headers.get("Cache-Control")).toBe("no-store");
+    expect(first.headers.get("Access-Control-Allow-Origin")).toBe("*");
+    expect(await first.json()).toEqual({ ok: true });
+
+    // Second identical report increments n -> 2 on the same UTC day.
+    const second = await worker.fetch(
+      new Request(`${BASE_URL}/analytics/install-failure`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      }),
+      env,
+      ctx.asExecutionContext(),
+    );
+    expect(second.status).toBe(202);
+
+    // Different reason or build info creates a separate aggregated row, sanitizing whitespace/control chars.
+    const third = await worker.fetch(
+      new Request(`${BASE_URL}/analytics/install-failure`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          packageName: "org.ppsspp.ppsspp",
+          intent: "update",
+          reason: "storage",
+          androidRelease: "14\n",
+          sdkInt: 34,
+          buildInfo: "  Retroid\tPocket 5\r\n(RP5_1.0)  ",
+        }),
+      }),
+      env,
+      ctx.asExecutionContext(),
+    );
+    expect(third.status).toBe(202);
+
+    const today = new Date().toISOString().slice(0, 10);
+    expect(analyticsDb.queryInstallFailures()).toEqual([
+      {
+        package_name: "org.ppsspp.ppsspp",
+        sha256: SAMPLE_APK_SHA,
+        utc_day: today,
+        intent: "install",
+        reason: "other_source",
+        android_release: "13",
+        sdk_int: 33,
+        build_info: "AYN Thor (Thor_V1.0.3)",
+        n: 2,
+      },
+      {
+        package_name: "org.ppsspp.ppsspp",
+        sha256: "",
+        utc_day: today,
+        intent: "update",
+        reason: "storage",
+        android_release: "14",
+        sdk_int: 34,
+        build_info: "Retroid Pocket 5 (RP5_1.0)",
+        n: 1,
+      },
+    ]);
+  });
+
+  it("handles OPTIONS CORS preflight and rejects non-POST methods or invalid payloads", async () => {
+    const { env, ctx, analyticsDb } = createTestHarness();
+
+    const preflight = await worker.fetch(
+      new Request(`${BASE_URL}/analytics/install-failure`, {
+        method: "OPTIONS",
+      }),
+      env,
+      ctx.asExecutionContext(),
+    );
+    expect(preflight.status).toBe(204);
+    expect(preflight.headers.get("Access-Control-Allow-Methods")).toContain(
+      "POST",
+    );
+    expect(preflight.headers.get("Access-Control-Allow-Headers")).toContain(
+      "Content-Type",
+    );
+
+    const getRes = await worker.fetch(
+      new Request(`${BASE_URL}/analytics/install-failure`, { method: "GET" }),
+      env,
+      ctx.asExecutionContext(),
+    );
+    expect(getRes.status).toBe(405);
+
+    const badReason = await worker.fetch(
+      new Request(`${BASE_URL}/analytics/install-failure`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          packageName: "org.ppsspp.ppsspp",
+          reason: "not_a_real_reason",
+        }),
+      }),
+      env,
+      ctx.asExecutionContext(),
+    );
+    expect(badReason.status).toBe(400);
+
+    const badPkg = await worker.fetch(
+      new Request(`${BASE_URL}/analytics/install-failure`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          packageName: "not a package",
+          reason: "storage",
+        }),
+      }),
+      env,
+      ctx.asExecutionContext(),
+    );
+    expect(badPkg.status).toBe(400);
+
+    const badSha = await worker.fetch(
+      new Request(`${BASE_URL}/analytics/install-failure`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          packageName: "org.ppsspp.ppsspp",
+          sha256: "not-hex",
+          reason: "storage",
+        }),
+      }),
+      env,
+      ctx.asExecutionContext(),
+    );
+    expect(badSha.status).toBe(400);
+
+    expect(analyticsDb.queryInstallFailures()).toEqual([]);
+  });
+});

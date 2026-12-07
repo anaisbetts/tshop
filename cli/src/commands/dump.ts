@@ -1155,6 +1155,7 @@ function buildTableCounts(
     client_releases: catalogTables.client_releases.length,
     store_settings: catalogTables.store_settings.length,
     completions: analyticsTables.completions.length,
+    install_failures: analyticsTables.install_failures.length,
   };
 }
 
