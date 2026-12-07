@@ -4,6 +4,7 @@ import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import android.view.InputDevice
+import android.view.KeyEvent
 import android.view.MotionEvent
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -18,16 +19,18 @@ private const val TAG = "MainActivity"
 private const val APP_SERVICES_CHANNEL = "dev.anais.tshop/app_services"
 private const val INSTALL_EVENTS_CHANNEL = "dev.anais.tshop/install_events"
 private const val GAMEPAD_HAT_CHANNEL = "dev.anais.tshop/gamepad_hat"
+private const val CONTROLLER_LAYOUT_CHANNEL = "dev.anais.tshop/controller_layout"
 private const val HAT_AXIS_THRESHOLD = 0.5f
 private const val IO_THREAD_COUNT = 2
 
 /**
  * Flutter host activity wiring Android package services, install lifecycle events,
- * and gamepad `AXIS_HAT_X/Y` d-pad input into Dart.
+ * controller layout detection, and gamepad `AXIS_HAT_X/Y` d-pad input into Dart.
  */
 class MainActivity : FlutterActivity() {
     private val mainHandler = Handler(Looper.getMainLooper())
     private val ioExecutor: ExecutorService = Executors.newFixedThreadPool(IO_THREAD_COUNT)
+    private lateinit var controllerLayoutMonitor: ControllerLayoutMonitor
 
     @Volatile
     private var installEventSink: EventChannel.EventSink? = null
@@ -35,11 +38,15 @@ class MainActivity : FlutterActivity() {
     @Volatile
     private var gamepadHatSink: EventChannel.EventSink? = null
 
+    @Volatile
+    private var controllerLayoutSink: EventChannel.EventSink? = null
+
     private var lastHatX: Int = 0
     private var lastHatY: Int = 0
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        controllerLayoutMonitor = ControllerLayoutMonitor(applicationContext, mainHandler)
         val messenger = flutterEngine.dartExecutor.binaryMessenger
 
         MethodChannel(messenger, APP_SERVICES_CHANNEL)
@@ -79,11 +86,46 @@ class MainActivity : FlutterActivity() {
                 },
             )
 
+        EventChannel(messenger, CONTROLLER_LAYOUT_CHANNEL)
+            .setStreamHandler(
+                object : EventChannel.StreamHandler {
+                    override fun onListen(
+                        arguments: Any?,
+                        events: EventChannel.EventSink,
+                    ) {
+                        controllerLayoutSink = events
+                        controllerLayoutMonitor.start(::emitControllerLayout)
+                    }
+
+                    override fun onCancel(arguments: Any?) {
+                        controllerLayoutMonitor.stop()
+                        controllerLayoutSink = null
+                    }
+                },
+            )
+
         PackageInstallerBridge.setEventListener(::emitInstallEvent)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (::controllerLayoutMonitor.isInitialized) {
+            controllerLayoutMonitor.refresh()
+        }
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (::controllerLayoutMonitor.isInitialized && isGamepadKeySource(event)) {
+            controllerLayoutMonitor.recordActiveGamepad(event.deviceId)
+        }
+        return super.dispatchKeyEvent(event)
     }
 
     override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean {
         if (isGamepadMotionSource(event)) {
+            if (::controllerLayoutMonitor.isInitialized) {
+                controllerLayoutMonitor.recordActiveGamepad(event.deviceId)
+            }
             val hatX = quantizeHatAxis(event.getAxisValue(MotionEvent.AXIS_HAT_X))
             val hatY = quantizeHatAxis(event.getAxisValue(MotionEvent.AXIS_HAT_Y))
             if (hatX != lastHatX || hatY != lastHatY) {
@@ -97,8 +139,12 @@ class MainActivity : FlutterActivity() {
 
     override fun onDestroy() {
         PackageInstallerBridge.setEventListener(null)
+        if (::controllerLayoutMonitor.isInitialized) {
+            controllerLayoutMonitor.stop()
+        }
         installEventSink = null
         gamepadHatSink = null
+        controllerLayoutSink = null
         ioExecutor.shutdown()
         super.onDestroy()
     }
@@ -118,6 +164,10 @@ class MainActivity : FlutterActivity() {
 
             "metCapabilities" -> {
                 handleMetCapabilities(result)
+            }
+
+            "controllerLayout" -> {
+                handleControllerLayout(result)
             }
 
             "canRequestPackageInstalls" -> {
@@ -189,6 +239,18 @@ class MainActivity : FlutterActivity() {
                     t.message ?: "Failed to detect device capabilities",
                 )
             }
+        }
+    }
+
+    private fun handleControllerLayout(result: MethodChannel.Result) {
+        try {
+            result.success(controllerLayoutMonitor.currentSnapshot().toChannelMap())
+        } catch (t: Throwable) {
+            result.error(
+                "CONTROLLER_LAYOUT_FAILED",
+                t.message ?: "Failed to read controller layout",
+                null,
+            )
         }
     }
 
@@ -338,6 +400,17 @@ class MainActivity : FlutterActivity() {
         }
     }
 
+    private fun emitControllerLayout(snapshot: ControllerLayoutSnapshot) {
+        val payload = snapshot.toChannelMap()
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            controllerLayoutSink?.success(payload)
+        } else {
+            mainHandler.post {
+                controllerLayoutSink?.success(payload)
+            }
+        }
+    }
+
     private fun postSuccess(
         result: MethodChannel.Result,
         value: Any?,
@@ -357,6 +430,10 @@ class MainActivity : FlutterActivity() {
         }
     }
 }
+
+private fun isGamepadKeySource(event: KeyEvent): Boolean =
+    event.isFromSource(InputDevice.SOURCE_GAMEPAD) ||
+        event.isFromSource(InputDevice.SOURCE_JOYSTICK)
 
 private fun isGamepadMotionSource(event: MotionEvent): Boolean =
     event.isFromSource(InputDevice.SOURCE_JOYSTICK) ||
