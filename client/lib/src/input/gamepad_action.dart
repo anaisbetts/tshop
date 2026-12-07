@@ -55,18 +55,6 @@ enum GamepadAction {
   };
 }
 
-/// Controller face-button glyph set shown in on-screen legends.
-///
-/// Input mapping is unchanged. Nintendo (default, AYN Thor) prints B/A/Y/X
-/// for confirm/back/secondary/search; Xbox prints A/B/X/Y.
-enum PadButtonLayout {
-  /// Nintendo Switch layout: B confirms, A cancels, Y is left, X is top.
-  nintendo,
-
-  /// Xbox layout: A confirms, B cancels, X is left, Y is top.
-  xbox,
-}
-
 /// Result of processing a [KeyEvent] through [GamepadActionMapper].
 @immutable
 final class GamepadKeyResult {

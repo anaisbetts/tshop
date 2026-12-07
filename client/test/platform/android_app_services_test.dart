@@ -7,6 +7,9 @@ import 'package:tshop/src/platform/app_services.dart';
 const _methodChannel = MethodChannel(appServicesMethodChannelName);
 const _installEventsMethodChannel = MethodChannel(installEventsChannelName);
 const _gamepadHatMethodChannel = MethodChannel(gamepadHatChannelName);
+const _controllerLayoutMethodChannel = MethodChannel(
+  controllerLayoutChannelName,
+);
 const _codec = StandardMethodCodec();
 
 void main() {
@@ -24,7 +27,8 @@ void main() {
     final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
       ..setMockMethodCallHandler(_methodChannel, null)
       ..setMockMethodCallHandler(_installEventsMethodChannel, null)
-      ..setMockMethodCallHandler(_gamepadHatMethodChannel, null);
+      ..setMockMethodCallHandler(_gamepadHatMethodChannel, null)
+      ..setMockMethodCallHandler(_controllerLayoutMethodChannel, null);
     // Reference kept explicit for readability; handlers cleared above.
     expect(messenger, isNotNull);
   });
@@ -325,6 +329,86 @@ void main() {
       GamepadHatEvent(x: -1, y: 0),
       GamepadHatEvent(x: 1, y: -1),
       GamepadHatEvent(x: 0, y: 0),
+    ]);
+  });
+
+  test('controllerLayout parses swapped, direct, and null fallback', () async {
+    Object? response = <String, Object?>{
+      'glyphMode': 'swapped',
+      'source': 'moorechip-xbox',
+      'builtInDisconnected': false,
+    };
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(_methodChannel, (
+      call,
+    ) async {
+      recordedCalls.add(call);
+      if (call.method == 'controllerLayout') {
+        return response;
+      }
+      return null;
+    });
+
+    expect(
+      await services.controllerLayout(),
+      const ControllerLayoutInfo(
+        glyphMode: PadFaceGlyphMode.swapped,
+        source: 'moorechip-xbox',
+      ),
+    );
+
+    response = null;
+    expect(
+      await services.controllerLayout(),
+      ControllerLayoutInfo.defaultDirect,
+    );
+    expect(recordedCalls.map((c) => c.method), [
+      'controllerLayout',
+      'controllerLayout',
+    ]);
+  });
+
+  test('controllerLayoutEvents parses updates and ignores malformed payloads', () async {
+    _registerPassthroughEventChannel(_controllerLayoutMethodChannel);
+
+    final received = <ControllerLayoutInfo>[];
+    final subscription = services.controllerLayoutEvents.listen(received.add);
+    addTearDown(subscription.cancel);
+
+    await _emitPlatformEvent(controllerLayoutChannelName, <String, Object?>{
+      'glyphMode': 'swapped',
+      'source': 'moorechip-xbox',
+      'builtInDisconnected': false,
+    });
+    await _emitPlatformEvent(controllerLayoutChannelName, <String, Object?>{
+      'glyphMode': 'direct',
+      'source': 'moorechip-nintendo',
+      'builtInDisconnected': false,
+    });
+    await _emitPlatformEvent(controllerLayoutChannelName, <String, Object?>{
+      'glyphMode': 'direct',
+      'source': 'default',
+      'builtInDisconnected': true,
+    });
+    await _emitPlatformEvent(controllerLayoutChannelName, <String, Object?>{
+      'glyphMode': 'unknown',
+      'source': 'bad',
+    });
+    await _emitPlatformEvent(controllerLayoutChannelName, 'not-a-map');
+
+    expect(received, const <ControllerLayoutInfo>[
+      ControllerLayoutInfo(
+        glyphMode: PadFaceGlyphMode.swapped,
+        source: 'moorechip-xbox',
+      ),
+      ControllerLayoutInfo(
+        glyphMode: PadFaceGlyphMode.direct,
+        source: 'moorechip-nintendo',
+      ),
+      ControllerLayoutInfo(
+        glyphMode: PadFaceGlyphMode.direct,
+        source: 'default',
+        builtInDisconnected: true,
+      ),
     ]);
   });
 }

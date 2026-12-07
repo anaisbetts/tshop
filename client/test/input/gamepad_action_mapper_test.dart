@@ -1,6 +1,9 @@
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:talker/talker.dart';
 import 'package:tshop/src/input/gamepad_action.dart';
 import 'package:tshop/src/input/input_providers.dart';
 import 'package:tshop/src/platform/app_services.dart';
@@ -342,20 +345,157 @@ void main() {
     });
   });
 
-  group('padButtonLayoutProvider', () {
-    test('defaults to Nintendo and updates cleanly', () {
+  group('padFaceGlyphModeProvider', () {
+    test('defaults to direct and follows manual overrides and cycling', () {
       final container = ProviderContainer();
       addTearDown(container.dispose);
 
-      expect(container.read(padButtonLayoutProvider), PadButtonLayout.nintendo);
+      expect(container.read(padGlyphOverrideProvider), PadGlyphOverride.auto);
+      expect(container.read(padFaceGlyphModeProvider), PadFaceGlyphMode.direct);
 
-      container.read(padButtonLayoutProvider.notifier).setLayout(PadButtonLayout.xbox);
-      expect(container.read(padButtonLayoutProvider), PadButtonLayout.xbox);
+      container.read(padGlyphOverrideProvider.notifier).setOverride(PadGlyphOverride.swapped);
+      expect(container.read(padFaceGlyphModeProvider), PadFaceGlyphMode.swapped);
 
-      container.read(padButtonLayoutProvider.notifier).toggle();
-      expect(container.read(padButtonLayoutProvider), PadButtonLayout.nintendo);
+      container.read(padGlyphOverrideProvider.notifier).cycle();
+      expect(container.read(padGlyphOverrideProvider), PadGlyphOverride.auto);
+      expect(container.read(padFaceGlyphModeProvider), PadFaceGlyphMode.direct);
+
+      container.read(padGlyphOverrideProvider.notifier).cycle();
+      expect(container.read(padGlyphOverrideProvider), PadGlyphOverride.direct);
+
+      container.read(padGlyphOverrideProvider.notifier).cycle();
+      expect(container.read(padGlyphOverrideProvider), PadGlyphOverride.swapped);
+    });
+
+    test('follows live controllerLayoutEvents stream and respects override', () async {
+      final controller = StreamController<ControllerLayoutInfo>.broadcast();
+      addTearDown(controller.close);
+      final services = _FakeLayoutAppServices(
+        initial: const ControllerLayoutInfo(
+          glyphMode: PadFaceGlyphMode.swapped,
+          source: 'moorechip-xbox',
+        ),
+        stream: controller.stream,
+      );
+
+      final container = ProviderContainer(
+        overrides: [appServicesProvider.overrideWithValue(services)],
+      );
+      addTearDown(container.dispose);
+
+      // Keep provider alive and wait for initial controllerLayout() seed.
+      final sub = container.listen(padFaceGlyphModeProvider, (_, _) {});
+      addTearDown(sub.close);
+
+      await Future<void>.delayed(Duration.zero);
+      expect(container.read(padFaceGlyphModeProvider), PadFaceGlyphMode.swapped);
+      expect(
+        describeControllerLayout(container.read(controllerLayoutInfoProvider)),
+        'AYN Xbox Style (B confirms)',
+      );
+
+      // User toggles Thor Quick Setting to Odin/Nintendo Style.
+      controller.add(
+        const ControllerLayoutInfo(
+          glyphMode: PadFaceGlyphMode.direct,
+          source: 'moorechip-nintendo',
+        ),
+      );
+      await Future<void>.delayed(Duration.zero);
+      expect(container.read(padFaceGlyphModeProvider), PadFaceGlyphMode.direct);
+      expect(
+        describeControllerLayout(container.read(controllerLayoutInfoProvider)),
+        'AYN Nintendo Style (A confirms)',
+      );
+
+      // Manual override wins over stream updates until reset to auto.
+      container.read(padGlyphOverrideProvider.notifier).setOverride(PadGlyphOverride.swapped);
+      expect(container.read(padFaceGlyphModeProvider), PadFaceGlyphMode.swapped);
+
+      controller.add(
+        const ControllerLayoutInfo(
+          glyphMode: PadFaceGlyphMode.direct,
+          source: 'external-standard',
+        ),
+      );
+      await Future<void>.delayed(Duration.zero);
+      expect(container.read(padFaceGlyphModeProvider), PadFaceGlyphMode.swapped);
+
+      container.read(padGlyphOverrideProvider.notifier).setOverride(PadGlyphOverride.auto);
+      expect(container.read(padFaceGlyphModeProvider), PadFaceGlyphMode.direct);
     });
   });
+}
+
+final class _FakeLayoutAppServices implements AppServices {
+  _FakeLayoutAppServices({
+    required this.initial,
+    required this.stream,
+  }) : _delegate = StubAppServices(talker: Talker());
+
+  final ControllerLayoutInfo initial;
+  final Stream<ControllerLayoutInfo> stream;
+  final StubAppServices _delegate;
+
+  @override
+  bool get canInstall => _delegate.canInstall;
+
+  @override
+  Future<DeviceInfo> deviceInfo() => _delegate.deviceInfo();
+
+  @override
+  Future<List<InstalledPackage>> scanInstalled() => _delegate.scanInstalled();
+
+  @override
+  Future<Set<String>> metCapabilities() => _delegate.metCapabilities();
+
+  @override
+  Future<ControllerLayoutInfo> controllerLayout() async => initial;
+
+  @override
+  Future<bool> canRequestPackageInstalls() => _delegate.canRequestPackageInstalls();
+
+  @override
+  Future<void> installApkFile({
+    required String packageName,
+    required String filePath,
+  }) => _delegate.installApkFile(packageName: packageName, filePath: filePath);
+
+  @override
+  Future<bool> launchPendingConfirmation({required String packageName}) => _delegate.launchPendingConfirmation(packageName: packageName);
+
+  @override
+  Future<void> cancelPendingConfirmation({required String packageName}) => _delegate.cancelPendingConfirmation(packageName: packageName);
+
+  @override
+  Stream<InstallEvent> get installEvents => _delegate.installEvents;
+
+  @override
+  Stream<GamepadHatEvent> get gamepadHatEvents => _delegate.gamepadHatEvents;
+
+  @override
+  Stream<ControllerLayoutInfo> get controllerLayoutEvents => stream;
+
+  @override
+  Future<void> enqueueInstall({
+    required String packageName,
+    required Uri apk,
+  }) => _delegate.enqueueInstall(packageName: packageName, apk: apk);
+
+  @override
+  Future<void> enqueueUninstall({required String packageName}) => _delegate.enqueueUninstall(packageName: packageName);
+
+  @override
+  Future<void> openInstalled({required String packageName}) => _delegate.openInstalled(packageName: packageName);
+
+  @override
+  Future<void> notifyUpdates({required int count}) => _delegate.notifyUpdates(count: count);
+
+  @override
+  Future<void> openInstallPermissionSettings() => _delegate.openInstallPermissionSettings();
+
+  @override
+  Future<void> requestNotificationPermission() => _delegate.requestNotificationPermission();
 }
 
 KeyDownEvent _down(PhysicalKeyboardKey physical, LogicalKeyboardKey logical) {

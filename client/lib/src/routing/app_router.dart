@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:go_router/go_router.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -11,6 +12,7 @@ import 'package:tshop/src/features/detail/screenshot_viewer_page.dart';
 import 'package:tshop/src/gallery/theme_gallery_page.dart';
 import 'package:tshop/src/input/gamepad_action.dart';
 import 'package:tshop/src/input/gamepad_scope.dart';
+import 'package:tshop/src/input/input_providers.dart';
 import 'package:tshop/src/install/install_queue_provider.dart';
 import 'package:tshop/src/logging/app_talker.dart';
 import 'package:tshop/src/routing/app_routes.dart';
@@ -90,9 +92,9 @@ final appRouterProvider = Provider<GoRouter>((ref) {
   return router;
 });
 
-/// Lightweight Settings stub displaying the active catalog origin and a
-/// shortcut to the Theme Gallery.
-class SettingsStubPage extends ConsumerWidget {
+/// Lightweight Settings page displaying active catalog config, controller
+/// button layout detection/override, and a shortcut to the Theme Gallery.
+class SettingsStubPage extends HookConsumerWidget {
   /// Creates the Settings stub page.
   const SettingsStubPage({
     super.key,
@@ -115,6 +117,9 @@ class SettingsStubPage extends ConsumerWidget {
     final config = ref.watch(tshopConfigProvider);
     final deviceInfo = ref.watch(deviceInfoProvider).value;
     final libraryCount = ref.watch(libraryBadgeCountProvider);
+    final controllerLayout = ref.watch(controllerLayoutInfoProvider);
+    final glyphOverride = ref.watch(padGlyphOverrideProvider);
+    final focusedAction = useState<int>(0);
     final isOnline = ref.watch(
       catalogProvider.select(
         (asyncState) => asyncState.value != null ? !asyncState.value!.isOffline : !asyncState.hasError,
@@ -133,16 +138,30 @@ class SettingsStubPage extends ConsumerWidget {
       unawaited(context.push(AppRoutes.gallery));
     }
 
+    void cycleButtonLabels() {
+      ref.read(padGlyphOverrideProvider.notifier).cycle();
+    }
+
+    void activateFocused() {
+      if (focusedAction.value == 0) {
+        openGallery();
+      } else {
+        cycleButtonLabels();
+      }
+    }
+
     void handleAction(GamepadAction action) {
       switch (action) {
         case GamepadAction.tabPrev:
           goToDestination(TshopDestination.library);
         case GamepadAction.tabNext:
           goToDestination(TshopDestination.browse);
-        case GamepadAction.confirm:
-          openGallery();
         case GamepadAction.up:
+          focusedAction.value = 0;
         case GamepadAction.down:
+          focusedAction.value = 1;
+        case GamepadAction.confirm:
+          activateFocused();
         case GamepadAction.left:
         case GamepadAction.right:
         case GamepadAction.back:
@@ -175,36 +194,68 @@ class SettingsStubPage extends ConsumerWidget {
                   constraints: const BoxConstraints(
                     maxWidth: _settingsCardMaxWidth,
                   ),
-                  child: TshopCard(
-                    heading: 'Catalog',
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisSize: MainAxisSize.min,
-                      spacing: 12,
-                      children: [
-                        TshopFacts(<(String, String)>[
-                          ('Channel', config.channel.displayName),
-                          (
-                            'Catalog URL',
-                            config.catalogBaseUrl.toString(),
-                          ),
-                          if (deviceInfo != null && deviceInfo.appPackageName.isNotEmpty) ('Package', deviceInfo.appPackageName),
-                          if (deviceInfo != null && deviceInfo.appVersionCode > 0)
-                            (
-                              'Version',
-                              deviceInfo.appVersionName.isNotEmpty
-                                  ? '${deviceInfo.appVersionName} '
-                                        '(${deviceInfo.appVersionCode})'
-                                  : '${deviceInfo.appVersionCode}',
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    mainAxisSize: MainAxisSize.min,
+                    spacing: 12,
+                    children: [
+                      TshopCard(
+                        heading: 'Catalog',
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
+                          spacing: 12,
+                          children: [
+                            TshopFacts(<(String, String)>[
+                              ('Channel', config.channel.displayName),
+                              (
+                                'Catalog URL',
+                                config.catalogBaseUrl.toString(),
+                              ),
+                              if (deviceInfo != null && deviceInfo.appPackageName.isNotEmpty) ('Package', deviceInfo.appPackageName),
+                              if (deviceInfo != null && deviceInfo.appVersionCode > 0)
+                                (
+                                  'Version',
+                                  deviceInfo.appVersionName.isNotEmpty
+                                      ? '${deviceInfo.appVersionName} '
+                                            '(${deviceInfo.appVersionCode})'
+                                      : '${deviceInfo.appVersionCode}',
+                                ),
+                            ]),
+                            TshopButton(
+                              label: 'Open Theme Gallery',
+                              focused: focusedAction.value == 0,
+                              onPressed: () {
+                                focusedAction.value = 0;
+                                openGallery();
+                              },
                             ),
-                        ]),
-                        TshopButton(
-                          label: 'Open Theme Gallery',
-                          focused: true,
-                          onPressed: openGallery,
+                          ],
                         ),
-                      ],
-                    ),
+                      ),
+                      TshopCard(
+                        heading: 'Controller',
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
+                          spacing: 12,
+                          children: [
+                            TshopFacts(<(String, String)>[
+                              ('Detected', describeControllerLayout(controllerLayout)),
+                              ('Button labels', describePadGlyphOverride(glyphOverride)),
+                            ]),
+                            TshopButton(
+                              label: 'Button Labels: ${describePadGlyphOverride(glyphOverride)}',
+                              focused: focusedAction.value == 1,
+                              onPressed: () {
+                                focusedAction.value = 1;
+                                cycleButtonLabels();
+                              },
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
                   ),
                 ),
               ),
@@ -212,10 +263,11 @@ class SettingsStubPage extends ConsumerWidget {
           ),
           TshopLegend(
             left: <LegendItem>[
+              const LegendItem(button: PadButton.dpad, label: 'Move'),
               LegendItem(
                 button: PadButton.a,
-                label: 'Open',
-                onTap: openGallery,
+                label: focusedAction.value == 0 ? 'Open' : 'Change',
+                onTap: activateFocused,
               ),
             ],
           ),

@@ -11,15 +11,20 @@ const installEventsChannelName = 'dev.anais.tshop/install_events';
 /// Event channel name for Android gamepad `AXIS_HAT_X/Y` d-pad events.
 const gamepadHatChannelName = 'dev.anais.tshop/gamepad_hat';
 
+/// Event channel name for live Android controller layout updates.
+const controllerLayoutChannelName = 'dev.anais.tshop/controller_layout';
+
 const _defaultMethodChannel = MethodChannel(appServicesMethodChannelName);
 const _defaultInstallEventsChannel = EventChannel(installEventsChannelName);
 const _defaultGamepadHatChannel = EventChannel(gamepadHatChannelName);
+const _defaultControllerLayoutChannel = EventChannel(controllerLayoutChannelName);
 
 /// Android [AppServices] implementation backed by Kotlin platform channels.
 ///
 /// Communicates with `MainActivity`, `PServiceBridge`,
-/// `PackageInstallerBridge`, and `PackageScanner` via [MethodChannel] and
-/// [EventChannel]. Safe to import on web (does not depend on `dart:io`).
+/// `PackageInstallerBridge`, `ControllerLayoutMonitor`, and `PackageScanner`
+/// via [MethodChannel] and [EventChannel]. Safe to import on web (does not
+/// depend on `dart:io`).
 final class AndroidAppServices implements AppServices {
   /// Creates an Android platform-channel service client.
   AndroidAppServices({
@@ -27,6 +32,7 @@ final class AndroidAppServices implements AppServices {
     this._methodChannel = _defaultMethodChannel,
     this._installEventsChannel = _defaultInstallEventsChannel,
     this._gamepadHatChannel = _defaultGamepadHatChannel,
+    this._controllerLayoutChannel = _defaultControllerLayoutChannel,
   });
 
   /// Logger used for channel diagnostics and parsing anomalies.
@@ -35,9 +41,11 @@ final class AndroidAppServices implements AppServices {
   final MethodChannel _methodChannel;
   final EventChannel _installEventsChannel;
   final EventChannel _gamepadHatChannel;
+  final EventChannel _controllerLayoutChannel;
 
   Stream<InstallEvent>? _installEvents;
   Stream<GamepadHatEvent>? _gamepadHatEvents;
+  Stream<ControllerLayoutInfo>? _controllerLayoutEvents;
 
   @override
   bool get canInstall => true;
@@ -102,6 +110,22 @@ final class AndroidAppServices implements AppServices {
       return Set<String>.unmodifiable(capabilities);
     } on PlatformException catch (error, stackTrace) {
       talker.error('android: metCapabilities failed', error, stackTrace);
+      rethrow;
+    }
+  }
+
+  @override
+  Future<ControllerLayoutInfo> controllerLayout() async {
+    try {
+      final raw = await _methodChannel.invokeMapMethod<String, Object?>(
+        'controllerLayout',
+      );
+      if (raw == null) {
+        return ControllerLayoutInfo.defaultDirect;
+      }
+      return _parseControllerLayout(raw, talker) ?? ControllerLayoutInfo.defaultDirect;
+    } on PlatformException catch (error, stackTrace) {
+      talker.error('android: controllerLayout failed', error, stackTrace);
       rethrow;
     }
   }
@@ -194,6 +218,14 @@ final class AndroidAppServices implements AppServices {
     return _gamepadHatEvents ??= _gamepadHatChannel.receiveBroadcastStream().expand<GamepadHatEvent>((raw) {
       final parsed = _parseGamepadHatEvent(raw, talker);
       return parsed == null ? const [] : <GamepadHatEvent>[parsed];
+    });
+  }
+
+  @override
+  Stream<ControllerLayoutInfo> get controllerLayoutEvents {
+    return _controllerLayoutEvents ??= _controllerLayoutChannel.receiveBroadcastStream().expand<ControllerLayoutInfo>((raw) {
+      final parsed = _parseControllerLayout(raw, talker);
+      return parsed == null ? const [] : <ControllerLayoutInfo>[parsed];
     });
   }
 
@@ -376,4 +408,28 @@ int _clampHatAxis(int value) {
   if (value < -1) return -1;
   if (value > 1) return 1;
   return value;
+}
+
+ControllerLayoutInfo? _parseControllerLayout(Object? raw, Talker talker) {
+  if (raw is! Map<Object?, Object?>) {
+    talker.warning('android: ignoring non-map controller layout event: $raw');
+    return null;
+  }
+  final modeRaw = raw['glyphMode'];
+  final glyphMode = switch (modeRaw) {
+    'direct' => PadFaceGlyphMode.direct,
+    'swapped' => PadFaceGlyphMode.swapped,
+    _ => null,
+  };
+  if (glyphMode == null) {
+    talker.warning('android: ignoring unknown controller glyphMode: $raw');
+    return null;
+  }
+  final source = raw['source'] is String && (raw['source']! as String).isNotEmpty ? raw['source']! as String : 'default';
+  final builtInDisconnected = raw['builtInDisconnected'] == true;
+  return ControllerLayoutInfo(
+    glyphMode: glyphMode,
+    source: source,
+    builtInDisconnected: builtInDisconnected,
+  );
 }

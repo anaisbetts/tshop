@@ -1,22 +1,23 @@
 import 'package:material_ui/material_ui.dart';
-import 'package:tshop/src/input/gamepad_action.dart';
+import 'package:tshop/src/platform/app_services.dart';
 import 'package:tshop/src/theme/tshop_tokens.dart';
 
 /// A physical control on the handheld.
 ///
-/// Face-button names are semantic Xbox/Android slots (`a` is confirm). [PadGlyph]
-/// remaps the printed letter to the active [PadButtonLayout].
+/// Face-button names are semantic Android slots (`a` is confirm, `b` is back,
+/// `x` is secondary, `y` is search/retry). [PadGlyph] remaps the printed
+/// letter to the active [PadFaceGlyphMode].
 enum PadButton {
-  /// Confirm / OK.
+  /// Confirm / OK (`KEYCODE_BUTTON_A`).
   a('A'),
 
-  /// Back / cancel.
+  /// Back / cancel (`KEYCODE_BUTTON_B`).
   b('B'),
 
-  /// Secondary contextual action.
+  /// Secondary contextual action (`KEYCODE_BUTTON_X`).
   x('X'),
 
-  /// Search / retry.
+  /// Search / retry (`KEYCODE_BUTTON_Y`).
   y('Y'),
 
   /// Left shoulder.
@@ -33,25 +34,27 @@ enum PadButton {
 
   const PadButton(this.label);
 
-  /// Xbox/Android letter for this slot. Prefer [visualPadButton] for HUD text.
+  /// Semantic Android letter for this slot. Prefer [visualPadButton] for HUD
+  /// text.
   final String label;
 }
 
-/// Provides the active [PadButtonLayout] to [PadGlyph]s below.
+/// Provides the active [PadFaceGlyphMode] to [PadGlyph]s below.
 class PadLayoutScope extends InheritedWidget {
-  /// Creates a layout scope. Defaults to Nintendo when no scope is present.
+  /// Creates a layout scope. Defaults to [PadFaceGlyphMode.direct] when absent.
   const PadLayoutScope({
     required this.layout,
     required super.child,
     super.key,
   });
 
-  /// Active glyph layout.
-  final PadButtonLayout layout;
+  /// Active face-button glyph mode.
+  final PadFaceGlyphMode layout;
 
-  /// Layout from the nearest scope, or Nintendo when absent.
-  static PadButtonLayout of(BuildContext context) {
-    return context.dependOnInheritedWidgetOfExactType<PadLayoutScope>()?.layout ?? PadButtonLayout.nintendo;
+  /// Face-button glyph mode from the nearest scope, or
+  /// [PadFaceGlyphMode.direct] when absent.
+  static PadFaceGlyphMode of(BuildContext context) {
+    return context.dependOnInheritedWidgetOfExactType<PadLayoutScope>()?.layout ?? PadFaceGlyphMode.direct;
   }
 
   @override
@@ -70,7 +73,7 @@ class PadGlyph extends StatelessWidget {
     this.layout,
   });
 
-  /// Which control to draw (semantic Xbox/Android slot).
+  /// Which control to draw (semantic Android slot).
   final PadButton button;
 
   /// Glyph height in dp.
@@ -82,8 +85,9 @@ class PadGlyph extends StatelessWidget {
   /// Letter colour override.
   final Color? ink;
 
-  /// Layout override. When null, uses [PadLayoutScope] (Nintendo by default).
-  final PadButtonLayout? layout;
+  /// Glyph mode override. When null, uses [PadLayoutScope]
+  /// ([PadFaceGlyphMode.direct] by default).
+  final PadFaceGlyphMode? layout;
 
   @override
   Widget build(BuildContext context) {
@@ -128,15 +132,18 @@ class PadGlyph extends StatelessWidget {
   }
 }
 
-/// Maps a semantic [PadButton] to the letter printed on the handheld.
+/// Maps a semantic [PadButton] to the letter physically printed on the active
+/// controller.
 ///
-/// Nintendo / AYN Thor: B confirms, A cancels, Y is left, X is top.
-/// Xbox: A confirms, B cancels, X is left, Y is top.
-PadButton visualPadButton(PadButton button, PadButtonLayout layout) {
+/// - [PadFaceGlyphMode.direct]: `A` confirms, `B` cancels, `X` secondary, `Y`
+///   search (AYN Thor in Odin/Nintendo style, standard Xbox/Android pads).
+/// - [PadFaceGlyphMode.swapped]: `B` confirms, `A` cancels, `Y` secondary, `X`
+///   search (AYN Thor in Xbox style, external Nintendo Switch controllers).
+PadButton visualPadButton(PadButton button, PadFaceGlyphMode layout) {
   switch (layout) {
-    case PadButtonLayout.xbox:
+    case PadFaceGlyphMode.direct:
       return button;
-    case PadButtonLayout.nintendo:
+    case PadFaceGlyphMode.swapped:
       return switch (button) {
         PadButton.a => PadButton.b,
         PadButton.b => PadButton.a,

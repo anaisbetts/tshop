@@ -408,6 +408,63 @@ void main() {
 
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('Settings toggles face-button glyph labels live across the app', (tester) async {
+    await _pumpTshopApp(tester);
+
+    await tester.tap(find.text('Settings'));
+    await _pumpRouteTransition(tester);
+    expect(find.byType(SettingsStubPage), findsOneWidget);
+    expect(find.text('Button Labels: Auto'), findsOneWidget);
+
+    // Default demo layout is direct -> confirm glyph in legend prints 'A'.
+    expect(
+      find.descendant(
+        of: find.byType(TshopLegend),
+        matching: find.text('A'),
+      ),
+      findsOneWidget,
+    );
+
+    // Move down to Button Labels button and press Enter to cycle:
+    // Auto -> A/B/X/Y -> B/A/Y/X (swapped) -> Auto.
+    await _pressKey(tester, LogicalKeyboardKey.arrowDown);
+    await tester.pump();
+    await _pressKey(tester, LogicalKeyboardKey.enter);
+    await tester.pump();
+    expect(find.text('Button Labels: A/B/X/Y (A confirms)'), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byType(TshopLegend),
+        matching: find.text('A'),
+      ),
+      findsOneWidget,
+    );
+
+    await _pressKey(tester, LogicalKeyboardKey.enter);
+    await tester.pump();
+    expect(find.text('Button Labels: B/A/Y/X (B confirms)'), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byType(TshopLegend),
+        matching: find.text('B'),
+      ),
+      findsOneWidget,
+    );
+
+    await _pressKey(tester, LogicalKeyboardKey.enter);
+    await tester.pump();
+    expect(find.text('Button Labels: Auto'), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byType(TshopLegend),
+        matching: find.text('A'),
+      ),
+      findsOneWidget,
+    );
+
+    expect(tester.takeException(), isNull);
+  });
 }
 
 Future<void> _pumpRouteTransition(WidgetTester tester) async {
