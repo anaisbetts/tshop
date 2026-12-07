@@ -23,7 +23,7 @@ const String _trustedPublicKeyDefine = String.fromEnvironment(
 const String defaultDebugWebCatalogBaseUrl = 'http://127.0.0.1:8787';
 
 /// Default catalog origin used for local dev Android device builds.
-const String defaultDebugDeviceCatalogBaseUrl = 'http://tisiphone.snowy-sole.ts.net:8787';
+const String defaultDebugDeviceCatalogBaseUrl = 'http://helios.snowy-sole.ts.net:8787';
 
 /// Default catalog origin used for Staging builds (`main` branch).
 const String defaultStagingCatalogBaseUrl = 'https://staging.tshop.dev';
