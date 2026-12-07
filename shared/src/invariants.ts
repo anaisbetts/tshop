@@ -344,10 +344,10 @@ function checkCatalogSchema(
         message: `Client release sizeBytes must be > 0, got ${catalog.client.sizeBytes}.`,
       });
     }
-    if (catalog.client.upstreamUrl.trim().length === 0) {
+    if (!isValidUpstreamUrl(catalog.client.upstreamUrl)) {
       violations.push({
         invariant: "catalog_schema",
-        message: "Client release upstreamUrl must be non-empty.",
+        message: `Client release upstreamUrl "${catalog.client.upstreamUrl}" must be a valid http(s) URL.`,
       });
     }
   }
@@ -587,6 +587,13 @@ function checkEntryCompleteness(
                 message: `Rehost entry "${entry.packageName}" has variant with non-positive sizeBytes.`,
               });
             }
+            if (!isValidUpstreamUrl(variant.upstreamUrl)) {
+              violations.push({
+                invariant: "entry_completeness",
+                packageName: entry.packageName,
+                message: `Rehost entry "${entry.packageName}" has variant with invalid upstreamUrl "${variant.upstreamUrl}".`,
+              });
+            }
           }
         }
         if (entry.allowedSigningCerts.length === 0) {
@@ -618,6 +625,22 @@ function checkEntryCompleteness(
       default:
         assertNever(entry.rehostMode);
     }
+  }
+}
+
+function isValidUpstreamUrl(value: string): boolean {
+  const trimmed = value.trim();
+  if (trimmed.length === 0) {
+    return false;
+  }
+  try {
+    const parsed = new URL(trimmed);
+    return (
+      (parsed.protocol === "https:" || parsed.protocol === "http:") &&
+      parsed.hostname.length > 0
+    );
+  } catch {
+    return false;
   }
 }
 
