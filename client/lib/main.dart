@@ -3,11 +3,24 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:tshop/src/app.dart';
 import 'package:tshop/src/logging/app_talker.dart';
 import 'package:tshop/src/platform/app_services.dart';
+import 'package:tshop/src/settings/settings_providers.dart';
+import 'package:tshop/src/settings/settings_store.dart';
 
-void main() {
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   final talker = createAppTalker();
   final appServices = bindAppServices(talker: talker);
+  final settingsStore = createDefaultSettingsStore();
+  var initialSettings = const UserSettings();
+  try {
+    initialSettings = await settingsStore.read();
+  } on Object catch (error, stackTrace) {
+    talker.warning(
+      'Failed to load saved settings; falling back to defaults.',
+      error,
+      stackTrace,
+    );
+  }
   if (!appServices.canInstall) {
     talker.info(
       'Demo mode: app services are stubbed; installs will not run.',
@@ -18,6 +31,8 @@ void main() {
       overrides: [
         talkerProvider.overrideWithValue(talker),
         appServicesProvider.overrideWithValue(appServices),
+        settingsStoreProvider.overrideWithValue(settingsStore),
+        initialUserSettingsProvider.overrideWithValue(initialSettings),
       ],
       child: const TshopApp(),
     ),

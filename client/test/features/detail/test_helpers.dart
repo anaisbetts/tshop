@@ -18,6 +18,8 @@ import 'package:tshop/src/install/apk_downloader.dart';
 import 'package:tshop/src/install/install_queue_provider.dart';
 import 'package:tshop/src/logging/app_talker.dart';
 import 'package:tshop/src/platform/app_services.dart';
+import 'package:tshop/src/settings/settings_providers.dart';
+import 'package:tshop/src/settings/settings_store.dart';
 import 'package:tshop/src/theme/tshop_theme.dart';
 
 /// Standard Thor handheld screen size used across widget tests.
@@ -507,6 +509,7 @@ Future<DetailTestHarness> pumpDetailApp(
         tshopConfigProvider.overrideWithValue(
           TshopConfig(catalogBaseUrl: Uri.parse('http://127.0.0.1:8787')),
         ),
+        settingsStoreProvider.overrideWithValue(InMemorySettingsStore()),
         appServicesProvider.overrideWithValue(effectiveServices),
         apkDownloaderProvider.overrideWithValue(effectiveDownloader),
         imageCacheProvider.overrideWithValue(cacheManager),
