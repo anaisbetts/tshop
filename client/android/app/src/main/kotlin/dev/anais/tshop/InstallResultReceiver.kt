@@ -29,6 +29,7 @@ class InstallResultReceiver : BroadcastReceiver() {
             ?.takeIf { it.isNotEmpty() }
             ?: intent.getStringExtra(EXTRA_TSHOP_PACKAGE_NAME).orEmpty()
         val statusMessage = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE)
+        val otherPackageName = intent.getStringExtra(PackageInstaller.EXTRA_OTHER_PACKAGE_NAME)
 
         when (status) {
             PackageInstaller.STATUS_PENDING_USER_ACTION -> {
@@ -52,7 +53,8 @@ class InstallResultReceiver : BroadcastReceiver() {
                             "type" to "failed",
                             "packageName" to packageName,
                             "sessionId" to sessionId,
-                            "message" to "Missing PackageInstaller confirmation intent",
+                            "reason" to FAILURE_REASON_INSTALLER_ERROR,
+                            "message" to "Android didn't return an install confirmation prompt.",
                             "aborted" to false,
                         ),
                     )
@@ -72,34 +74,24 @@ class InstallResultReceiver : BroadcastReceiver() {
                 )
             }
 
-            PackageInstaller.STATUS_FAILURE_ABORTED -> {
-                if (packageName.isNotEmpty()) {
-                    PackageInstallerBridge.clearPendingConfirmation(packageName)
-                }
-                PackageInstallerBridge.emitEvent(
-                    mapOf(
-                        "type" to "failed",
-                        "packageName" to packageName,
-                        "sessionId" to sessionId,
-                        "message" to (statusMessage?.takeIf { it.isNotBlank() }
-                            ?: "Install aborted by user"),
-                        "aborted" to true,
-                    ),
-                )
-            }
-
             else -> {
                 if (packageName.isNotEmpty()) {
                     PackageInstallerBridge.clearPendingConfirmation(packageName)
                 }
+                val classified = InstallFailureClassifier.classifyPackageInstallerFailure(
+                    status = status,
+                    statusMessage = statusMessage,
+                    packageName = packageName,
+                    otherPackageName = otherPackageName,
+                )
                 PackageInstallerBridge.emitEvent(
                     mapOf(
                         "type" to "failed",
                         "packageName" to packageName,
                         "sessionId" to sessionId,
-                        "message" to (statusMessage?.takeIf { it.isNotBlank() }
-                            ?: fallbackFailureMessage(status)),
-                        "aborted" to false,
+                        "reason" to classified.reason,
+                        "message" to classified.userMessage,
+                        "aborted" to classified.aborted,
                     ),
                 )
             }
@@ -114,14 +106,4 @@ private fun extractConfirmIntent(intent: Intent): Intent? {
         @Suppress("DEPRECATION")
         intent.getParcelableExtra(Intent.EXTRA_INTENT)
     }
-}
-
-private fun fallbackFailureMessage(status: Int): String = when (status) {
-    PackageInstaller.STATUS_FAILURE_BLOCKED -> "Install blocked by system policy"
-    PackageInstaller.STATUS_FAILURE_CONFLICT -> "Package conflicts with an existing install"
-    PackageInstaller.STATUS_FAILURE_INCOMPATIBLE -> "Package is incompatible with this device"
-    PackageInstaller.STATUS_FAILURE_INVALID -> "APK package is invalid or corrupt"
-    PackageInstaller.STATUS_FAILURE_STORAGE -> "Insufficient storage space"
-    PackageInstaller.STATUS_FAILURE_TIMEOUT -> "Install timed out"
-    else -> "PackageInstaller failed (status $status)"
 }

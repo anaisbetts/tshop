@@ -42,6 +42,11 @@ const List<Color> _defaultTileBackdropColors = <Color>[
   Color(0xFF232733),
 ];
 
+/// Separators normalized during alias-keyword search matching so queries such
+/// as `"Game Cube"` match `"gamecube"`, `"dual screen"` matches `"dual-screen"`,
+/// and multi-word queries match across separate fields/keywords.
+final RegExp _searchSeparatorPattern = RegExp(r'[\s\-_./:]+');
+
 /// Valid 1×1 transparent PNG used when a remote tile icon cannot be loaded.
 final Uint8List _transparentPixelPng = Uint8List.fromList(const <int>[
   0x89,
@@ -335,6 +340,12 @@ List<CatalogEntry> _orderDisabledLast(
 }
 
 /// Returns `true` when [entry] matches the user's search [query].
+///
+/// Matches against visible metadata as well as hidden alias keywords in
+/// [CatalogEntry.searchTags] (e.g. console names such as `"gamecube"` or
+/// `"wii"` for Dolphin). Matching is case-insensitive, handles spacing and
+/// punctuation variations (`"Game Cube"` ↔ `"gamecube"`, `"ps 2"` ↔ `"ps2"`),
+/// and supports multi-word queries across separate fields and alias keywords.
 bool matchesBrowseQuery(
   CatalogEntry entry,
   String query, {
@@ -345,17 +356,43 @@ bool matchesBrowseQuery(
   if (needle.isEmpty) {
     return true;
   }
-  final haystack = <String>[
-    entry.name.resolve(locale),
-    entry.summary.resolve(locale),
-    ...entry.description.resolve(locale),
-    ...entry.searchTags,
-    entry.publisher,
-    entry.category,
-    ?categoryLabel,
-    entry.packageName,
-  ].join(' ').toLowerCase();
-  return haystack.contains(needle);
+  final lowerFields = <String>[
+    entry.name.resolve(locale).toLowerCase(),
+    entry.summary.resolve(locale).toLowerCase(),
+    for (final paragraph in entry.description.resolve(locale)) paragraph.toLowerCase(),
+    for (final tag in entry.searchTags) tag.toLowerCase(),
+    entry.publisher.toLowerCase(),
+    entry.category.toLowerCase(),
+    if (categoryLabel != null) categoryLabel.toLowerCase(),
+    entry.packageName.toLowerCase(),
+  ];
+
+  // Fast path: direct substring match against the joined searchable text.
+  final haystack = lowerFields.join(' ');
+  if (haystack.contains(needle)) {
+    return true;
+  }
+
+  // Separator-insensitive per-field match so e.g. "Game Cube" matches
+  // "gamecube" and "gamecube" matches "game-cube" without gluing adjacent
+  // unrelated fields together.
+  final compactNeedle = needle.replaceAll(_searchSeparatorPattern, '');
+  final compactFields = <String>[
+    for (final field in lowerFields) field.replaceAll(_searchSeparatorPattern, ''),
+  ];
+  if (compactNeedle.isNotEmpty && compactFields.any((field) => field.contains(compactNeedle))) {
+    return true;
+  }
+
+  // Multi-word AND match across fields/keywords (e.g. "nintendo gamecube" or
+  // "ps2 emulator").
+  final tokens = needle.split(_searchSeparatorPattern).where((token) => token.isNotEmpty).toList();
+  if (tokens.length <= 1) {
+    return false;
+  }
+  return tokens.every(
+    (token) => haystack.contains(token) || compactFields.any((field) => field.contains(token)),
+  );
 }
 
 /// Maps [AppCatalogStatus] to the visual [TileStatus] used by `TshopTile`.
@@ -425,10 +462,11 @@ String buildBrowseInfoSummary(
   String locale = defaultCatalogLocale,
 }) {
   if (state.status == AppCatalogStatus.failed) {
-    final failure = state.activeTask?.errorMessage?.trim();
-    if (failure != null && failure.isNotEmpty) {
-      return failure;
+    final task = state.activeTask;
+    if (task != null) {
+      return task.resolvedErrorMessage;
     }
+    return InstallFailureReason.unknown.defaultUserMessage;
   }
   return state.entry.summary.resolve(locale);
 }
@@ -492,8 +530,8 @@ TshopDetailBadge? buildBrowseDetailBadge(
   };
 }
 
-/// Computes the footer downloads-pill summary for active queue tasks, or `null`
-/// when no downloads or pending confirmations are active.
+/// Computes the footer downloads-pill summary for active or failed queue tasks,
+/// or `null` when the queue is empty.
 BrowseDownloadSummary? buildDownloadSummary(
   InstallQueueState queue, {
   required bool compact,
@@ -503,7 +541,17 @@ BrowseDownloadSummary? buildDownloadSummary(
       if (task.stage.isInProgress || task.stage == InstallTaskStage.awaitingConfirm) task,
   ];
   if (active.isEmpty) {
-    return null;
+    final failed = <InstallTask>[
+      for (final task in queue.orderedTasks)
+        if (task.stage == InstallTaskStage.failed) task,
+    ];
+    if (failed.isEmpty) {
+      return null;
+    }
+    final lead = failed.first;
+    final label = compact ? '${failed.length} failed' : '${lead.appName} failed';
+    final go = compact || failed.length <= 1 ? 'Library' : '+${failed.length - 1} · Library';
+    return BrowseDownloadSummary(label: label, progress: 0, go: go);
   }
 
   final lead = _selectLeadTask(active);
@@ -698,8 +746,8 @@ TshopChip? _buildStatusChip(
       'Confirm in Library',
       tone: TshopChipTone.good,
     ),
-    AppCatalogStatus.failed => const TshopChip(
-      'Install failed',
+    AppCatalogStatus.failed => TshopChip(
+      state.activeTask?.failureChipLabel ?? 'Install failed',
       tone: TshopChipTone.bad,
     ),
     AppCatalogStatus.available => _buildSizeChip(state),

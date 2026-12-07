@@ -1,3 +1,4 @@
+import { INSTALL_FAILURE_REASONS } from "./types";
 import type {
   AlertSeverity,
   AlertStatus,
@@ -5,6 +6,7 @@ import type {
   AssetKind,
   CategoryId,
   DownloadIntent,
+  InstallFailureReason,
   JsonObject,
   Localized,
   RehostMode,
@@ -33,7 +35,10 @@ export const DUMP_CATALOG_TABLES = [
   "store_settings",
 ] as const;
 
-export const DUMP_ANALYTICS_TABLES = ["completions"] as const;
+export const DUMP_ANALYTICS_TABLES = [
+  "completions",
+  "install_failures",
+] as const;
 
 export const CRASH_REPORT_PATH = "/api/crash-reports";
 export const CRASH_REPORT_MAX_BODY_BYTES = 512 * 1024;
@@ -50,6 +55,7 @@ export const ADMIN_PATHS = {
   AUTH_LOGOUT: "/api/auth/logout",
 
   APPS: "/api/admin/apps",
+  APPS_SEARCH_TAGS: "/api/admin/apps/search-tags",
   app: (packageName: string): string =>
     `/api/admin/apps/${encodeURIComponent(packageName)}`,
   appStatus: (packageName: string): string =>
@@ -131,6 +137,9 @@ export const ADMIN_PATHS = {
   RESTORE: "/api/admin/restore",
 } as const;
 
+const INSTALL_FAILURE_REASON_SET: ReadonlySet<string> = new Set(
+  INSTALL_FAILURE_REASONS,
+);
 const SHA256_HEX_PATTERN = /^[a-f0-9]{64}$/;
 const PACKAGE_NAME_PATTERN =
   /^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)+$/;
@@ -429,7 +438,57 @@ export interface CreateAppRequest {
 export interface UpdateAppRequest extends Partial<
   Omit<CreateAppRequest, "packageName">
 > {
+  /** Incrementally merge alias keywords into existing searchTags (mutually exclusive with searchTags). */
+  addSearchTags?: Array<string>;
+  /** Incrementally remove alias keywords from existing searchTags (mutually exclusive with searchTags). */
+  removeSearchTags?: Array<string>;
   reason?: string;
+}
+
+export type SearchTagUpdateMode = "merge" | "replace";
+
+export type BulkSearchTagsStatus = "updated" | "unchanged" | "not_found";
+
+export interface BulkSearchTagsItem {
+  /** Android packageName or catalog slug. */
+  app: string;
+  /** Alias keywords to add (in merge mode) or set (in replace mode). */
+  searchTags?: Array<string>;
+  /** Alias keywords to remove (only allowed in merge mode). */
+  removeSearchTags?: Array<string>;
+}
+
+export interface BulkUpdateSearchTagsRequest {
+  mode?: SearchTagUpdateMode;
+  dryRun?: boolean;
+  reason?: string;
+  items: Array<BulkSearchTagsItem>;
+}
+
+export interface BulkSearchTagsResultItem {
+  input: string;
+  packageName: string | null;
+  slug: string | null;
+  status: BulkSearchTagsStatus;
+  before: Array<string>;
+  after: Array<string>;
+  added: Array<string>;
+  removed: Array<string>;
+}
+
+export interface SearchTagDiff {
+  added: Array<string>;
+  removed: Array<string>;
+  changed: boolean;
+}
+
+export interface BulkUpdateSearchTagsResponse {
+  dryRun: boolean;
+  mode: SearchTagUpdateMode;
+  updatedCount: number;
+  unchangedCount: number;
+  notFoundCount: number;
+  results: Array<BulkSearchTagsResultItem>;
 }
 
 export interface UpdateAppStatusRequest {
@@ -1077,6 +1136,18 @@ export interface PublishCompletionRow {
   n: number;
 }
 
+export interface PublishInstallFailureRow {
+  package_name: string;
+  sha256: string;
+  utc_day: string;
+  intent: DownloadIntent;
+  reason: InstallFailureReason;
+  android_release: string;
+  sdk_int: number;
+  build_info: string;
+  n: number;
+}
+
 export interface PublishBackupSnapshot {
   exportedAt: string;
   catalogTables: Record<string, Array<JsonObject>>;
@@ -1101,6 +1172,7 @@ export interface PublishBundle {
   assets: Array<PublishAssetRow>;
   currentClientRelease: PublishClientReleaseRow | null;
   completions: Array<PublishCompletionRow>;
+  installFailures: Array<PublishInstallFailureRow>;
   artFiles: Array<string>;
   backup?: PublishBackupSnapshot;
 }
@@ -1300,6 +1372,12 @@ export function isValidDumpBlobKey(kind: DumpBlobKind, r2Key: string): boolean {
   }
 }
 
+export function isValidInstallFailureReason(
+  value: string,
+): value is InstallFailureReason {
+  return INSTALL_FAILURE_REASON_SET.has(value);
+}
+
 export function isValidSha256(value: string): boolean {
   return SHA256_HEX_PATTERN.test(value);
 }
@@ -1376,6 +1454,59 @@ export function normalizeLocalizedStringArray(
     return { en: input };
   }
   return input;
+}
+
+export function normalizeSearchTags(
+  tags: ReadonlyArray<string>,
+): Array<string> {
+  const result: Array<string> = [];
+  const seen = new Set<string>();
+  for (const raw of tags) {
+    const normalized = raw.trim().replaceAll(/\s+/g, " ");
+    if (normalized.length === 0) {
+      continue;
+    }
+    const key = normalized.toLowerCase();
+    if (seen.has(key)) {
+      continue;
+    }
+    seen.add(key);
+    result.push(normalized);
+  }
+  return result;
+}
+
+export function mergeSearchTags(
+  existing: ReadonlyArray<string>,
+  changes: {
+    add?: ReadonlyArray<string>;
+    remove?: ReadonlyArray<string>;
+  },
+): Array<string> {
+  const removeSet = new Set(
+    normalizeSearchTags(changes.remove ?? []).map((tag) => tag.toLowerCase()),
+  );
+  const base = normalizeSearchTags(existing).filter(
+    (tag) => !removeSet.has(tag.toLowerCase()),
+  );
+  if (!changes.add || changes.add.length === 0) {
+    return base;
+  }
+  return normalizeSearchTags([...base, ...changes.add]);
+}
+
+export function diffSearchTags(
+  before: ReadonlyArray<string>,
+  after: ReadonlyArray<string>,
+): SearchTagDiff {
+  const beforeKeys = new Set(before.map((tag) => tag.toLowerCase()));
+  const afterKeys = new Set(after.map((tag) => tag.toLowerCase()));
+  const added = after.filter((tag) => !beforeKeys.has(tag.toLowerCase()));
+  const removed = before.filter((tag) => !afterKeys.has(tag.toLowerCase()));
+  const changed =
+    before.length !== after.length ||
+    before.some((tag, idx) => tag !== after[idx]);
+  return { added, removed, changed };
 }
 
 export function isAdminErrorBody(value: unknown): value is AdminApiErrorBody {

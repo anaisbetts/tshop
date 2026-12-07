@@ -14,6 +14,7 @@ import {
   handleAppItem,
   handleAppStatus,
   handleAppsCollection,
+  handleBulkSearchTags,
 } from "./routes/apps";
 import {
   handleAppAssetsCollection,
@@ -279,6 +280,10 @@ async function dispatchAdminRoute(
 
   if (pathname === ADMIN_PATHS.APPS) {
     return handleAppsCollection(request, env, auth);
+  }
+
+  if (pathname === ADMIN_PATHS.APPS_SEARCH_TAGS) {
+    return handleBulkSearchTags(request, env, auth);
   }
 
   if (pathname.startsWith(APPS_PREFIX)) {

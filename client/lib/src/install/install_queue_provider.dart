@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:hooks_riverpod/misc.dart';
 import 'package:tshop/src/catalog/catalog_models.dart';
@@ -10,12 +11,15 @@ import 'package:tshop/src/config/tshop_config.dart';
 import 'package:tshop/src/data/remote/dio_client.dart';
 import 'package:tshop/src/install/apk_downloader.dart';
 import 'package:tshop/src/install/app_install_state.dart';
+import 'package:tshop/src/install/install_analytics_reporter.dart';
 import 'package:tshop/src/install/self_update.dart';
 import 'package:tshop/src/install/variant_selector.dart';
 import 'package:tshop/src/logging/app_talker.dart';
 import 'package:tshop/src/platform/app_services.dart';
 import 'package:tshop/src/settings/settings_providers.dart';
 
+export 'package:tshop/src/install/install_analytics_reporter.dart'
+    show InstallAnalyticsReporter, InstallFailureReport, installAnalyticsReporterProvider;
 export 'package:tshop/src/settings/settings_providers.dart' show PrivacyModeNotifier, privacyModeProvider;
 
 /// Maximum number of concurrent APK downloads permitted by the queue.
@@ -158,6 +162,11 @@ class InstallQueueNotifier extends Notifier<InstallQueueState> {
         return;
       }
 
+      final effectivePrivacyMode = privacyMode ?? await ref.read(privacyModeProvider.notifier).readEffective();
+      if (_disposed) {
+        return;
+      }
+
       final release = entry.release;
       final variant = variantOverride ?? (release == null ? null : pickBestVariant(release, deviceInfo));
       if (variant == null) {
@@ -171,7 +180,16 @@ class InstallQueueNotifier extends Notifier<InstallQueueState> {
               stage: InstallTaskStage.failed,
               totalBytes: release.variants.first.sizeBytes,
               errorMessage: _noCompatibleVariantMessage,
+              failureReason: InstallFailureReason.incompatible,
             ),
+          );
+          _reportInstallFailure(
+            packageName: packageName,
+            sha256: release.variants.first.sha256,
+            intent: installIntentInstall,
+            reason: InstallFailureReason.incompatible,
+            deviceInfo: deviceInfo,
+            privacyMode: effectivePrivacyMode,
           );
         } else {
           ref.read(talkerProvider).warning('No release variants available for $packageName');
@@ -185,6 +203,7 @@ class InstallQueueNotifier extends Notifier<InstallQueueState> {
       }
       final installedPkg = installed[packageName];
       final isSelf = _isSelfPackage(packageName, deviceInfo);
+      final isOtherSource = installedPkg != null && !isSelf && !matchesAllowedSigningCert(installedPkg, entry.allowedSigningCerts);
       final intent =
           isSelf ||
               (installedPkg != null &&
@@ -207,7 +226,32 @@ class InstallQueueNotifier extends Notifier<InstallQueueState> {
             stage: InstallTaskStage.failed,
             totalBytes: variant.sizeBytes,
             errorMessage: _installUnsupportedMessage,
+            failureReason: InstallFailureReason.installerError,
           ),
+        );
+        return;
+      }
+
+      if (isOtherSource) {
+        _upsertTask(
+          InstallTask(
+            packageName: packageName,
+            appName: appName,
+            variant: variant,
+            intent: intent,
+            stage: InstallTaskStage.failed,
+            totalBytes: variant.sizeBytes,
+            errorMessage: otherSourceFailureMessage,
+            failureReason: InstallFailureReason.otherSource,
+          ),
+        );
+        _reportInstallFailure(
+          packageName: packageName,
+          sha256: variant.sha256,
+          intent: intent,
+          reason: InstallFailureReason.otherSource,
+          deviceInfo: deviceInfo,
+          privacyMode: effectivePrivacyMode,
         );
         return;
       }
@@ -227,17 +271,22 @@ class InstallQueueNotifier extends Notifier<InstallQueueState> {
               stage: InstallTaskStage.failed,
               totalBytes: variant.sizeBytes,
               errorMessage: _installPermissionRequiredMessage,
+              failureReason: InstallFailureReason.permissionRequired,
               needsInstallPermission: true,
             ),
+          );
+          _reportInstallFailure(
+            packageName: packageName,
+            sha256: variant.sha256,
+            intent: intent,
+            reason: InstallFailureReason.permissionRequired,
+            deviceInfo: deviceInfo,
+            privacyMode: effectivePrivacyMode,
           );
           return;
         }
       }
 
-      final effectivePrivacyMode = privacyMode ?? await ref.read(privacyModeProvider.notifier).readEffective();
-      if (_disposed) {
-        return;
-      }
       final config = ref.read(tshopConfigProvider);
       final apkBaseUrl = ref.read(catalogProvider).value?.catalog.apkBaseUrl ?? _defaultApkBasePath;
       final Uri downloadUri;
@@ -260,7 +309,16 @@ class InstallQueueNotifier extends Notifier<InstallQueueState> {
             stage: InstallTaskStage.failed,
             totalBytes: variant.sizeBytes,
             errorMessage: _formatErrorMessage(error, privacyMode: effectivePrivacyMode),
+            failureReason: InstallFailureReason.downloadFailed,
           ),
+        );
+        _reportInstallFailure(
+          packageName: packageName,
+          sha256: variant.sha256,
+          intent: intent,
+          reason: InstallFailureReason.downloadFailed,
+          deviceInfo: deviceInfo,
+          privacyMode: effectivePrivacyMode,
         );
         return;
       }
@@ -501,6 +559,7 @@ class InstallQueueNotifier extends Notifier<InstallQueueState> {
         progress: 0,
         bytesReceived: 0,
         clearErrorMessage: true,
+        clearFailureReason: true,
         needsInstallPermission: false,
       ),
     );
@@ -580,6 +639,8 @@ class InstallQueueNotifier extends Notifier<InstallQueueState> {
       _markTaskFailed(
         packageName,
         _formatErrorMessage(error, privacyMode: request.privacyMode),
+        failureReason: InstallFailureReason.downloadFailed,
+        privacyMode: request.privacyMode,
       );
     } on Object catch (error, stackTrace) {
       if (_disposed || cancelToken.isCancelled) {
@@ -592,9 +653,12 @@ class InstallQueueNotifier extends Notifier<InstallQueueState> {
             error,
             stackTrace,
           );
+      final reason = error is ApkVerificationException ? InstallFailureReason.verificationFailed : InstallFailureReason.downloadFailed;
       _markTaskFailed(
         packageName,
         _formatErrorMessage(error, privacyMode: request.privacyMode),
+        failureReason: reason,
+        privacyMode: request.privacyMode,
       );
     } finally {
       _cancelTokens.remove(packageName);
@@ -691,7 +755,9 @@ class InstallQueueNotifier extends Notifier<InstallQueueState> {
           _markTaskFailed(
             packageName,
             _installPermissionRequiredMessage,
+            failureReason: InstallFailureReason.permissionRequired,
             needsInstallPermission: true,
+            privacyMode: _pendingRequests[packageName]?.privacyMode,
           );
           _pumpInstalls();
           return;
@@ -710,6 +776,7 @@ class InstallQueueNotifier extends Notifier<InstallQueueState> {
           stage: InstallTaskStage.installing,
           progress: 1,
           clearErrorMessage: true,
+          clearFailureReason: true,
           needsInstallPermission: false,
         ),
       );
@@ -726,7 +793,19 @@ class InstallQueueNotifier extends Notifier<InstallQueueState> {
       if (_activeInstallPackage == packageName) {
         _activeInstallPackage = null;
       }
-      _markTaskFailed(packageName, _formatErrorMessage(error));
+      final detail = error is PlatformException ? (error.message ?? error.toString()) : _formatErrorMessage(error);
+      final installed = ref.read(installedPackagesProvider).value;
+      final reason = InstallFailureReason.inferFromMessage(
+        detail,
+        installedOnDevice: installed?.containsKey(packageName) ?? false,
+      );
+      final userMessage = detail.trim().isNotEmpty && !looksLikeRawAndroidInstallError(detail) ? detail.trim() : reason.defaultUserMessage;
+      _markTaskFailed(
+        packageName,
+        userMessage,
+        failureReason: reason,
+        privacyMode: _pendingRequests[packageName]?.privacyMode,
+      );
       _pumpInstalls();
     }
   }
@@ -749,6 +828,7 @@ class InstallQueueNotifier extends Notifier<InstallQueueState> {
               progress: 1,
               sessionId: sessionId,
               clearErrorMessage: true,
+              clearFailureReason: true,
               needsInstallPermission: false,
             ),
           );
@@ -771,13 +851,34 @@ class InstallQueueNotifier extends Notifier<InstallQueueState> {
         unawaited(ref.read(installedPackagesProvider.notifier).refresh());
         _pumpInstalls();
         _pumpDownloads();
-      case InstallFailed(:final packageName, :final message, :final aborted):
+      case InstallFailed(:final packageName, :final message, :final aborted, :final reason):
         if (_activeInstallPackage == packageName) {
           _activeInstallPackage = null;
         }
         _readyToInstall.remove(packageName);
-        final errorText = aborted ? 'Installation was cancelled.' : (message.trim().isNotEmpty ? message : 'Installation failed.');
-        _markTaskFailed(packageName, errorText);
+        final installed = ref.read(installedPackagesProvider).value;
+        final resolvedReason =
+            InstallFailureReason.tryParse(reason) ??
+            InstallFailureReason.inferFromMessage(
+              message,
+              aborted: aborted,
+              installedOnDevice: installed?.containsKey(packageName) ?? false,
+            );
+        final trimmedMessage = message.trim();
+        final errorText = aborted
+            ? InstallFailureReason.userCancelled.defaultUserMessage
+            : (trimmedMessage.isNotEmpty && !looksLikeRawAndroidInstallError(trimmedMessage)
+                  ? trimmedMessage
+                  : resolvedReason.defaultUserMessage);
+        _markTaskFailed(
+          packageName,
+          errorText,
+          failureReason: resolvedReason,
+          privacyMode: _pendingRequests[packageName]?.privacyMode,
+        );
+        if (resolvedReason == InstallFailureReason.otherSource) {
+          unawaited(ref.read(installedPackagesProvider.notifier).refresh());
+        }
         _pumpInstalls();
         _pumpDownloads();
     }
@@ -821,7 +922,9 @@ class InstallQueueNotifier extends Notifier<InstallQueueState> {
   void _markTaskFailed(
     String packageName,
     String errorMessage, {
+    required InstallFailureReason failureReason,
     bool needsInstallPermission = false,
+    bool? privacyMode,
   }) {
     final current = state.taskFor(packageName);
     if (current == null) {
@@ -831,8 +934,45 @@ class InstallQueueNotifier extends Notifier<InstallQueueState> {
       current.copyWith(
         stage: InstallTaskStage.failed,
         errorMessage: errorMessage,
+        failureReason: failureReason,
         needsInstallPermission: needsInstallPermission,
       ),
+    );
+    final deviceInfo = ref.read(deviceInfoProvider).value ?? _lastDeviceInfo ?? _fallbackDeviceInfo;
+    final effectivePrivacyMode = (privacyMode ?? false) || ref.read(privacyModeProvider);
+    _reportInstallFailure(
+      packageName: current.packageName,
+      sha256: current.variant.sha256,
+      intent: current.intent,
+      reason: failureReason,
+      deviceInfo: deviceInfo,
+      privacyMode: effectivePrivacyMode,
+    );
+  }
+
+  void _reportInstallFailure({
+    required String packageName,
+    required String sha256,
+    required String intent,
+    required InstallFailureReason reason,
+    required DeviceInfo deviceInfo,
+    required bool privacyMode,
+  }) {
+    if (_disposed || privacyMode) {
+      return;
+    }
+    if (!ref.read(appServicesProvider).canInstall) {
+      return;
+    }
+    final report = buildInstallFailureReport(
+      packageName: packageName,
+      sha256: sha256,
+      intent: intent,
+      reason: reason,
+      deviceInfo: deviceInfo,
+    );
+    unawaited(
+      ref.read(installAnalyticsReporterProvider).reportInstallFailure(report),
     );
   }
 
@@ -1095,12 +1235,38 @@ String _formatErrorMessage(Object error, {bool privacyMode = false}) {
     if (privacyMode) {
       return _formatPrivacyModeDioError(error);
     }
-    return error.message ?? 'Network error (${error.type.name}).';
+    return _formatStandardDioError(error);
+  }
+  if (error is PlatformException) {
+    final detail = error.message?.trim() ?? '';
+    if (detail.isNotEmpty) {
+      return detail;
+    }
   }
   if (privacyMode) {
     return 'Upstream download failed. Privacy Mode does not fall back to tShop.';
   }
   return error.toString();
+}
+
+String _formatStandardDioError(DioException error) {
+  final statusCode = error.response?.statusCode;
+  if (statusCode != null) {
+    if (statusCode == 404) {
+      return 'APK file was not found on the server (HTTP 404). Tap Retry later.';
+    }
+    if (statusCode >= 500) {
+      return 'Download server error (HTTP $statusCode). Tap Retry to try again.';
+    }
+    return 'Download failed (HTTP $statusCode). Tap Retry to try again.';
+  }
+  return switch (error.type) {
+    DioExceptionType.connectionTimeout ||
+    DioExceptionType.sendTimeout ||
+    DioExceptionType.receiveTimeout => 'Download timed out. Check your connection and tap Retry.',
+    DioExceptionType.connectionError => 'Could not reach the download server. Check your internet connection and tap Retry.',
+    _ => error.message?.trim().isNotEmpty == true ? error.message!.trim() : 'Download failed (${error.type.name}).',
+  };
 }
 
 String _formatPrivacyModeDioError(DioException error) {

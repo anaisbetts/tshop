@@ -3,6 +3,7 @@ import type {
   Catalog,
   Entry,
   PublishCompletionRow,
+  PublishInstallFailureRow,
   PublishReleaseRow,
   PublishVariantRow,
 } from "../src/index";
@@ -115,6 +116,8 @@ describe("stats suppression and static page generation", () => {
         installs7d: 20,
         updates7d: 10,
         allTime: 75,
+        failures7d: 0,
+        failuresAllTime: 0,
       },
       {
         packageName: "org.example.small",
@@ -125,6 +128,8 @@ describe("stats suppression and static page generation", () => {
         installs7d: "<5",
         updates7d: "<5",
         allTime: 5,
+        failures7d: 0,
+        failuresAllTime: 0,
       },
     ]);
 
@@ -132,6 +137,8 @@ describe("stats suppression and static page generation", () => {
     expect(doc.totals).toEqual({
       last7Days: 30, // 20 + 10 (excludes "<5" installs and "<5" updates)
       allTime: 80, // 75 + 5
+      failuresLast7Days: 0,
+      failuresAllTime: 0,
       apps: 2, // excludes landing app
     });
 
@@ -212,6 +219,140 @@ describe("stats suppression and static page generation", () => {
     expect(artifacts.statsHtml).toContain("width:0.00%");
     expect(artifacts.statsHtml).toContain("&lt;5");
     expect(artifacts.statsHtml).toContain("/stats/stats.json");
+  });
+
+  it("aggregates install failures by app, reason, and coarse OS/build info with k-anonymity suppression", () => {
+    const catalog = createSampleCatalog();
+    const releases: Array<PublishReleaseRow> = [
+      {
+        id: 1,
+        package_name: "org.example.popular",
+        version_code: 10,
+        version_name: "2.0.0",
+        released_at: "2026-11-01T00:00:00Z",
+        changelog_i18n: null,
+        state: "approved",
+        variants_are_user_choice: 0,
+      },
+    ];
+    const variants: Array<PublishVariantRow> = [
+      {
+        release_id: 1,
+        sha256: SHA_POPULAR,
+        size_bytes: 1000,
+        abis: '["arm64-v8a"]',
+        min_sdk: 26,
+        target_sdk: 35,
+        label_i18n: null,
+        note_i18n: null,
+        upstream_url: "https://example.org/popular.apk",
+      },
+    ];
+    const installFailures: Array<PublishInstallFailureRow> = [
+      {
+        package_name: "org.example.popular",
+        sha256: SHA_POPULAR,
+        utc_day: "2026-11-24",
+        intent: "install",
+        reason: "other_source",
+        android_release: "13",
+        sdk_int: 33,
+        build_info: "AYN Thor (Thor_V1.0.3)",
+        n: 6,
+      },
+      {
+        package_name: "org.example.popular",
+        sha256: SHA_POPULAR,
+        utc_day: "2026-11-10",
+        intent: "update",
+        reason: "storage",
+        android_release: "14",
+        sdk_int: 34,
+        build_info: "Retroid Pocket 5 (RP5_1.0)",
+        n: 2,
+      },
+      {
+        package_name: "org.example.small",
+        sha256: "",
+        utc_day: "2026-11-26",
+        intent: "install",
+        reason: "other_source",
+        android_release: "13",
+        sdk_int: 33,
+        build_info: "AYN Thor (Thor_V1.0.3)",
+        n: 3,
+      },
+    ];
+
+    const artifacts = buildStatsArtifacts({
+      catalog,
+      releases,
+      variants,
+      completions: [],
+      installFailures,
+    });
+    const doc = artifacts.document;
+
+    expect(doc.rows[0]?.failures7d).toBe(6);
+    expect(doc.rows[0]?.failuresAllTime).toBe(8);
+    expect(doc.rows[1]?.failures7d).toBe("<5");
+    expect(doc.rows[1]?.failuresAllTime).toBe("<5");
+    expect(doc.totals.failuresLast7Days).toBe(6);
+    expect(doc.totals.failuresAllTime).toBe(8);
+
+    expect(doc.failuresByReason).toEqual([
+      { reason: "other_source", last7Days: 9, allTime: 9 },
+      { reason: "storage", last7Days: 0, allTime: "<5" },
+    ]);
+
+    expect(doc.failureWeeklySeries).toEqual([
+      {
+        weekStartUtcDay: "2026-11-23",
+        packageName: "org.example.popular",
+        versionCode: 10,
+        versionName: "2.0.0",
+        variantSha256: SHA_POPULAR,
+        intent: "install",
+        reason: "other_source",
+        androidRelease: "13",
+        sdkInt: 33,
+        buildInfo: "AYN Thor (Thor_V1.0.3)",
+        count: 6,
+      },
+      {
+        weekStartUtcDay: "2026-11-23",
+        packageName: "org.example.small",
+        versionCode: null,
+        versionName: "",
+        variantSha256: "",
+        intent: "install",
+        reason: "other_source",
+        androidRelease: "13",
+        sdkInt: 33,
+        buildInfo: "AYN Thor (Thor_V1.0.3)",
+        count: "<5",
+      },
+      {
+        weekStartUtcDay: "2026-11-09",
+        packageName: "org.example.popular",
+        versionCode: 10,
+        versionName: "2.0.0",
+        variantSha256: SHA_POPULAR,
+        intent: "update",
+        reason: "storage",
+        androidRelease: "14",
+        sdkInt: 34,
+        buildInfo: "Retroid Pocket 5 (RP5_1.0)",
+        count: "<5",
+      },
+    ]);
+
+    expect(artifacts.statsHtml).toContain("Install failures by reason");
+    expect(artifacts.statsHtml).toContain("Installed from another source");
+    expect(artifacts.statsHtml).toContain("Insufficient storage");
+    expect(artifacts.statsHtml).toContain(
+      "On failed installs: failure reason, Android OS version, and coarse build info",
+    );
   });
 });
 

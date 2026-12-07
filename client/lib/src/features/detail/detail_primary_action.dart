@@ -9,7 +9,8 @@ import 'package:tshop/src/theme/widgets/tshop_button.dart';
 
 const String _offlineExplainer = "You're offline. Browsing still works from the saved catalog.";
 const String _installPermissionExplainer = 'Allow tShop to install unknown apps, then retry.';
-const String _otherSourceExplainer = 'Signed by someone else. Uninstall it so tShop can manage updates.';
+const String _otherSourceExplainer =
+    'Installed from another source (like the Play Store). Uninstall it first so tShop can install and update it.';
 const String _privacyModeNonApkExplainer = "Can't install in Privacy Mode: upstream download is not an APK.";
 const String _privacyModeNonApkUpdateExplainer = "Can't update in Privacy Mode: upstream download is not an APK.";
 const double _wideMaxWidth = 300;
@@ -297,6 +298,14 @@ class DetailPrimaryAction extends StatelessWidget {
             onPressed: onOpenSettings,
           );
         }
+        if (task?.isOtherSourceFailure ?? false) {
+          return TshopButton(
+            label: 'Uninstall existing app',
+            tone: TshopButtonTone.retry,
+            focused: focused,
+            onPressed: onUninstallOtherSource,
+          );
+        }
         return TshopButton(
           label: 'Retry',
           tone: TshopButtonTone.retry,
@@ -368,13 +377,15 @@ class DetailPrimaryAction extends StatelessWidget {
         return null;
       case AppCatalogStatus.failed:
         if (task?.needsInstallPermission ?? false) {
-          return const _Explainer(text: _installPermissionExplainer);
+          return const _Explainer(
+            text: _installPermissionExplainer,
+            isWarning: true,
+          );
         }
-        final message = task?.errorMessage?.trim();
-        if (message == null || message.isEmpty) {
-          return null;
-        }
-        return _Explainer(text: message);
+        return _Explainer(
+          text: task?.resolvedErrorMessage ?? InstallFailureReason.unknown.defaultUserMessage,
+          isWarning: true,
+        );
       case AppCatalogStatus.otherSource:
         return const _Explainer(text: _otherSourceExplainer);
     }
@@ -408,7 +419,7 @@ class _ExplainerText extends StatelessWidget {
     return Text(
       text,
       textAlign: textAlign,
-      maxLines: 2,
+      maxLines: 3,
       overflow: TextOverflow.ellipsis,
       style: style?.copyWith(color: color, height: 1.3),
     );

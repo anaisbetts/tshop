@@ -1,3 +1,20 @@
+export const INSTALL_FAILURE_REASONS = [
+  "other_source",
+  "conflict",
+  "version_downgrade",
+  "user_cancelled",
+  "permission_required",
+  "incompatible",
+  "storage",
+  "invalid_apk",
+  "blocked",
+  "timeout",
+  "verification_failed",
+  "download_failed",
+  "installer_error",
+  "unknown",
+] as const;
+
 /** `en` is required; other keys are BCP-47 tags. */
 export type Localized<T = string> = { en: T } & Record<string, T>;
 
@@ -14,6 +31,18 @@ export type CategoryId = string;
 export type RehostMode = "rehost" | "landing";
 
 export type DownloadIntent = "install" | "update" | "unknown";
+
+export type InstallFailureReason = (typeof INSTALL_FAILURE_REASONS)[number];
+
+export interface InstallFailureReport {
+  packageName: string;
+  sha256?: string;
+  intent?: DownloadIntent;
+  reason: InstallFailureReason;
+  androidRelease?: string;
+  sdkInt?: number;
+  buildInfo?: string;
+}
 
 export type AppStatus = "draft" | "published" | "delisted";
 
@@ -102,7 +131,7 @@ export interface Entry {
   name: Localized;
   publisher: string;
   category: CategoryId;
-  /** Matched by on-device search together with name, summary, and description. */
+  /** Hidden alias keywords matched by on-device search (e.g. console names like "gamecube", "wii", or fork names). */
   searchTags: Array<string>;
   summary: Localized;
   /** Paragraphs. */

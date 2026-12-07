@@ -128,8 +128,12 @@ final class _FakeAppServices implements AppServices {
     required Uri apk,
   }) async {}
 
+  final List<String> uninstalledPackages = <String>[];
+
   @override
-  Future<void> enqueueUninstall({required String packageName}) async {}
+  Future<void> enqueueUninstall({required String packageName}) async {
+    uninstalledPackages.add(packageName);
+  }
 
   @override
   Future<void> openInstalled({required String packageName}) async {}
@@ -641,6 +645,7 @@ void main() {
               variant: amaze.release!.variants.first,
               intent: installIntentInstall,
               stage: InstallTaskStage.failed,
+              failureReason: InstallFailureReason.downloadFailed,
               errorMessage:
                   'Publisher host unreachable. Privacy Mode does not fall back '
                   'to tShop.',
@@ -682,6 +687,65 @@ void main() {
         await tester.pump();
 
         expect(downloader.requestedSha256s, <String>['c' * 64]);
+      },
+    );
+
+    testWidgets(
+      'other-source failed task shows Other source chip, Play Store reason, and [Y] Uninstall',
+      (tester) async {
+        _setThorViewport(tester);
+
+        final amaze = _makeEntry(
+          packageName: 'com.amaze.filemanager',
+          name: 'Amaze',
+          category: 'Utilities',
+          iconAsset: 'assets/sample/icons/amaze.png',
+          versionCode: 310,
+          sha256: 'c' * 64,
+        );
+
+        final services = _FakeAppServices();
+        addTearDown(services.close);
+
+        final seedQueue = InstallQueueState(
+          tasks: <String, InstallTask>{
+            amaze.packageName: InstallTask(
+              packageName: amaze.packageName,
+              appName: 'Amaze',
+              variant: amaze.release!.variants.first,
+              intent: installIntentInstall,
+              stage: InstallTaskStage.failed,
+              failureReason: InstallFailureReason.otherSource,
+              errorMessage: otherSourceFailureMessage,
+            ),
+          },
+          order: <String>[amaze.packageName],
+        );
+
+        final router = _buildTestRouter(initialLocation: '/library');
+        addTearDown(router.dispose);
+
+        await tester.pumpWidget(
+          _wrapTestApp(
+            router: router,
+            services: services,
+            downloader: _FakeApkDownloader(),
+            entries: <CatalogEntry>[amaze],
+            initialQueue: seedQueue,
+          ),
+        );
+        await tester.pump();
+        await tester.pump();
+
+        expect(find.text('Other source'), findsOneWidget);
+        expect(find.text(otherSourceFailureMessage), findsOneWidget);
+        expect(find.text('Uninstall'), findsOneWidget);
+
+        await _pressKey(tester, LogicalKeyboardKey.keyY);
+        await tester.pump();
+        await tester.pump();
+
+        expect(services.uninstalledPackages, <String>[amaze.packageName]);
       },
     );
 

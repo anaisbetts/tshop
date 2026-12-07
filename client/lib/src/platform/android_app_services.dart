@@ -388,6 +388,8 @@ DeviceInfo _parseDeviceInfo(Map<String, Object?> raw) {
   final abisRaw = raw['supportedAbis'];
   final supportedAbis = abisRaw is List<Object?> ? abisRaw.whereType<String>().toList(growable: false) : const <String>[];
   final sdkInt = (raw['sdkInt'] as num?)?.toInt() ?? 0;
+  final androidRelease = raw['androidRelease'] is String ? raw['androidRelease']! as String : '';
+  final buildInfo = raw['buildInfo'] is String ? raw['buildInfo']! as String : '';
   final hasPServiceBridge = raw['hasPServiceBridge'] == true;
   final appPackageName = raw['appPackageName'] is String ? raw['appPackageName']! as String : '';
   final appVersionCode = (raw['appVersionCode'] as num?)?.toInt() ?? 0;
@@ -398,6 +400,8 @@ DeviceInfo _parseDeviceInfo(Map<String, Object?> raw) {
   return DeviceInfo(
     supportedAbis: supportedAbis,
     sdkInt: sdkInt,
+    androidRelease: androidRelease,
+    buildInfo: buildInfo,
     hasPServiceBridge: hasPServiceBridge,
     appPackageName: appPackageName,
     appVersionCode: appVersionCode,
@@ -453,11 +457,13 @@ InstallEvent? _parseInstallEvent(Object? raw, Talker talker) {
     case 'failed':
       final message = raw['message'] is String ? raw['message']! as String : 'Install failed';
       final aborted = raw['aborted'] == true;
+      final reason = raw['reason'] is String && (raw['reason']! as String).isNotEmpty ? raw['reason']! as String : null;
       return InstallFailed(
         packageName: packageName,
         sessionId: sessionId,
         message: message,
         aborted: aborted,
+        reason: reason,
       );
     default:
       talker.warning('android: ignoring unknown install event: $raw');

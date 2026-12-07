@@ -147,12 +147,14 @@ APP LIFECYCLE SUBCOMMANDS:
 NESTED APP-SCOPED RESOURCE GROUPS:
   assets    <list|add|reorder|remove>           Manage icon, feature, and screenshot artwork
   certs     <list|add|revoke>                   Manage trusted APK signing certificates
+  keywords  <list|export|add|remove|set|backfill>
+                                                Manage and bulk-backfill hidden search alias keywords
   releases  <list|inspect|add|promote|reject|rollback|delete>
                                                 Validate, upload, promote, reject, and roll back releases
 
-  Run "tshop apps assets --help", "tshop apps certs --help", or
-  "tshop apps releases --help" for focused guides, or read the full sections
-  below.
+  Run "tshop apps assets --help", "tshop apps certs --help",
+  "tshop apps keywords --help", or "tshop apps releases --help" for focused
+  guides, or read the full sections below.
 
 APP METADATA FLAGS (for "apps add" and "apps set"):
   Required on "apps add" (via flags or -f JSON):
@@ -171,7 +173,13 @@ APP METADATA FLAGS (for "apps add" and "apps set"):
     --landing-url <url>          External download page URL (for landing mode)
     --landing-reason <text|json> Localized explanation for why app uses landing mode
     --compat-notes <text|json>   Localized compatibility bullet list (repeatable)
-    --search-tags <csv>          Comma-separated search keywords (repeatable; alias: --tags)
+    --search-tags <csv>          Comma-separated hidden alias keywords (repeatable;
+                                 aliases: --tags, --keywords)
+    --add-keywords <csv>         Incrementally add hidden alias keywords (repeatable;
+                                 alias: --add-search-tags) [set only]
+    --remove-keywords <csv>      Incrementally remove hidden alias keywords (repeatable;
+                                 alias: --remove-search-tags) [set only]
+    --clear-keywords             Clear all hidden alias keywords (alias: --clear-search-tags) [set only]
     --capabilities <csv>         Comma-separated capability tag IDs (repeatable)
     --backdrop <hex[,hex]>       1 or 2 comma-separated hex colors (alias: --backdrop-colors;
                                  default: "#2b3142,#181c26")
@@ -322,6 +330,59 @@ EXAMPLES:
   tshop apps certs add org.example.app AA:BB:CC:... \\
     --label "Official release key" --reason "Initial onboarding"
   tshop apps certs revoke org.example.app 3 --reason "Key rotated by upstream"`;
+
+const APPS_KEYWORDS_HELP = `tshop apps keywords — Manage and backfill hidden search alias keywords
+
+USAGE:
+  tshop apps keywords list     [--status <status>] [--category <cat>] [--missing]
+  tshop apps keywords export   [--status <status>] [--category <cat>] [--missing]
+  tshop apps keywords add      <package> <keyword...> [--reason <text>]
+  tshop apps keywords remove   <package> <keyword...> [--reason <text>]
+  tshop apps keywords set      <package> [<keyword...>] [--clear] [--reason <text>]
+  tshop apps keywords backfill -f <file|-> [--replace] [--dry-run] [--reason <text>]
+
+DESCRIPTION:
+  Hidden alias keywords (stored in searchTags) let on-device search match terms
+  that may not appear in an app's title or summary — such as console names
+  ("gamecube", "wii", "ps2", "3ds"), abbreviations ("gcn", "gba"), or upstream
+  and fork names. Keywords are never displayed visually on the storefront.
+
+SUBCOMMANDS:
+  list      List catalog apps and their current alias keywords. Pass --missing
+            to audit apps that currently have no keywords.
+  export    Output a ready-to-edit JSON map {"<packageName>": [...keywords]}
+            compatible with "tshop apps keywords backfill -f".
+  add       Incrementally merge one or more keywords onto an existing app
+            without removing its existing keywords.
+  remove    Remove one or more keywords (case-insensitive) from an app.
+  set       Replace all keywords on an app (or pass --clear to empty them).
+  backfill  Bulk-update keywords across many or all catalog items from a JSON
+            file or stdin (-). Targets may be Android packageName OR app slug.
+            Defaults to "merge" mode so existing keywords are preserved; pass
+            --replace to overwrite, and --dry-run to preview diffs first.
+
+BACKFILL JSON FORMATS (for "keywords backfill -f"):
+  1. Simple map (easiest to hand-edit or generate):
+     {
+       "org.dolphinemu.dolphinemu": ["gamecube", "gcn", "wii", "nintendo"],
+       "ppsspp": ["psp", "playstation portable", "sony"]
+     }
+  2. Structured items (supports per-app removals):
+     {
+       "mode": "merge",
+       "items": [
+         { "app": "dolphin", "searchTags": ["gamecube", "wii"] },
+         { "app": "org.ppsspp.ppsspp", "searchTags": ["psp"], "removeSearchTags": ["old"] }
+       ]
+     }
+
+EXAMPLES:
+  tshop apps keywords list --missing
+  tshop apps keywords export --missing > keywords.json
+  tshop apps keywords add org.dolphinemu.dolphinemu gamecube gcn wii
+  tshop apps keywords remove org.dolphinemu.dolphinemu typo
+  tshop apps keywords backfill -f keywords.json --dry-run
+  tshop apps keywords backfill -f keywords.json --reason "Backfill console aliases"`;
 
 const APPS_RELEASES_HELP = `tshop apps releases — Inspect, validate, upload, promote, and roll back app releases
 
@@ -927,6 +988,8 @@ const APPS_FULL_HELP = [
   "================================================================================",
   APPS_CERTS_HELP,
   "================================================================================",
+  APPS_KEYWORDS_HELP,
+  "================================================================================",
   APPS_RELEASES_HELP,
 ].join("\n\n");
 
@@ -1064,6 +1127,13 @@ EXHAUSTIVE COMMAND TREE:
     tshop apps certs list     <package>
     tshop apps certs add      <package> <sha256> --label <label> --reason <text>
     tshop apps certs revoke   <package> <cert-id> --reason <text>
+
+    tshop apps keywords list     [--status <status>] [--category <cat>] [--missing]
+    tshop apps keywords export   [--status <status>] [--category <cat>] [--missing]
+    tshop apps keywords add      <package> <keyword...> [--reason <text>]
+    tshop apps keywords remove   <package> <keyword...> [--reason <text>]
+    tshop apps keywords set      <package> [<keyword...>] [--clear] [--reason <text>]
+    tshop apps keywords backfill -f <file|-> [--replace] [--dry-run] [--reason <text>]
 
     tshop apps releases list     <package>
     tshop apps releases inspect  <file.apk>
@@ -1213,6 +1283,14 @@ const HELP_TOPICS = {
   "apps certs add": APPS_CERTS_HELP,
   "apps certs revoke": APPS_CERTS_HELP,
 
+  "apps keywords": APPS_KEYWORDS_HELP,
+  "apps keywords list": APPS_KEYWORDS_HELP,
+  "apps keywords export": APPS_KEYWORDS_HELP,
+  "apps keywords add": APPS_KEYWORDS_HELP,
+  "apps keywords remove": APPS_KEYWORDS_HELP,
+  "apps keywords set": APPS_KEYWORDS_HELP,
+  "apps keywords backfill": APPS_KEYWORDS_HELP,
+
   "apps releases": APPS_RELEASES_HELP,
   "apps releases list": APPS_RELEASES_HELP,
   "apps releases inspect": APPS_RELEASES_HELP,
@@ -1343,6 +1421,7 @@ function isPureGroupTopic(topic: HelpTopic): boolean {
     topic === "apps" ||
     topic === "apps assets" ||
     topic === "apps certs" ||
+    topic === "apps keywords" ||
     topic === "apps releases" ||
     topic === "publish keys" ||
     topic === "crashes" ||

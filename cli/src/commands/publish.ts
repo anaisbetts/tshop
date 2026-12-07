@@ -323,6 +323,7 @@ export async function runPublishWorkflow(
     releases: bundle.releases,
     variants: bundle.variants,
     completions: bundle.completions,
+    installFailures: bundle.installFailures,
   });
 
   // 6. Resolve signing key just-in-time (never cached in RAM) & Ed25519-sign pointer.json.

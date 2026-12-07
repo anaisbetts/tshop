@@ -36,6 +36,7 @@ import type { CliContext, ParsedArgs } from "../args";
 import { getHelpText } from "../help";
 import { formatTable, printResult } from "../output";
 import { handleCerts } from "./certs";
+import { handleKeywords } from "./keywords";
 
 const DEFAULT_BACKDROP_COLORS: [string, string] = ["#2b3142", "#181c26"];
 const DEFAULT_BACKDROP_ANGLE = 160;
@@ -137,6 +138,9 @@ export async function handleApps(
     case "certs":
       await handleCerts(ctx, rest);
       return;
+    case "keywords":
+      await handleKeywords(ctx, rest);
+      return;
     case "assets":
       if (!subhandlers.assets) {
         throw new Error("Assets handler is not configured.");
@@ -214,6 +218,7 @@ async function handleAppsGet(
       `Homepage:    ${app.homepageUrl}`,
       `License:     ${app.licenseSpdx}`,
       `Seed rank:   ${app.seedRank}${app.editorialPin !== null ? ` (pin #${app.editorialPin})` : ""}`,
+      `Search tags: ${app.searchTags.length > 0 ? app.searchTags.join(", ") : "(none)"}`,
       `Certs:       ${res.certs.filter((c) => c.active).length} active / ${res.certs.length} total`,
       `Releases:    ${res.releases.length} (approved: ${app.approvedReleaseId ?? "none"})`,
       `Assets:      ${res.assets.length}`,
@@ -241,6 +246,7 @@ async function handleAppsAdd(
     category: { type: "string" },
     "search-tags": { type: "string[]" },
     tags: { type: "string[]" },
+    keywords: { type: "string[]" },
     capabilities: { type: "string[]" },
     backdrop: { type: "string" },
     "backdrop-colors": { type: "string" },
@@ -402,6 +408,13 @@ async function handleAppsSet(
     category: { type: "string" },
     "search-tags": { type: "string[]" },
     tags: { type: "string[]" },
+    keywords: { type: "string[]" },
+    "add-search-tags": { type: "string[]" },
+    "add-keywords": { type: "string[]" },
+    "remove-search-tags": { type: "string[]" },
+    "remove-keywords": { type: "string[]" },
+    "clear-search-tags": { type: "boolean" },
+    "clear-keywords": { type: "boolean" },
     capabilities: { type: "string[]" },
     backdrop: { type: "string" },
     "backdrop-colors": { type: "string" },
@@ -478,10 +491,52 @@ async function handleAppsSet(
     patch.primaryCategory = parseCategoryId(parsed.strings.category);
     fieldCount++;
   }
-  const tagFlags = [...parsed.multi["search-tags"], ...parsed.multi.tags];
-  if (tagFlags.length > 0) {
+  const tagFlags = [
+    ...parsed.multi["search-tags"],
+    ...parsed.multi.tags,
+    ...parsed.multi.keywords,
+  ];
+  const addTagFlags = [
+    ...parsed.multi["add-search-tags"],
+    ...parsed.multi["add-keywords"],
+  ];
+  const removeTagFlags = [
+    ...parsed.multi["remove-search-tags"],
+    ...parsed.multi["remove-keywords"],
+  ];
+  const clearTags = Boolean(
+    parsed.booleans["clear-search-tags"] || parsed.booleans["clear-keywords"],
+  );
+
+  if (
+    (clearTags || tagFlags.length > 0) &&
+    (addTagFlags.length > 0 || removeTagFlags.length > 0)
+  ) {
+    throw new CliUsageError(
+      "Cannot combine --search-tags/--keywords/--clear-keywords with --add-keywords or --remove-keywords.",
+    );
+  }
+  if (clearTags && tagFlags.length > 0) {
+    throw new CliUsageError(
+      "Cannot combine --clear-keywords/--clear-search-tags with --search-tags/--keywords.",
+    );
+  }
+
+  if (clearTags) {
+    patch.searchTags = [];
+    fieldCount++;
+  } else if (tagFlags.length > 0) {
     patch.searchTags = parseStringList(tagFlags);
     fieldCount++;
+  } else {
+    if (addTagFlags.length > 0) {
+      patch.addSearchTags = parseStringList(addTagFlags);
+      fieldCount++;
+    }
+    if (removeTagFlags.length > 0) {
+      patch.removeSearchTags = parseStringList(removeTagFlags);
+      fieldCount++;
+    }
   }
   if (parsed.multi.capabilities.length > 0) {
     patch.capabilities = parseStringList(parsed.multi.capabilities);
@@ -681,7 +736,11 @@ function buildCreateAppRequest(
   }
   const primaryCategory = parseCategoryId(rawCategory);
 
-  const flagTags = [...parsed.multi["search-tags"], ...parsed.multi.tags];
+  const flagTags = [
+    ...parsed.multi["search-tags"],
+    ...parsed.multi.tags,
+    ...parsed.multi.keywords,
+  ];
   const searchTags =
     flagTags.length > 0
       ? parseStringList(flagTags)
@@ -1019,6 +1078,7 @@ function emptyParsedArgs(): ParsedArgs {
       "compat-notes": [],
       "search-tags": [],
       tags: [],
+      keywords: [],
       capabilities: [],
     },
     booleans: {},

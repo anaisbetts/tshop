@@ -60,6 +60,7 @@ describe("Admin Worker catalog dump and restore API", () => {
     expect(dump.catalogTables.client_releases).toHaveLength(1);
     expect(dump.catalogTables.store_settings).toHaveLength(1);
     expect(dump.analyticsTables.completions).toHaveLength(2);
+    expect(dump.analyticsTables.install_failures).toHaveLength(1);
 
     // Referenced blobs should include r2_present=1 APKs + client APK + art + raw,
     // and skip r2_present=0 GC'd APK.
@@ -264,9 +265,12 @@ describe("Admin Worker catalog dump and restore API", () => {
       versionName: "1.0.0",
     });
 
-    // Analytics completions were restored.
+    // Analytics completions and install failures were restored.
     expect(target.analyticsDb.queryCompletions()).toEqual(
       source.analyticsDb.queryCompletions(),
+    );
+    expect(target.analyticsDb.queryInstallFailures()).toEqual(
+      source.analyticsDb.queryInstallFailures(),
     );
 
     // Second restore without force=true is rejected with 409 conflict.
@@ -480,6 +484,15 @@ function seedPopulatedCatalog(harness: TestHarness): void {
     VALUES
       ('${APK_V1_SHA}', '2026-11-29', 'install', 12),
       ('${APK_V2_SHA}', '2026-11-30', 'update', 45);
+
+    INSERT INTO install_failures (
+      package_name, sha256, utc_day, intent, reason,
+      android_release, sdk_int, build_info, n
+    )
+    VALUES (
+      'org.ppsspp.ppsspp', '${APK_V2_SHA}', '2026-11-30', 'install',
+      'other_source', '13', 33, 'AYN Thor (Thor_V1.0.3)', 7
+    );
   `);
 
   harness.apksBucket.seed(`${APK_V1_SHA}.apk`, APK_V1_BYTES);

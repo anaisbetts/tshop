@@ -185,7 +185,17 @@ Writing rules that have held up:
   the user must supply.
 - For proprietary apps use `"licenseSpdx": "LicenseRef-Proprietary"`; for an
   unlicensed-but-linkable project use `"NOASSERTION"`.
-- `searchTags` are the words people type, including fork and upstream names.
+- `searchTags` are hidden alias keywords used for on-device search (never shown
+  on the storefront UI). Include console/system names and abbreviations (e.g.
+  `["gamecube", "gcn", "wii", "nintendo"]` for Dolphin, `["ps2", "playstation 2"]`
+  for a PS2 emulator, `["gba", "game boy advance"]` for a GBA emulator), plus
+  common fork, upstream, and genre terms users actually type.
+- To audit or backfill alias keywords across existing catalog items, use
+  `./tshop --url <ADMIN_URL> apps keywords list --missing`,
+  `apps keywords export --missing > keywords.json`, and
+  `apps keywords backfill -f keywords.json --dry-run` (followed by removing
+  `--dry-run` and publishing once per batch). For single-app tweaks, use
+  `apps keywords add <pkg> <keyword...>` or `apps set <pkg> --add-keywords ...`.
 - `capabilities` may only contain ids from `store tags list`; use `[]` otherwise.
 - `seedRank` orders the catalog before live stats exist. Keep increments of 10
   between entries so anything can be slotted in later.

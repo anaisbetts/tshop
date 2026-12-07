@@ -1,9 +1,17 @@
 import type {
   PublishCompletionRow,
+  PublishInstallFailureRow,
   PublishReleaseRow,
   PublishVariantRow,
 } from "./admin-api";
-import type { Catalog, CategoryId, Entry, Tile } from "./types";
+import type {
+  Catalog,
+  CategoryId,
+  DownloadIntent,
+  Entry,
+  InstallFailureReason,
+  Tile,
+} from "./types";
 
 export const STATS_SUPPRESSION_THRESHOLD = 5;
 export const STATS_SUPPRESSED_LABEL = "<5" as const;
@@ -136,7 +144,7 @@ a { color: var(--ts-accent); }
 
 .ts-web__totals {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 12px;
 }
 
@@ -316,6 +324,8 @@ export interface StatsWindow {
 export interface StatsTotals {
   last7Days: number;
   allTime: number;
+  failuresLast7Days: number;
+  failuresAllTime: number;
   apps: number;
 }
 
@@ -328,6 +338,8 @@ export interface StatsAppRow {
   installs7d: StatCount;
   updates7d: StatCount;
   allTime: StatCount;
+  failures7d: StatCount;
+  failuresAllTime: StatCount;
 }
 
 export interface StatsNotCountedApp {
@@ -348,6 +360,26 @@ export interface StatsWeeklySeriesRow {
   unknown: StatCount;
 }
 
+export interface StatsFailureReasonRow {
+  reason: InstallFailureReason;
+  last7Days: StatCount;
+  allTime: StatCount;
+}
+
+export interface StatsFailureWeeklySeriesRow {
+  weekStartUtcDay: string;
+  packageName: string;
+  versionCode: number | null;
+  versionName: string;
+  variantSha256: string;
+  intent: DownloadIntent;
+  reason: InstallFailureReason;
+  androidRelease: string;
+  sdkInt: number;
+  buildInfo: string;
+  count: StatCount;
+}
+
 export interface StatsDocument {
   generatedAt: string;
   window7d: StatsWindow;
@@ -356,6 +388,8 @@ export interface StatsDocument {
   rows: Array<StatsAppRow>;
   notCounted: Array<StatsNotCountedApp>;
   weeklySeries: Array<StatsWeeklySeriesRow>;
+  failuresByReason: Array<StatsFailureReasonRow>;
+  failureWeeklySeries: Array<StatsFailureWeeklySeriesRow>;
 }
 
 export interface BuildStatsInput {
@@ -363,6 +397,7 @@ export interface BuildStatsInput {
   releases: ReadonlyArray<PublishReleaseRow>;
   variants: ReadonlyArray<PublishVariantRow>;
   completions: ReadonlyArray<PublishCompletionRow>;
+  installFailures?: ReadonlyArray<PublishInstallFailureRow>;
 }
 
 export interface StatsArtifacts {
@@ -381,6 +416,13 @@ interface RawAppCounts {
   installs7d: number;
   updates7d: number;
   allTime: number;
+  failures7d: number;
+  failuresAllTime: number;
+}
+
+interface RawFailureReasonCounts {
+  last7Days: number;
+  allTime: number;
 }
 
 interface RawWeeklyBucket {
@@ -392,6 +434,20 @@ interface RawWeeklyBucket {
   install: number;
   update: number;
   unknown: number;
+}
+
+interface RawFailureWeeklyBucket {
+  weekStartUtcDay: string;
+  packageName: string;
+  versionCode: number | null;
+  versionName: string;
+  variantSha256: string;
+  intent: DownloadIntent;
+  reason: InstallFailureReason;
+  androidRelease: string;
+  sdkInt: number;
+  buildInfo: string;
+  count: number;
 }
 
 export function buildStatsArtifacts(input: BuildStatsInput): StatsArtifacts {
@@ -426,6 +482,11 @@ export function buildStatsDocument(input: BuildStatsInput): StatsDocument {
 
   const countsByPackage = new Map<string, RawAppCounts>();
   const weeklyBuckets = new Map<string, RawWeeklyBucket>();
+  const failureCountsByReason = new Map<
+    InstallFailureReason,
+    RawFailureReasonCounts
+  >();
+  const failureWeeklyBuckets = new Map<string, RawFailureWeeklyBucket>();
 
   for (const row of input.completions) {
     if (row.n <= 0) {
@@ -442,7 +503,13 @@ export function buildStatsDocument(input: BuildStatsInput): StatsDocument {
 
     let pkgCounts = countsByPackage.get(meta.packageName);
     if (!pkgCounts) {
-      pkgCounts = { installs7d: 0, updates7d: 0, allTime: 0 };
+      pkgCounts = {
+        installs7d: 0,
+        updates7d: 0,
+        allTime: 0,
+        failures7d: 0,
+        failuresAllTime: 0,
+      };
       countsByPackage.set(meta.packageName, pkgCounts);
     }
 
@@ -495,10 +562,82 @@ export function buildStatsDocument(input: BuildStatsInput): StatsDocument {
     }
   }
 
+  for (const row of input.installFailures ?? []) {
+    if (row.n <= 0) {
+      continue;
+    }
+    const dayIndex = parseUtcDayIndex(row.utc_day);
+    if (dayIndex > todayIndex) {
+      continue;
+    }
+    const meta = row.sha256 ? variantMetaBySha.get(row.sha256) : undefined;
+    const packageName = meta?.packageName ?? row.package_name;
+
+    let pkgCounts = countsByPackage.get(packageName);
+    if (!pkgCounts) {
+      pkgCounts = {
+        installs7d: 0,
+        updates7d: 0,
+        allTime: 0,
+        failures7d: 0,
+        failuresAllTime: 0,
+      };
+      countsByPackage.set(packageName, pkgCounts);
+    }
+
+    const inWindow = dayIndex >= windowStartIndex && dayIndex <= windowEndIndex;
+    pkgCounts.failuresAllTime += row.n;
+    if (inWindow) {
+      pkgCounts.failures7d += row.n;
+    }
+
+    let reasonCounts = failureCountsByReason.get(row.reason);
+    if (!reasonCounts) {
+      reasonCounts = { last7Days: 0, allTime: 0 };
+      failureCountsByReason.set(row.reason, reasonCounts);
+    }
+    reasonCounts.allTime += row.n;
+    if (inWindow) {
+      reasonCounts.last7Days += row.n;
+    }
+
+    const weekStartUtcDay = mondayOfUtcDayIndex(dayIndex);
+    const bucketKey = [
+      weekStartUtcDay,
+      packageName,
+      row.sha256,
+      row.intent,
+      row.reason,
+      row.android_release,
+      String(row.sdk_int),
+      row.build_info,
+    ].join("|");
+    let bucket = failureWeeklyBuckets.get(bucketKey);
+    if (!bucket) {
+      bucket = {
+        weekStartUtcDay,
+        packageName,
+        versionCode: meta?.versionCode ?? null,
+        versionName: meta?.versionName ?? "",
+        variantSha256: row.sha256,
+        intent: row.intent,
+        reason: row.reason,
+        androidRelease: row.android_release,
+        sdkInt: row.sdk_int,
+        buildInfo: row.build_info,
+        count: 0,
+      };
+      failureWeeklyBuckets.set(bucketKey, bucket);
+    }
+    bucket.count += row.n;
+  }
+
   const rows: Array<StatsAppRow> = [];
   const notCounted: Array<StatsNotCountedApp> = [];
   let totalLast7Days = 0;
   let totalAllTime = 0;
+  let totalFailuresLast7Days = 0;
+  let totalFailuresAllTime = 0;
 
   for (const entry of input.catalog.entries) {
     switch (entry.rehostMode) {
@@ -516,14 +655,20 @@ export function buildStatsDocument(input: BuildStatsInput): StatsDocument {
           installs7d: 0,
           updates7d: 0,
           allTime: 0,
+          failures7d: 0,
+          failuresAllTime: 0,
         };
         const installs7d = suppressCount(raw.installs7d);
         const updates7d = suppressCount(raw.updates7d);
         const allTime = suppressCount(raw.allTime);
+        const failures7d = suppressCount(raw.failures7d);
+        const failuresAllTime = suppressCount(raw.failuresAllTime);
 
         totalLast7Days += shownNumericValue(installs7d);
         totalLast7Days += shownNumericValue(updates7d);
         totalAllTime += shownNumericValue(allTime);
+        totalFailuresLast7Days += shownNumericValue(failures7d);
+        totalFailuresAllTime += shownNumericValue(failuresAllTime);
 
         rows.push({
           packageName: entry.packageName,
@@ -534,6 +679,8 @@ export function buildStatsDocument(input: BuildStatsInput): StatsDocument {
           installs7d,
           updates7d,
           allTime,
+          failures7d,
+          failuresAllTime,
         });
         break;
       }
@@ -555,6 +702,34 @@ export function buildStatsDocument(input: BuildStatsInput): StatsDocument {
       unknown: suppressCount(bucket.unknown),
     }));
 
+  const failuresByReason: Array<StatsFailureReasonRow> = [
+    ...failureCountsByReason.entries(),
+  ]
+    .map(([reason, counts]) => ({
+      reason,
+      last7Days: suppressCount(counts.last7Days),
+      allTime: suppressCount(counts.allTime),
+    }))
+    .sort(compareFailureReasonRows);
+
+  const failureWeeklySeries: Array<StatsFailureWeeklySeriesRow> = [
+    ...failureWeeklyBuckets.values(),
+  ]
+    .sort(compareFailureWeeklyBuckets)
+    .map((bucket) => ({
+      weekStartUtcDay: bucket.weekStartUtcDay,
+      packageName: bucket.packageName,
+      versionCode: bucket.versionCode,
+      versionName: bucket.versionName,
+      variantSha256: bucket.variantSha256,
+      intent: bucket.intent,
+      reason: bucket.reason,
+      androidRelease: bucket.androidRelease,
+      sdkInt: bucket.sdkInt,
+      buildInfo: bucket.buildInfo,
+      count: suppressCount(bucket.count),
+    }));
+
   return {
     generatedAt: input.catalog.generatedAt,
     window7d: {
@@ -565,11 +740,15 @@ export function buildStatsDocument(input: BuildStatsInput): StatsDocument {
     totals: {
       last7Days: totalLast7Days,
       allTime: totalAllTime,
+      failuresLast7Days: totalFailuresLast7Days,
+      failuresAllTime: totalFailuresAllTime,
       apps: rows.length,
     },
     rows,
     notCounted,
     weeklySeries,
+    failuresByReason,
+    failureWeeklySeries,
   };
 }
 
@@ -595,7 +774,7 @@ export function renderStatsHtml(doc: StatsDocument, catalog: Catalog): string {
 
   const tableRowsHtml =
     doc.rows.length === 0
-      ? `<tr><td colspan="6" class="muted">No rehosted apps published yet.</td></tr>`
+      ? `<tr><td colspan="7" class="muted">No rehosted apps published yet.</td></tr>`
       : doc.rows
           .map((row) => {
             const entry = entryByPackage.get(row.packageName);
@@ -611,10 +790,38 @@ export function renderStatsHtml(doc: StatsDocument, catalog: Catalog): string {
   <td class="muted">${escapeHtml(categoryLabel)}</td>
   <td class="num"><span class="ts-web__bar"><span style="width:${barWidthPct.toFixed(2)}%"></span></span>${formatStatCountHtml(row.installs7d)}</td>
   <td class="num muted">${formatStatCountHtml(row.updates7d)}</td>
+  <td class="num muted">${formatStatCountHtml(row.failures7d)}</td>
   <td class="num">${formatStatCountHtml(row.allTime)}</td>
 </tr>`;
           })
           .join("\n");
+
+  const failureReasonsCardHtml =
+    doc.failuresByReason.length === 0
+      ? ""
+      : `<section class="ts-card ts-web__table">
+          <h3>Install failures by reason</h3>
+          <table>
+            <thead>
+              <tr>
+                <th>Reason</th>
+                <th class="num">7 days</th>
+                <th class="num">All time</th>
+              </tr>
+            </thead>
+            <tbody>
+${doc.failuresByReason
+  .map(
+    (item) => `<tr>
+  <td>${escapeHtml(formatFailureReasonLabel(item.reason))}</td>
+  <td class="num muted">${formatStatCountHtml(item.last7Days)}</td>
+  <td class="num">${formatStatCountHtml(item.allTime)}</td>
+</tr>`,
+  )
+  .join("\n")}
+            </tbody>
+          </table>
+        </section>`;
 
   const notCountedListHtml =
     doc.notCounted.length === 0
@@ -639,7 +846,7 @@ ${STATS_PAGE_CSS}
       <span class="ts-logo ts-logo--big" aria-hidden="true">t</span>
       <div>
         <h1 class="ts-web__title">tShop download counts</h1>
-        <p class="ts-row__desc">Completed APK downloads from tShop’s host, per app. This page is the whole dataset.</p>
+        <p class="ts-row__desc">Completed APK downloads and anonymized install failure counts from tShop. This page is the whole dataset.</p>
       </div>
       <span class="ts-topbar__spacer"></span>
       <span class="ts-chip">${escapeHtml(updatedChip)}</span>
@@ -653,6 +860,10 @@ ${STATS_PAGE_CSS}
       <div class="ts-card ts-web__total">
         <h3>All time</h3>
         <p>${formatNumber(doc.totals.allTime)}</p>
+      </div>
+      <div class="ts-card ts-web__total">
+        <h3>Failed installs · 7d</h3>
+        <p>${formatNumber(doc.totals.failuresLast7Days)}</p>
       </div>
       <div class="ts-card ts-web__total">
         <h3>Apps</h3>
@@ -671,6 +882,7 @@ ${STATS_PAGE_CSS}
               <th>Category</th>
               <th class="num">Installs · 7 days</th>
               <th class="num">Updates · 7 days</th>
+              <th class="num">Failed · 7d</th>
               <th class="num">All time</th>
             </tr>
           </thead>
@@ -681,15 +893,18 @@ ${tableRowsHtml}
       </section>
 
       <aside class="ts-web__side">
+        ${failureReasonsCardHtml}
+
         <section class="ts-card ts-policy">
           <h3>What tShop knows about you</h3>
-          <p class="ts-card__lead">tShop counts completed APK downloads. That is the entire analytics system. No account, no device identifier, no crash reporter, no SDK phoning home.</p>
+          <p class="ts-card__lead">tShop counts completed APK downloads and anonymized install failures. No account, no device identifier, no crash reporter, no third-party SDK phoning home.</p>
           <div class="ts-policy__cols">
             <div>
               <p class="ts-policy__head">Kept, per day</p>
               <ul>
                 <li>App, version and APK variant fetched</li>
                 <li>Whether it was an install or an update</li>
+                <li>On failed installs: failure reason, Android OS version, and coarse build info</li>
                 <li>UTC day and a count</li>
               </ul>
             </div>
@@ -699,11 +914,11 @@ ${tableRowsHtml}
                 <li>IP address or user-agent</li>
                 <li>Device or advertising IDs</li>
                 <li>Your other apps, searches, browsing</li>
-                <li>Whether you accepted the install</li>
+                <li>Successful install confirmations</li>
               </ul>
             </div>
           </div>
-          <p>Everyone sees the same public page. Privacy Mode fetches from the publisher instead, so it isn’t counted at all.</p>
+          <p>Everyone sees the same public page. Privacy Mode fetches from the publisher and sends no analytics at all.</p>
           <p class="muted">“Completed” means piped to Cloudflare’s edge. Counts are approximate and cover ${escapeHtml(doc.window7d.startUtcDay)} through ${escapeHtml(doc.window7d.endUtcDay)} UTC for the 7-day window. <a href="/stats/stats.json">Download raw stats.json</a>.</p>
         </section>
 
@@ -714,7 +929,7 @@ ${tableRowsHtml}
 
         <section class="ts-card">
           <h3>Not counted</h3>
-          <p>Publisher-only apps (tShop never serves them) and Privacy Mode downloads (they go straight to the publisher).</p>
+          <p>Publisher-only apps (tShop never serves them) and Privacy Mode downloads (they go straight to the publisher with failure reporting disabled).</p>
           ${notCountedListHtml}
         </section>
       </aside>
@@ -802,6 +1017,82 @@ function compareWeeklyBuckets(a: RawWeeklyBucket, b: RawWeeklyBucket): number {
     return a.variantSha256 < b.variantSha256 ? -1 : 1;
   }
   return 0;
+}
+
+function compareFailureReasonRows(
+  a: StatsFailureReasonRow,
+  b: StatsFailureReasonRow,
+): number {
+  const diff7d =
+    shownNumericValue(b.last7Days) - shownNumericValue(a.last7Days);
+  if (diff7d !== 0) {
+    return diff7d;
+  }
+  const diffAll = shownNumericValue(b.allTime) - shownNumericValue(a.allTime);
+  if (diffAll !== 0) {
+    return diffAll;
+  }
+  return a.reason.localeCompare(b.reason);
+}
+
+function compareFailureWeeklyBuckets(
+  a: RawFailureWeeklyBucket,
+  b: RawFailureWeeklyBucket,
+): number {
+  if (a.weekStartUtcDay !== b.weekStartUtcDay) {
+    return b.weekStartUtcDay.localeCompare(a.weekStartUtcDay);
+  }
+  if (a.packageName !== b.packageName) {
+    return a.packageName < b.packageName ? -1 : 1;
+  }
+  if (a.reason !== b.reason) {
+    return a.reason < b.reason ? -1 : 1;
+  }
+  if (a.sdkInt !== b.sdkInt) {
+    return b.sdkInt - a.sdkInt;
+  }
+  if (a.buildInfo !== b.buildInfo) {
+    return a.buildInfo < b.buildInfo ? -1 : 1;
+  }
+  if (a.variantSha256 !== b.variantSha256) {
+    return a.variantSha256 < b.variantSha256 ? -1 : 1;
+  }
+  return a.intent.localeCompare(b.intent);
+}
+
+function formatFailureReasonLabel(reason: InstallFailureReason): string {
+  switch (reason) {
+    case "other_source":
+      return "Installed from another source";
+    case "conflict":
+      return "App conflict";
+    case "version_downgrade":
+      return "Newer version installed";
+    case "user_cancelled":
+      return "Cancelled by user";
+    case "permission_required":
+      return "Install permission needed";
+    case "incompatible":
+      return "Incompatible device/OS";
+    case "storage":
+      return "Insufficient storage";
+    case "invalid_apk":
+      return "Invalid APK";
+    case "blocked":
+      return "Blocked by Android";
+    case "timeout":
+      return "Installer timed out";
+    case "verification_failed":
+      return "APK verification failed";
+    case "download_failed":
+      return "Download failed";
+    case "installer_error":
+      return "Installer error";
+    case "unknown":
+      return "Unknown";
+    default:
+      return assertNever(reason);
+  }
 }
 
 function escapeHtml(text: string): string {

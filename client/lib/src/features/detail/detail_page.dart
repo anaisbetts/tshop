@@ -249,7 +249,9 @@ class DetailPage extends HookConsumerWidget {
       appState.unmetCapabilities,
       capabilityDefs,
     );
-    final canUninstall = _isInstalledStatus(appState.status);
+    final canUninstall =
+        _isInstalledStatus(appState.status) ||
+        (appState.status == AppCatalogStatus.failed && (appState.activeTask?.isOtherSourceFailure ?? false));
     final blockedByPrivacyMode = appState.isBlockedByPrivacyMode(privacyMode: privacyMode);
 
     void handleInstallOrUpdate() {
@@ -284,9 +286,11 @@ class DetailPage extends HookConsumerWidget {
     }
 
     void handleUninstall() {
-      unawaited(
-        ref.read(installQueueProvider.notifier).uninstallApp(entry.packageName),
-      );
+      final notifier = ref.read(installQueueProvider.notifier);
+      unawaited(notifier.uninstallApp(entry.packageName));
+      if (appState.status == AppCatalogStatus.failed && (appState.activeTask?.isOtherSourceFailure ?? false)) {
+        notifier.dismissFailed(entry.packageName);
+      }
     }
 
     void handleGoToPublisher() {
@@ -309,6 +313,8 @@ class DetailPage extends HookConsumerWidget {
         case AppCatalogStatus.failed:
           if (appState.activeTask?.needsInstallPermission ?? false) {
             handleOpenSettings();
+          } else if (appState.activeTask?.isOtherSourceFailure ?? false) {
+            handleUninstall();
           } else {
             handleRetry();
           }

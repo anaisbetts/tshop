@@ -2,10 +2,12 @@ import { CRASH_REPORT_PATH } from "@tshop/shared";
 import { handleAdminRequest } from "./admin/router";
 import {
   adminCorsPreflightResponse,
+  analyticsCorsPreflightResponse,
   corsPreflightResponse,
   jsonResponse,
   methodNotAllowedResponse,
 } from "./http";
+import { handleInstallFailureRequest } from "./routes/analytics";
 import { handleApkRequest } from "./routes/apk";
 import { handlePublicCrashReport } from "./routes/crash-reports";
 import { handleStaticRequest } from "./routes/static";
@@ -15,6 +17,7 @@ const SERVICE_NAME = "tshop-dev-server";
 const HEALTH_PATH = "/health";
 const CURRENT_CLIENT_APK_PATH = "/tshop.apk";
 const APK_PREFIX = "/apk/";
+const INSTALL_FAILURE_PATH = "/analytics/install-failure";
 const POINTER_PATH = "/pointer.json";
 const CATALOG_PREFIX = "/catalog/";
 const ART_PREFIX = "/art/";
@@ -26,6 +29,7 @@ const API_PREFIX = "/api/";
 type RouteKind =
   | "health"
   | "apk"
+  | "analytics"
   | "static"
   | "crash_reports"
   | "admin"
@@ -41,9 +45,20 @@ export default {
     const route = classifyRoute(url.pathname);
 
     if (request.method === "OPTIONS") {
-      return route === "admin" || route === "crash_reports"
-        ? adminCorsPreflightResponse()
-        : corsPreflightResponse();
+      switch (route) {
+        case "admin":
+        case "crash_reports":
+          return adminCorsPreflightResponse();
+        case "analytics":
+          return analyticsCorsPreflightResponse();
+        case "health":
+        case "apk":
+        case "static":
+        case "not_found":
+          return corsPreflightResponse();
+        default:
+          return assertNever(route);
+      }
     }
 
     switch (route) {
@@ -51,6 +66,8 @@ export default {
         return handleHealthRequest(request);
       case "apk":
         return handleApkRequest(request, env, ctx);
+      case "analytics":
+        return handleInstallFailureRequest(request, env, ctx);
       case "static":
         return handleStaticRequest(request, env);
       case "crash_reports":
@@ -86,6 +103,9 @@ function classifyRoute(pathname: string): RouteKind {
   }
   if (pathname === CURRENT_CLIENT_APK_PATH || pathname.startsWith(APK_PREFIX)) {
     return "apk";
+  }
+  if (pathname === INSTALL_FAILURE_PATH) {
+    return "analytics";
   }
   if (
     pathname === POINTER_PATH ||

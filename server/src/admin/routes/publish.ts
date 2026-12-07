@@ -11,6 +11,7 @@ import type {
   PublishCertRow,
   PublishClientReleaseRow,
   PublishCompletionRow,
+  PublishInstallFailureRow,
   PublishReceiptResponse,
   PublishReleaseRow,
   PublishVariantRow,
@@ -76,7 +77,10 @@ const BACKUP_CATALOG_TABLES: ReadonlyArray<string> = [
   "store_settings",
 ];
 
-const BACKUP_ANALYTICS_TABLES: ReadonlyArray<string> = ["completions"];
+const BACKUP_ANALYTICS_TABLES: ReadonlyArray<string> = [
+  "completions",
+  "install_failures",
+];
 
 const SELECT_LATEST_PUBLISH_SQL = `SELECT *
 FROM publish_history
@@ -187,6 +191,19 @@ const SELECT_COMPLETIONS_SQL = `SELECT sha256, utc_day, intent, n
 FROM completions
 ORDER BY utc_day ASC, sha256 ASC, intent ASC`;
 
+const SELECT_INSTALL_FAILURES_SQL = `SELECT
+  package_name,
+  sha256,
+  utc_day,
+  intent,
+  reason,
+  android_release,
+  sdk_int,
+  build_info,
+  n
+FROM install_failures
+ORDER BY utc_day ASC, package_name ASC, reason ASC, sdk_int ASC, build_info ASC`;
+
 const INSERT_PUBLISH_HISTORY_SQL = `INSERT INTO publish_history (
   generated_at,
   schema_version,
@@ -255,6 +272,7 @@ export async function handlePublishBundle(
     assets,
     currentClientRelease,
     completions,
+    installFailures,
     artFiles,
   ] = await Promise.all([
     loadStoreRuntimeSettings(env.CATALOG_DB),
@@ -274,6 +292,10 @@ export async function handlePublishBundle(
       SELECT_CURRENT_CLIENT_RELEASE_SQL,
     ),
     queryAll<PublishCompletionRow>(env.ANALYTICS_DB, SELECT_COMPLETIONS_SQL),
+    queryAll<PublishInstallFailureRow>(
+      env.ANALYTICS_DB,
+      SELECT_INSTALL_FAILURES_SQL,
+    ),
     listArtFiles(env.ASSETS_BUCKET),
   ]);
 
@@ -297,6 +319,7 @@ export async function handlePublishBundle(
     assets,
     currentClientRelease,
     completions,
+    installFailures,
     artFiles,
   };
   if (backup !== undefined) {

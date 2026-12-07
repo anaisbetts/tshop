@@ -1161,6 +1161,47 @@ void main() {
           buildBrowseInfoSummary(failedState),
           'Publisher host unreachable.',
         );
+
+        final otherSourceFailedState = ResolvedAppState(
+          entry: wayfinder,
+          status: AppCatalogStatus.failed,
+          installedPackage: null,
+          activeTask: InstallTask(
+            packageName: wayfinder.packageName,
+            appName: 'Wayfinder',
+            variant: wayfinder.release!.variants.first,
+            intent: installIntentInstall,
+            stage: InstallTaskStage.failed,
+            failureReason: InstallFailureReason.otherSource,
+            errorMessage: otherSourceFailureMessage,
+          ),
+          selectedVariant: wayfinder.release!.variants.first,
+          unmetCapabilities: const <String>[],
+        );
+        expect(
+          buildBrowseInfoChips(
+            otherSourceFailedState,
+            catalog,
+            compact: false,
+          ).last.label,
+          'Other source',
+        );
+        expect(
+          buildDownloadSummary(
+            InstallQueueState(
+              tasks: <String, InstallTask>{
+                wayfinder.packageName: otherSourceFailedState.activeTask!,
+              },
+              order: <String>[wayfinder.packageName],
+            ),
+            compact: false,
+          ),
+          const BrowseDownloadSummary(
+            label: 'Wayfinder failed',
+            progress: 0,
+            go: 'Library',
+          ),
+        );
       },
     );
 
@@ -1331,6 +1372,134 @@ void main() {
             tone: TshopChipTone.bad,
           ),
         );
+      },
+    );
+
+    test(
+      'matchesBrowseQuery matches hidden alias keywords including spacing and '
+      'multi-word console queries',
+      () {
+        final dolphin = CatalogEntry(
+          packageName: 'org.dolphinemu.dolphinemu',
+          slug: 'dolphin',
+          rank: 1,
+          name: LocalizedText(const <String, String>{'en': 'Dolphin'}),
+          publisher: 'Dolphin Team',
+          category: 'emulators',
+          // Console aliases appear ONLY in searchTags, not in name/summary/description.
+          searchTags: const <String>[
+            'gamecube',
+            'gcn',
+            'wii',
+            'nintendo',
+            'dual-screen',
+            'ps2',
+          ],
+          summary: LocalizedText(const <String, String>{
+            'en': 'High-accuracy console emulation in HD.',
+          }),
+          description: LocalizedStringList(const <String, List<String>>{
+            'en': <String>['Open-source emulator with netplay and save states.'],
+          }),
+          homepageUrl: 'https://dolphin-emu.org',
+          rehostMode: RehostMode.rehost,
+          allowedSigningCerts: const <String>['cert-dolphin'],
+          capabilities: const <String>[],
+          tile: CatalogTile(
+            iconUrl: '',
+            backdropColors: const <String>['#1B56A8'],
+            backdropAngle: 160,
+            iconScale: 1,
+          ),
+          screenshots: const <CatalogScreenshot>[],
+          changelogs: const <CatalogChangelog>[],
+        );
+
+        // Exact & case-insensitive alias keyword match.
+        expect(matchesBrowseQuery(dolphin, 'Gamecube'), isTrue);
+        expect(matchesBrowseQuery(dolphin, 'GCN'), isTrue);
+        expect(matchesBrowseQuery(dolphin, 'wii'), isTrue);
+
+        // Separator-insensitive alias matching ("Game Cube" -> "gamecube",
+        // "dual screen" -> "dual-screen", "ps 2" -> "ps2").
+        expect(matchesBrowseQuery(dolphin, 'Game Cube'), isTrue);
+        expect(matchesBrowseQuery(dolphin, 'game-cube'), isTrue);
+        expect(matchesBrowseQuery(dolphin, 'dual screen'), isTrue);
+        expect(matchesBrowseQuery(dolphin, 'ps 2'), isTrue);
+
+        // Multi-word AND matching across separate tags/fields.
+        expect(matchesBrowseQuery(dolphin, 'nintendo gamecube'), isTrue);
+        expect(matchesBrowseQuery(dolphin, 'gamecube emulator'), isTrue);
+
+        // Non-matching queries must still return false, including across
+        // adjacent tags ("gcnwii" should not glue "gcn" + "wii").
+        expect(matchesBrowseQuery(dolphin, 'dreamcast'), isFalse);
+        expect(matchesBrowseQuery(dolphin, 'nintendo dreamcast'), isFalse);
+        expect(matchesBrowseQuery(dolphin, 'gcnwii'), isFalse);
+      },
+    );
+
+    testWidgets(
+      'search matches hidden alias keywords without displaying them in the UI',
+      (tester) async {
+        _setViewport(tester, _thorSize);
+        final base = _buildSampleCatalog();
+        final dolphinWithoutVisibleConsoleName = CatalogEntry(
+          packageName: 'org.dolphinemu.dolphinemu',
+          slug: 'dolphin',
+          rank: 1,
+          name: LocalizedText(const <String, String>{'en': 'Dolphin'}),
+          publisher: 'Dolphin Team',
+          category: 'Emulators',
+          searchTags: const <String>['gamecube', 'gcn', 'wii'],
+          summary: LocalizedText(const <String, String>{
+            'en': 'High-accuracy console emulation in HD.',
+          }),
+          description: LocalizedStringList(const <String, List<String>>{
+            'en': <String>['Open-source emulator with netplay.'],
+          }),
+          homepageUrl: 'https://dolphin-emu.org',
+          rehostMode: base.entries.first.rehostMode,
+          allowedSigningCerts: base.entries.first.allowedSigningCerts,
+          capabilities: base.entries.first.capabilities,
+          tile: base.entries.first.tile,
+          screenshots: base.entries.first.screenshots,
+          release: base.entries.first.release,
+          changelogs: base.entries.first.changelogs,
+        );
+        final catalog = CatalogDocument(
+          schemaVersion: base.schemaVersion,
+          generatedAt: base.generatedAt,
+          apkBaseUrl: base.apkBaseUrl,
+          capabilityTags: base.capabilityTags,
+          categories: base.categories,
+          entries: <CatalogEntry>[
+            dolphinWithoutVisibleConsoleName,
+            ...base.entries.skip(1),
+          ],
+        );
+        final catalogNotifier = _FakeCatalogNotifier(
+          AsyncData<CatalogState>(_catalogState(catalog)),
+        );
+
+        await _pumpBrowseApp(tester, catalogNotifier: catalogNotifier);
+
+        // Hidden alias keyword is not displayed visually on the Browse screen.
+        expect(find.textContaining('gamecube'), findsNothing);
+        expect(find.textContaining('gcn'), findsNothing);
+
+        // Searching "Game Cube" resolves Dolphin via its hidden "gamecube" alias.
+        await _pressKey(tester, LogicalKeyboardKey.keyY);
+        await tester.enterText(
+          find.byKey(const ValueKey<String>('browse-search-input')),
+          'Game Cube',
+        );
+        await tester.testTextInput.receiveAction(TextInputAction.search);
+        await tester.pump();
+
+        expect(find.byType(TshopFrame), findsOneWidget);
+        expect(_infoStrip(tester).title, 'Dolphin');
+        expect(tester.takeException(), isNull);
       },
     );
   });
