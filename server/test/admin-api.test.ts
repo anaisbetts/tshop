@@ -6,6 +6,7 @@ import type {
   ApkUploadInitResponse,
   ApkUploadPartResponse,
   ApkUploadSingleResponse,
+  BulkUpdateSearchTagsResponse,
   CreateAssetResponse,
   CreateCapabilityTagResponse,
   CreateClientReleaseResponse,
@@ -1500,5 +1501,227 @@ describe("Admin Console API additions: overview, tags PATCH, assets reorder, rej
     expect(alertsPage2.status).toBe(200);
     expect(alertsPage2.body.alerts).toHaveLength(1);
     expect(alertsPage2.body.nextCursor).toBeNull();
+  });
+
+  it("normalizes searchTags, supports incremental add/remove, and bulk backfills alias keywords", async () => {
+    const harness = createAuthedHarness();
+
+    const createDolphin = await apiJson<MutateAppResponse>(
+      harness,
+      "POST",
+      "/api/admin/apps",
+      {
+        packageName: "org.dolphinemu.dolphinemu",
+        slug: "dolphin",
+        rehostMode: "rehost",
+        name: { en: "Dolphin" },
+        summary: { en: "Console emulator" },
+        description: { en: ["High-performance emulator."] },
+        publisher: "Dolphin Team",
+        homepageUrl: "https://dolphin-emu.org",
+        primaryCategory: "emulators",
+        searchTags: ["  GameCube ", "gamecube", "  ", "Wii   Console"],
+        backdropColors: ["#112233"],
+        seedRank: 1,
+        licenseSpdx: "GPL-2.0-or-later",
+      },
+    );
+    expect(createDolphin.status).toBe(201);
+    expect(createDolphin.body.app.searchTags).toEqual([
+      "GameCube",
+      "Wii Console",
+    ]);
+
+    const createPpsspp = await apiJson<MutateAppResponse>(
+      harness,
+      "POST",
+      "/api/admin/apps",
+      {
+        packageName: "org.ppsspp.ppsspp",
+        slug: "ppsspp",
+        rehostMode: "rehost",
+        name: { en: "PPSSPP" },
+        summary: { en: "Handheld emulator" },
+        description: { en: ["Fast emulator."] },
+        publisher: "Henrik Rydgard",
+        homepageUrl: "https://ppsspp.org",
+        primaryCategory: "emulators",
+        searchTags: [],
+        backdropColors: ["#112233"],
+        seedRank: 2,
+        licenseSpdx: "GPL-2.0-or-later",
+      },
+    );
+    expect(createPpsspp.status).toBe(201);
+    expect(createPpsspp.body.app.searchTags).toEqual([]);
+
+    // Reject combining searchTags with addSearchTags/removeSearchTags.
+    const conflictPatch = await apiJson<{ error: string }>(
+      harness,
+      "PATCH",
+      "/api/admin/apps/org.dolphinemu.dolphinemu",
+      {
+        searchTags: ["gamecube"],
+        addSearchTags: ["gcn"],
+      },
+    );
+    expect(conflictPatch.status).toBe(400);
+    expect(conflictPatch.body.error).toBe("bad_request");
+
+    // Incremental add + remove (case-insensitive) via PATCH.
+    const incrementalPatch = await apiJson<MutateAppResponse>(
+      harness,
+      "PATCH",
+      "/api/admin/apps/org.dolphinemu.dolphinemu",
+      {
+        addSearchTags: ["gcn", "gamecube", "nintendo"],
+        removeSearchTags: ["WII CONSOLE"],
+        reason: "Add Dolphin alias keywords",
+      },
+    );
+    expect(incrementalPatch.status).toBe(200);
+    expect(incrementalPatch.body.app.searchTags).toEqual([
+      "GameCube",
+      "gcn",
+      "nintendo",
+    ]);
+
+    // Reject duplicate resolved targets in the same bulk batch (package + slug).
+    const dupBulk = await apiJson<{ error: string }>(
+      harness,
+      "POST",
+      "/api/admin/apps/search-tags",
+      {
+        items: [
+          { app: "org.dolphinemu.dolphinemu", searchTags: ["wii"] },
+          { app: "dolphin", searchTags: ["ngc"] },
+        ],
+      },
+    );
+    expect(dupBulk.status).toBe(400);
+    expect(dupBulk.body.error).toBe("bad_request");
+
+    // Dry-run bulk backfill resolves packageName + slug and reports not_found without mutating DB.
+    const dryRunRes = await apiJson<BulkUpdateSearchTagsResponse>(
+      harness,
+      "POST",
+      "/api/admin/apps/search-tags",
+      {
+        mode: "merge",
+        dryRun: true,
+        items: [
+          {
+            app: "dolphin",
+            searchTags: ["wii", "ngc"],
+            removeSearchTags: ["NINTENDO"],
+          },
+          {
+            app: "org.ppsspp.ppsspp",
+            searchTags: ["psp", "playstation portable", "sony"],
+          },
+          {
+            app: "com.missing.app",
+            searchTags: ["missing"],
+          },
+        ],
+      },
+    );
+    expect(dryRunRes.status).toBe(200);
+    expect(dryRunRes.body.dryRun).toBe(true);
+    expect(dryRunRes.body.updatedCount).toBe(2);
+    expect(dryRunRes.body.unchangedCount).toBe(0);
+    expect(dryRunRes.body.notFoundCount).toBe(1);
+    expect(dryRunRes.body.results[0]).toMatchObject({
+      input: "dolphin",
+      packageName: "org.dolphinemu.dolphinemu",
+      slug: "dolphin",
+      status: "updated",
+      added: ["wii", "ngc"],
+      removed: ["nintendo"],
+      after: ["GameCube", "gcn", "wii", "ngc"],
+    });
+
+    // Verify dry-run did not mutate persisted apps.
+    const ppssppBefore = await apiJson<GetAppResponse>(
+      harness,
+      "GET",
+      "/api/admin/apps/org.ppsspp.ppsspp",
+    );
+    expect(ppssppBefore.body.app.searchTags).toEqual([]);
+
+    // Apply bulk backfill (merge).
+    const applyRes = await apiJson<BulkUpdateSearchTagsResponse>(
+      harness,
+      "POST",
+      "/api/admin/apps/search-tags",
+      {
+        mode: "merge",
+        reason: "Backfill console aliases",
+        items: [
+          {
+            app: "dolphin",
+            searchTags: ["wii", "ngc"],
+            removeSearchTags: ["NINTENDO"],
+          },
+          {
+            app: "org.ppsspp.ppsspp",
+            searchTags: ["psp", "playstation portable", "sony"],
+          },
+        ],
+      },
+    );
+    expect(applyRes.status).toBe(200);
+    expect(applyRes.body.dryRun).toBe(false);
+    expect(applyRes.body.updatedCount).toBe(2);
+
+    // Re-running identical merge is idempotent (unchanged).
+    const idempotentRes = await apiJson<BulkUpdateSearchTagsResponse>(
+      harness,
+      "POST",
+      "/api/admin/apps/search-tags",
+      {
+        mode: "merge",
+        items: [
+          { app: "org.dolphinemu.dolphinemu", searchTags: ["gamecube", "wii"] },
+        ],
+      },
+    );
+    expect(idempotentRes.status).toBe(200);
+    expect(idempotentRes.body.updatedCount).toBe(0);
+    expect(idempotentRes.body.unchangedCount).toBe(1);
+
+    // Replace mode overwrites existing tags cleanly.
+    const replaceRes = await apiJson<BulkUpdateSearchTagsResponse>(
+      harness,
+      "POST",
+      "/api/admin/apps/search-tags",
+      {
+        mode: "replace",
+        reason: "Normalize PPSSPP aliases",
+        items: [{ app: "ppsspp", searchTags: ["psp", "sony psp"] }],
+      },
+    );
+    expect(replaceRes.status).toBe(200);
+    expect(replaceRes.body.results[0]?.after).toEqual(["psp", "sony psp"]);
+    expect(replaceRes.body.results[0]?.removed).toEqual([
+      "playstation portable",
+      "sony",
+    ]);
+
+    const ppssppAfter = await apiJson<GetAppResponse>(
+      harness,
+      "GET",
+      "/api/admin/apps/org.ppsspp.ppsspp",
+    );
+    expect(ppssppAfter.body.app.searchTags).toEqual(["psp", "sony psp"]);
+
+    // Verify audit log entries recorded for backfill mutations.
+    const backfillAudit = await apiJson<ListAuditLogResponse>(
+      harness,
+      "GET",
+      "/api/admin/audit-log?action=app.search_tags.backfill",
+    );
+    expect(backfillAudit.status).toBe(200);
+    expect(backfillAudit.body.entries).toHaveLength(3);
   });
 });

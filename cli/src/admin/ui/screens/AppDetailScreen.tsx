@@ -636,8 +636,10 @@ function MetadataTab({
 
         <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="sm">
           <TagsInput
-            label="Search Tags"
-            placeholder="Press Enter to add tag"
+            label="Search Alias Keywords"
+            description="Hidden search terms (not shown in the storefront UI) — e.g. console names like gamecube, wii, ps2, gcn, or upstream/fork names."
+            placeholder="Type keyword and press Enter or comma"
+            splitChars={[","]}
             value={searchTags}
             onChange={setSearchTags}
           />

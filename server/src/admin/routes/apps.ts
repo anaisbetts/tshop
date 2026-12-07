@@ -1,15 +1,25 @@
 import type {
   AdminAppSummary,
   AppStatus,
+  BulkSearchTagsItem,
+  BulkSearchTagsResultItem,
+  BulkUpdateSearchTagsResponse,
   DeleteAppResponse,
   GetAppResponse,
   JsonObject,
   ListAppsResponse,
   MutateAppResponse,
   RehostMode,
+  SearchTagUpdateMode,
   SourceType,
 } from "@tshop/shared";
-import { isValidPackageName, isValidSlug } from "@tshop/shared";
+import {
+  diffSearchTags,
+  isValidPackageName,
+  isValidSlug,
+  mergeSearchTags,
+  normalizeSearchTags,
+} from "@tshop/shared";
 import type { AdminEnv } from "../../types";
 import { recordAuditLog } from "../audit";
 import type { AuthContext } from "../auth";
@@ -19,6 +29,7 @@ import {
   adminJson,
   adminMethodNotAllowed,
   executeSql,
+  isPlainObject,
   nowIso,
   parseJsonObjectBody,
   parseOptionalJsonObjectBody,
@@ -138,9 +149,30 @@ SET status = ?, updated_at = ?
 WHERE package_name = ?
 RETURNING *`;
 
+const SELECT_ALL_APP_SEARCH_TAGS_SQL = `SELECT package_name, slug, search_tags
+FROM apps`;
+
+const UPDATE_APP_SEARCH_TAGS_SQL = `UPDATE apps
+SET search_tags = ?, updated_at = ?
+WHERE package_name = ?`;
+
 interface VariantKeyRow {
   id: number;
   r2_key: string;
+}
+
+interface AppSearchTagsRow {
+  package_name: string;
+  slug: string;
+  search_tags: string;
+}
+
+interface PendingSearchTagsUpdate {
+  packageName: string;
+  before: Array<string>;
+  after: Array<string>;
+  added: Array<string>;
+  removed: Array<string>;
 }
 
 export async function handleAppsCollection(
@@ -260,6 +292,171 @@ export async function handleAppStatus(
   });
 
   const payload: MutateAppResponse = { app };
+  return adminJson(payload, 200);
+}
+
+export async function handleBulkSearchTags(
+  request: Request,
+  env: AdminEnv,
+  auth: AuthContext,
+): Promise<Response> {
+  if (request.method !== "POST") {
+    return adminMethodNotAllowed("POST");
+  }
+
+  const bodyResult = await parseJsonObjectBody(request);
+  if (!bodyResult.ok) {
+    return bodyResult.response;
+  }
+  const body = bodyResult.value;
+
+  const modeResult =
+    body.mode === undefined
+      ? { ok: true as const, value: "merge" as SearchTagUpdateMode }
+      : parseSearchTagUpdateMode(body.mode);
+  if (!modeResult.ok) {
+    return modeResult.response;
+  }
+  const mode = modeResult.value;
+
+  const dryRunResult = readOptionalBoolean(body, "dryRun");
+  if (!dryRunResult.ok) {
+    return dryRunResult.response;
+  }
+  const dryRun = dryRunResult.value === true;
+
+  const reasonResult = readOptionalString(body, "reason");
+  if (!reasonResult.ok) {
+    return reasonResult.response;
+  }
+  const trimmedReason =
+    reasonResult.value !== undefined && reasonResult.value.trim().length > 0
+      ? reasonResult.value.trim()
+      : null;
+
+  const itemsResult = parseBulkSearchTagsItems(body.items, mode);
+  if (!itemsResult.ok) {
+    return itemsResult.response;
+  }
+
+  const rows = await queryAll<AppSearchTagsRow>(
+    env.CATALOG_DB,
+    SELECT_ALL_APP_SEARCH_TAGS_SQL,
+  );
+  const byPackage = new Map<string, AppSearchTagsRow>();
+  const bySlug = new Map<string, AppSearchTagsRow>();
+  for (const row of rows) {
+    byPackage.set(row.package_name, row);
+    bySlug.set(row.slug, row);
+  }
+
+  const seenPackages = new Set<string>();
+  const results: Array<BulkSearchTagsResultItem> = [];
+  const pendingUpdates: Array<PendingSearchTagsUpdate> = [];
+  let updatedCount = 0;
+  let unchangedCount = 0;
+  let notFoundCount = 0;
+
+  for (const item of itemsResult.value) {
+    const matched = byPackage.get(item.app) ?? bySlug.get(item.app) ?? null;
+    if (matched === null) {
+      notFoundCount++;
+      results.push({
+        input: item.app,
+        packageName: null,
+        slug: null,
+        status: "not_found",
+        before: [],
+        after: [],
+        added: [],
+        removed: [],
+      });
+      continue;
+    }
+
+    if (seenPackages.has(matched.package_name)) {
+      return adminError(
+        "bad_request",
+        `Duplicate target app "${matched.package_name}" (matched by "${item.app}") in bulk search-tags request.`,
+        400,
+      );
+    }
+    seenPackages.add(matched.package_name);
+
+    const before = parseSearchTagsColumn(matched.search_tags);
+    const after = computeNextSearchTags(before, item, mode);
+    const diff = diffSearchTags(before, after);
+
+    if (!diff.changed) {
+      unchangedCount++;
+      results.push({
+        input: item.app,
+        packageName: matched.package_name,
+        slug: matched.slug,
+        status: "unchanged",
+        before,
+        after,
+        added: [],
+        removed: [],
+      });
+      continue;
+    }
+
+    updatedCount++;
+    results.push({
+      input: item.app,
+      packageName: matched.package_name,
+      slug: matched.slug,
+      status: "updated",
+      before,
+      after,
+      added: diff.added,
+      removed: diff.removed,
+    });
+    pendingUpdates.push({
+      packageName: matched.package_name,
+      before,
+      after,
+      added: diff.added,
+      removed: diff.removed,
+    });
+  }
+
+  if (!dryRun && pendingUpdates.length > 0) {
+    const now = nowIso();
+    for (const update of pendingUpdates) {
+      await executeSql(env.CATALOG_DB, UPDATE_APP_SEARCH_TAGS_SQL, [
+        JSON.stringify(update.after),
+        now,
+        update.packageName,
+      ]);
+      await recordAuditLog(env.CATALOG_DB, {
+        actor: auth.actor,
+        action: "app.search_tags.backfill",
+        targetType: "app",
+        targetId: update.packageName,
+        reason: trimmedReason,
+        diff: {
+          packageName: update.packageName,
+          mode,
+          before: update.before,
+          after: update.after,
+          added: update.added,
+          removed: update.removed,
+        },
+        createdAt: now,
+      });
+    }
+  }
+
+  const payload: BulkUpdateSearchTagsResponse = {
+    dryRun,
+    mode,
+    updatedCount,
+    unchangedCount,
+    notFoundCount,
+    results,
+  };
   return adminJson(payload, 200);
 }
 
@@ -627,7 +824,7 @@ async function createApp(
     publisherResult.value,
     homepageUrlResult.value,
     categoryResult.value,
-    JSON.stringify(searchTagsResult.value),
+    JSON.stringify(normalizeSearchTags(searchTagsResult.value)),
     JSON.stringify(capabilitiesResult.value),
     JSON.stringify(backdropColorsResult.value),
     backdropAngleResult.value ?? 160,
@@ -839,13 +1036,51 @@ async function updateApp(
     params.push(parsed.value);
   }
 
+  if (
+    body.searchTags !== undefined &&
+    (body.addSearchTags !== undefined || body.removeSearchTags !== undefined)
+  ) {
+    return adminError(
+      "bad_request",
+      'Cannot combine "searchTags" with "addSearchTags" or "removeSearchTags".',
+      400,
+    );
+  }
+
   if (body.searchTags !== undefined) {
     const parsed = readStringArray(body.searchTags, "searchTags");
     if (!parsed.ok) {
       return parsed.response;
     }
     assignments.push("search_tags = ?");
-    params.push(JSON.stringify(parsed.value));
+    params.push(JSON.stringify(normalizeSearchTags(parsed.value)));
+  } else if (
+    body.addSearchTags !== undefined ||
+    body.removeSearchTags !== undefined
+  ) {
+    const addResult =
+      body.addSearchTags === undefined
+        ? { ok: true as const, value: [] as Array<string> }
+        : readStringArray(body.addSearchTags, "addSearchTags");
+    if (!addResult.ok) {
+      return addResult.response;
+    }
+    const removeResult =
+      body.removeSearchTags === undefined
+        ? { ok: true as const, value: [] as Array<string> }
+        : readStringArray(body.removeSearchTags, "removeSearchTags");
+    if (!removeResult.ok) {
+      return removeResult.response;
+    }
+    const merged = mergeSearchTags(
+      parseSearchTagsColumn(existingRow.search_tags),
+      {
+        add: addResult.value,
+        remove: removeResult.value,
+      },
+    );
+    assignments.push("search_tags = ?");
+    params.push(JSON.stringify(merged));
   }
 
   if (body.capabilities !== undefined) {
@@ -1228,4 +1463,171 @@ function readOptionalNullableInt(
     };
   }
   return { ok: true, value };
+}
+
+function parseSearchTagUpdateMode(
+  value: unknown,
+): ParseResult<SearchTagUpdateMode> {
+  switch (value) {
+    case "merge":
+    case "replace":
+      return { ok: true, value };
+    default:
+      return {
+        ok: false,
+        response: adminError(
+          "bad_request",
+          'Field "mode" must be "merge" or "replace".',
+          400,
+        ),
+      };
+  }
+}
+
+function parseBulkSearchTagsItems(
+  rawItems: unknown,
+  mode: SearchTagUpdateMode,
+): ParseResult<Array<BulkSearchTagsItem>> {
+  if (!Array.isArray(rawItems) || rawItems.length === 0) {
+    return {
+      ok: false,
+      response: adminError(
+        "bad_request",
+        'Field "items" must be a non-empty array.',
+        400,
+      ),
+    };
+  }
+
+  const parsedItems: Array<BulkSearchTagsItem> = [];
+  for (let i = 0; i < rawItems.length; i++) {
+    const raw: unknown = rawItems[i];
+    if (!isPlainObject(raw)) {
+      return {
+        ok: false,
+        response: adminError(
+          "bad_request",
+          `Field "items[${i}]" must be an object.`,
+          400,
+        ),
+      };
+    }
+
+    const appResult = readRequiredString(raw, "app");
+    if (!appResult.ok) {
+      return {
+        ok: false,
+        response: adminError(
+          "bad_request",
+          `Field "items[${i}].app" must be a non-empty packageName or slug.`,
+          400,
+        ),
+      };
+    }
+
+    let searchTags: Array<string> | undefined;
+    if (raw.searchTags !== undefined) {
+      const parsedTags = readStringArray(
+        raw.searchTags,
+        `items[${i}].searchTags`,
+      );
+      if (!parsedTags.ok) {
+        return parsedTags;
+      }
+      searchTags = parsedTags.value;
+    }
+
+    let removeSearchTags: Array<string> | undefined;
+    if (raw.removeSearchTags !== undefined) {
+      if (mode === "replace") {
+        return {
+          ok: false,
+          response: adminError(
+            "bad_request",
+            `Field "items[${i}].removeSearchTags" is not allowed when mode is "replace".`,
+            400,
+          ),
+        };
+      }
+      const parsedRemove = readStringArray(
+        raw.removeSearchTags,
+        `items[${i}].removeSearchTags`,
+      );
+      if (!parsedRemove.ok) {
+        return parsedRemove;
+      }
+      removeSearchTags = parsedRemove.value;
+    }
+
+    if (mode === "replace" && searchTags === undefined) {
+      return {
+        ok: false,
+        response: adminError(
+          "bad_request",
+          `Field "items[${i}].searchTags" is required when mode is "replace".`,
+          400,
+        ),
+      };
+    }
+
+    if (
+      mode === "merge" &&
+      searchTags === undefined &&
+      removeSearchTags === undefined
+    ) {
+      return {
+        ok: false,
+        response: adminError(
+          "bad_request",
+          `Field "items[${i}]" must provide "searchTags" and/or "removeSearchTags".`,
+          400,
+        ),
+      };
+    }
+
+    parsedItems.push({
+      app: appResult.value,
+      searchTags,
+      removeSearchTags,
+    });
+  }
+
+  return { ok: true, value: parsedItems };
+}
+
+function computeNextSearchTags(
+  before: ReadonlyArray<string>,
+  item: BulkSearchTagsItem,
+  mode: SearchTagUpdateMode,
+): Array<string> {
+  switch (mode) {
+    case "merge":
+      return mergeSearchTags(before, {
+        add: item.searchTags,
+        remove: item.removeSearchTags,
+      });
+    case "replace":
+      return normalizeSearchTags(item.searchTags ?? []);
+    default: {
+      const exhaustive: never = mode;
+      throw new Error(
+        `Unsupported search tag update mode: ${String(exhaustive)}`,
+      );
+    }
+  }
+}
+
+function parseSearchTagsColumn(raw: string): Array<string> {
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (
+      Array.isArray(parsed) &&
+      parsed.every((item) => typeof item === "string")
+    ) {
+      return parsed;
+    }
+  } catch {
+    // Fall back to empty array on corrupt column value.
+  }
+  return [];
 }

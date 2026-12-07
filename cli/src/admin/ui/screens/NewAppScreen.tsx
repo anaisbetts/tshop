@@ -9,6 +9,7 @@ import {
   SimpleGrid,
   Slider,
   Stack,
+  TagsInput,
   Text,
   Textarea,
   TextInput,
@@ -37,7 +38,7 @@ export function NewAppScreen() {
   const [rehostMode, setRehostMode] = useState<RehostMode>("rehost");
   const [landingUrl, setLandingUrl] = useState("");
   const [landingReason, setLandingReason] = useState("");
-  const [searchTags, setSearchTags] = useState("");
+  const [searchTags, setSearchTags] = useState<Array<string>>([]);
   const [capabilities, setCapabilities] = useState<Array<string>>([]);
   const [sourceType, setSourceType] = useState<SourceType>("github_release");
   const [seedRank, setSeedRank] = useState<number>(100);
@@ -82,10 +83,7 @@ export function NewAppScreen() {
         publisher: publisher.trim(),
         homepageUrl: homepageUrl.trim(),
         primaryCategory,
-        searchTags: searchTags
-          .split(",")
-          .map((t) => t.trim())
-          .filter(Boolean),
+        searchTags,
         capabilities,
         backdropColors: colors,
         backdropAngle,
@@ -266,11 +264,13 @@ export function NewAppScreen() {
             ) : null}
 
             <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="sm">
-              <TextInput
-                label="Search Tags (comma-separated)"
-                placeholder="retro, gba, emulator"
+              <TagsInput
+                label="Search Alias Keywords"
+                description="Hidden search terms (not shown in the storefront UI) — e.g. gamecube, wii, gcn, ps2, gba."
+                placeholder="Type keyword and press Enter or comma"
+                splitChars={[","]}
                 value={searchTags}
-                onChange={(e) => setSearchTags(e.currentTarget.value)}
+                onChange={setSearchTags}
               />
               <MultiSelect
                 label="Capabilities"
