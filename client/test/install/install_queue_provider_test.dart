@@ -624,11 +624,18 @@ void main() {
           sha256: '4' * 64,
           upstreamUrl: '/apk/should-never-hit-tshop.apk',
         );
+        final zipArchive = _makeEntry(
+          packageName: 'org.example.ziparchive',
+          name: 'Zip Archive App',
+          versionCode: 10,
+          sha256: '5' * 64,
+          upstreamUrl: 'https://github.com/org/repo/releases/download/v1.2/release.zip',
+        );
 
         final container = _createTestContainer(
           services: fakeServices,
           downloader: fakeDownloader,
-          entries: <CatalogEntry>[rateLimit429, rateLimitGh, badHash, badUrl],
+          entries: <CatalogEntry>[rateLimit429, rateLimitGh, badHash, badUrl, zipArchive],
         );
         addTearDown(() async {
           container.dispose();
@@ -644,10 +651,11 @@ void main() {
         await notifier.enqueueInstall(rateLimitGh);
         await notifier.enqueueInstall(badHash);
         await notifier.enqueueInstall(badUrl);
+        await notifier.enqueueInstall(zipArchive);
         await _pumpMicrotasks();
 
-        // Only the 3 valid upstream URLs were requested; badUrl never even hit
-        // the downloader, and zero requests touched tShop's /apk host.
+        // Only the 3 valid .apk upstream URLs were requested; badUrl and
+        // zipArchive never hit the downloader, and zero requests touched tShop.
         expect(fakeDownloader.requests, hasLength(3));
         expect(
           fakeDownloader.requests.every((r) => r.uri.host == 'github.com'),
@@ -669,6 +677,10 @@ void main() {
         expect(
           container.read(installQueueProvider).taskFor(badUrl.packageName)?.errorMessage,
           'No valid upstream URL available. Privacy Mode does not fall back to tShop.',
+        );
+        expect(
+          container.read(installQueueProvider).taskFor(zipArchive.packageName)?.errorMessage,
+          "Can't install in Privacy Mode: upstream download is not an APK. Privacy Mode does not fall back to tShop.",
         );
       },
     );

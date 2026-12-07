@@ -35,6 +35,7 @@ class VariantChoiceDialog extends HookConsumerWidget {
     required this.onCancel,
     super.key,
     this.initialIndex = 0,
+    this.privacyMode = false,
   });
 
   /// Display name of the app being installed.
@@ -52,13 +53,26 @@ class VariantChoiceDialog extends HookConsumerWidget {
   /// Initially highlighted variant index.
   final int initialIndex;
 
+  /// Whether Privacy Mode is enabled (disables non-`.apk` upstream variants).
+  final bool privacyMode;
+
+  bool _isSelectable(CatalogVariant variant) => !privacyMode || variant.supportsPrivacyModeDownload;
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final tokens = context.tshop;
     final textTheme = Theme.of(context).textTheme;
-    final selectedIndex = useState(
-      variants.isEmpty ? 0 : initialIndex.clamp(0, variants.length - 1),
-    );
+    final defaultIndex = variants.isEmpty
+        ? 0
+        : () {
+            final clamped = initialIndex.clamp(0, variants.length - 1);
+            if (_isSelectable(variants[clamped])) {
+              return clamped;
+            }
+            final firstSelectable = variants.indexWhere(_isSelectable);
+            return firstSelectable >= 0 ? firstSelectable : clamped;
+          }();
+    final selectedIndex = useState(defaultIndex);
 
     useEffect(() {
       if (variants.isNotEmpty && selectedIndex.value >= variants.length) {
@@ -66,6 +80,17 @@ class VariantChoiceDialog extends HookConsumerWidget {
       }
       return null;
     }, <Object>[variants.length]);
+
+    void trySelect(int index) {
+      if (index < 0 || index >= variants.length) {
+        return;
+      }
+      final variant = variants[index];
+      if (!_isSelectable(variant)) {
+        return;
+      }
+      onSelected(variant);
+    }
 
     void handleAction(GamepadAction action) {
       switch (action) {
@@ -81,9 +106,7 @@ class VariantChoiceDialog extends HookConsumerWidget {
             );
           }
         case GamepadAction.confirm:
-          if (variants.isNotEmpty) {
-            onSelected(variants[selectedIndex.value]);
-          }
+          trySelect(selectedIndex.value);
         case GamepadAction.back:
           onCancel();
         case GamepadAction.left:
@@ -191,15 +214,18 @@ class VariantChoiceDialog extends HookConsumerWidget {
                                     ),
                                   _VariantOptionRow(
                                     title: _variantLabel(variants[i], i),
-                                    note: _variantNote(variants[i]),
+                                    note: _isSelectable(variants[i])
+                                        ? _variantNote(variants[i])
+                                        : "Can't install in Privacy Mode: upstream download is not an APK.",
                                     sizeLabel: formatByteSize(
                                       variants[i].sizeBytes,
                                     ),
                                     focused: i == selectedIndex.value,
+                                    enabled: _isSelectable(variants[i]),
                                     onHover: () => selectedIndex.value = i,
                                     onTap: () {
                                       selectedIndex.value = i;
-                                      onSelected(variants[i]);
+                                      trySelect(i);
                                     },
                                   ),
                                 ],
@@ -209,15 +235,12 @@ class VariantChoiceDialog extends HookConsumerWidget {
                         ),
                         TshopLegend(
                           left: <LegendItem>[
-                            LegendItem(
-                              button: PadButton.a,
-                              label: 'Install',
-                              onTap: variants.isEmpty
-                                  ? null
-                                  : () => onSelected(
-                                      variants[selectedIndex.value],
-                                    ),
-                            ),
+                            if (variants.isNotEmpty && _isSelectable(variants[selectedIndex.value]))
+                              LegendItem(
+                                button: PadButton.a,
+                                label: 'Install',
+                                onTap: () => trySelect(selectedIndex.value),
+                              ),
                           ],
                           right: <LegendItem>[
                             LegendItem(
@@ -245,6 +268,7 @@ class _VariantOptionRow extends HookWidget {
     required this.title,
     required this.sizeLabel,
     required this.focused,
+    required this.enabled,
     required this.onHover,
     required this.onTap,
     this.note,
@@ -254,6 +278,7 @@ class _VariantOptionRow extends HookWidget {
   final String? note;
   final String sizeLabel;
   final bool focused;
+  final bool enabled;
   final VoidCallback onHover;
   final VoidCallback onTap;
 
@@ -265,66 +290,70 @@ class _VariantOptionRow extends HookWidget {
 
     return Semantics(
       button: true,
+      enabled: enabled,
       selected: focused,
       label: '$title, $sizeLabel',
       child: MouseRegion(
-        cursor: SystemMouseCursors.click,
+        cursor: enabled ? SystemMouseCursors.click : SystemMouseCursors.basic,
         onEnter: (_) => onHover(),
         child: GestureDetector(
-          onTap: onTap,
+          onTap: enabled ? onTap : null,
           behavior: HitTestBehavior.opaque,
-          child: AnimatedBuilder(
-            animation: breath,
-            builder: (context, child) => Container(
-              constraints: const BoxConstraints(minHeight: 52),
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-              decoration: BoxDecoration(
-                color: focused ? tokens.card : Colors.transparent,
-                borderRadius: BorderRadius.circular(TshopMetrics.cardRadius),
-                boxShadow: focused ? tokens.focusRing(breath: breath.value) : const <BoxShadow>[],
+          child: Opacity(
+            opacity: enabled ? 1.0 : 0.48,
+            child: AnimatedBuilder(
+              animation: breath,
+              builder: (context, child) => Container(
+                constraints: const BoxConstraints(minHeight: 52),
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                decoration: BoxDecoration(
+                  color: focused ? tokens.card : Colors.transparent,
+                  borderRadius: BorderRadius.circular(TshopMetrics.cardRadius),
+                  boxShadow: focused ? tokens.focusRing(breath: breath.value) : const <BoxShadow>[],
+                ),
+                child: child,
               ),
-              child: child,
-            ),
-            child: Row(
-              spacing: 16,
-              children: [
-                Expanded(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    spacing: 2,
-                    children: [
-                      Text(
-                        title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: textTheme.titleSmall?.copyWith(
-                          color: tokens.ink,
-                        ),
-                      ),
-                      if (note != null)
+              child: Row(
+                spacing: 16,
+                children: [
+                  Expanded(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      spacing: 2,
+                      children: [
                         Text(
-                          note!,
-                          maxLines: 2,
+                          title,
+                          maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: textTheme.bodySmall?.copyWith(
-                            color: tokens.ink2,
-                            height: 1.3,
+                          style: textTheme.titleSmall?.copyWith(
+                            color: tokens.ink,
                           ),
                         ),
-                    ],
+                        if (note != null)
+                          Text(
+                            note!,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: textTheme.bodySmall?.copyWith(
+                              color: tokens.ink2,
+                              height: 1.3,
+                            ),
+                          ),
+                      ],
+                    ),
                   ),
-                ),
-                Text(
-                  sizeLabel,
-                  style: textTheme.labelMedium?.copyWith(
-                    color: tokens.ink2,
-                    fontFeatures: const <FontFeature>[
-                      FontFeature.tabularFigures(),
-                    ],
+                  Text(
+                    sizeLabel,
+                    style: textTheme.labelMedium?.copyWith(
+                      color: tokens.ink2,
+                      fontFeatures: const <FontFeature>[
+                        FontFeature.tabularFigures(),
+                      ],
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ),

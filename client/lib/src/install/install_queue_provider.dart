@@ -1086,6 +1086,9 @@ String _formatErrorMessage(Object error, {bool privacyMode = false}) {
     return error.message;
   }
   if (error is FormatException && privacyMode) {
+    if (error.message.contains('not a direct APK')) {
+      return "Can't install in Privacy Mode: upstream download is not an APK. Privacy Mode does not fall back to tShop.";
+    }
     return 'No valid upstream URL available. Privacy Mode does not fall back to tShop.';
   }
   if (error is DioException) {

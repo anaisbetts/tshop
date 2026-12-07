@@ -11,6 +11,7 @@ import 'package:tshop/src/features/detail/variant_choice_dialog.dart';
 import 'package:tshop/src/install/app_install_state.dart';
 import 'package:tshop/src/install/install_queue_provider.dart';
 import 'package:tshop/src/platform/app_services.dart';
+import 'package:tshop/src/theme/widgets/tshop_button.dart';
 import 'package:tshop/src/theme/widgets/tshop_chrome.dart';
 import 'package:tshop/src/theme/widgets/tshop_tile.dart';
 
@@ -1033,6 +1034,169 @@ void main() {
         final legendRect = tester.getRect(find.byType(TshopLegend));
         expect(legendRect.bottom, 471 - 18 - 8);
         expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      'greys out Install button and explains non-APK upstream URL in Privacy Mode',
+      (tester) async {
+        final downloader = FakeApkDownloader();
+        final entry = buildWayfinderEntry(
+          variants: <CatalogVariant>[
+            CatalogVariant(
+              sha256: 'c' * 64,
+              sizeBytes: 121 * 1024 * 1024,
+              abis: const <String>['arm64-v8a'],
+              minSdk: 26,
+              targetSdk: 34,
+              upstreamUrl: 'https://github.com/HighDrexler/RACiT/releases/download/v1.2/RACiT_Android_0.2.zip',
+            ),
+          ],
+        );
+
+        await pumpDetailApp(
+          tester,
+          entries: <CatalogEntry>[entry],
+          initialLocation: '/app/${entry.packageName}',
+          downloader: downloader,
+          privacyMode: true,
+        );
+
+        final button = tester.widget<TshopButton>(find.byType(TshopButton));
+        expect(button.label, 'Install');
+        expect(button.tone, TshopButtonTone.disabled);
+        expect(button.onPressed, isNull);
+        expect(
+          find.text("Can't install in Privacy Mode: upstream download is not an APK."),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(of: find.byType(TshopLegend), matching: find.text('Select')),
+          findsNothing,
+        );
+
+        // Neither tapping nor pressing [A] enqueues a download.
+        await tester.tap(find.byType(TshopButton));
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.enter);
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.enter);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 50));
+
+        expect(downloader.requests, isEmpty);
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      'allows installing a non-APK upstream entry when Privacy Mode is off',
+      (tester) async {
+        final downloadCompleter = Completer<String>();
+        final downloader = FakeApkDownloader(
+          onDownload: (request) => downloadCompleter.future,
+        );
+        final entry = buildWayfinderEntry(
+          variants: <CatalogVariant>[
+            CatalogVariant(
+              sha256: 'c' * 64,
+              sizeBytes: 121 * 1024 * 1024,
+              abis: const <String>['arm64-v8a'],
+              minSdk: 26,
+              targetSdk: 34,
+              upstreamUrl: 'https://github.com/HighDrexler/RACiT/releases/download/v1.2/RACiT_Android_0.2.zip',
+            ),
+          ],
+        );
+
+        await pumpDetailApp(
+          tester,
+          entries: <CatalogEntry>[entry],
+          initialLocation: '/app/${entry.packageName}',
+          downloader: downloader,
+        );
+
+        final button = tester.widget<TshopButton>(find.byType(TshopButton));
+        expect(button.label, 'Install');
+        expect(button.tone, TshopButtonTone.primary);
+        expect(button.onPressed, isNotNull);
+
+        await tester.tap(find.byType(TshopButton));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 50));
+
+        expect(downloader.requests, hasLength(1));
+        expect(downloader.requests.single.uri.host, '127.0.0.1');
+
+        downloadCompleter.complete('/tmp/app.apk');
+        await tester.pump();
+      },
+    );
+
+    testWidgets(
+      'VariantChoiceDialog disables non-APK variants in Privacy Mode while keeping APK variants selectable',
+      (tester) async {
+        final downloadCompleter = Completer<String>();
+        final downloader = FakeApkDownloader(
+          onDownload: (request) => downloadCompleter.future,
+        );
+        final zipVariant = CatalogVariant(
+          sha256: '1' * 64,
+          sizeBytes: 12 * 1024 * 1024,
+          abis: const <String>['arm64-v8a'],
+          minSdk: 26,
+          targetSdk: 34,
+          label: LocalizedText(const <String, String>{'en': 'Zip Bundle'}),
+          upstreamUrl: 'https://github.com/org/repo/releases/download/v1/bundle.zip',
+        );
+        final apkVariant = CatalogVariant(
+          sha256: '2' * 64,
+          sizeBytes: 10 * 1024 * 1024,
+          abis: const <String>['arm64-v8a'],
+          minSdk: 26,
+          targetSdk: 34,
+          label: LocalizedText(const <String, String>{'en': 'Direct APK'}),
+          upstreamUrl: 'https://github.com/org/repo/releases/download/v1/direct.apk',
+        );
+        final entry = buildWayfinderEntry(
+          variantsAreUserChoice: true,
+          variants: <CatalogVariant>[zipVariant, apkVariant],
+        );
+
+        await pumpDetailApp(
+          tester,
+          entries: <CatalogEntry>[entry],
+          initialLocation: '/app/${entry.packageName}',
+          downloader: downloader,
+          privacyMode: true,
+        );
+
+        // Button stays enabled because one compatible variant is a direct APK.
+        await tester.tap(find.byType(TshopButton));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 250));
+
+        expect(find.byType(VariantChoiceDialog), findsOneWidget);
+        expect(
+          find.text("Can't install in Privacy Mode: upstream download is not an APK."),
+          findsOneWidget,
+        );
+
+        // Tapping the disabled .zip row does nothing.
+        await tester.tap(find.text('Zip Bundle'));
+        await tester.pump();
+        expect(find.byType(VariantChoiceDialog), findsOneWidget);
+        expect(downloader.requests, isEmpty);
+
+        // Tapping the .apk row enqueues directly from upstream.
+        await tester.tap(find.text('Direct APK'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 50));
+
+        expect(find.byType(VariantChoiceDialog), findsNothing);
+        expect(downloader.requests, hasLength(1));
+        expect(downloader.requests.single.uri.toString(), apkVariant.upstreamUrl);
+
+        downloadCompleter.complete('/tmp/direct.apk');
+        await tester.pump();
       },
     );
   });
