@@ -14,6 +14,9 @@ import 'package:tshop/src/install/self_update.dart';
 import 'package:tshop/src/install/variant_selector.dart';
 import 'package:tshop/src/logging/app_talker.dart';
 import 'package:tshop/src/platform/app_services.dart';
+import 'package:tshop/src/settings/settings_providers.dart';
+
+export 'package:tshop/src/settings/settings_providers.dart' show PrivacyModeNotifier, privacyModeProvider;
 
 /// Maximum number of concurrent APK downloads permitted by the queue.
 const int maxConcurrentApkDownloads = 2;
@@ -231,7 +234,10 @@ class InstallQueueNotifier extends Notifier<InstallQueueState> {
         }
       }
 
-      final effectivePrivacyMode = privacyMode ?? ref.read<bool>(privacyModeProvider);
+      final effectivePrivacyMode = privacyMode ?? await ref.read(privacyModeProvider.notifier).readEffective();
+      if (_disposed) {
+        return;
+      }
       final config = ref.read(tshopConfigProvider);
       final apkBaseUrl = ref.read(catalogProvider).value?.catalog.apkBaseUrl ?? _defaultApkBasePath;
       final downloadUri = entry.apkDownloadUri(
@@ -897,21 +903,6 @@ class InstalledPackagesNotifier extends AsyncNotifier<Map<String, InstalledPacka
   }
 }
 
-/// Manages the Privacy Mode setting controlling whether APK downloads fetch
-/// directly from upstream URLs instead of tShop's counted download host.
-class PrivacyModeNotifier extends Notifier<bool> {
-  @override
-  bool build() => false;
-
-  /// Updates whether Privacy Mode is enabled.
-  void setEnabled({required bool enabled}) {
-    if (state == enabled) {
-      return;
-    }
-    state = enabled;
-  }
-}
-
 /// Hardware ABI, Android SDK level, and `PServiceBridge` availability for the
 /// host device.
 final deviceInfoProvider = FutureProvider<DeviceInfo>((ref) {
@@ -931,11 +922,6 @@ final apkDownloaderProvider = Provider<ApkDownloader>((ref) {
     talker: ref.watch(talkerProvider),
   );
 });
-
-/// Whether Privacy Mode is enabled (`false` by default).
-final privacyModeProvider = NotifierProvider<PrivacyModeNotifier, bool>(
-  PrivacyModeNotifier.new,
-);
 
 /// Installed packages indexed by Android package name.
 final installedPackagesProvider = AsyncNotifierProvider<InstalledPackagesNotifier, Map<String, InstalledPackage>>(

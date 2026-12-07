@@ -15,6 +15,8 @@ import 'package:tshop/src/features/browse/browse_widgets.dart';
 import 'package:tshop/src/install/app_install_state.dart';
 import 'package:tshop/src/install/install_queue_provider.dart';
 import 'package:tshop/src/platform/app_services.dart';
+import 'package:tshop/src/settings/settings_providers.dart';
+import 'package:tshop/src/settings/settings_store.dart';
 import 'package:tshop/src/theme/tshop_theme.dart';
 import 'package:tshop/src/theme/widgets/tshop_chip.dart';
 import 'package:tshop/src/theme/widgets/tshop_chrome.dart';
@@ -1395,6 +1397,7 @@ Future<GoRouter> _pumpBrowseApp(
         tshopConfigProvider.overrideWithValue(
           TshopConfig(catalogBaseUrl: Uri.parse(_testServerUrl)),
         ),
+        settingsStoreProvider.overrideWithValue(InMemorySettingsStore()),
         appServicesProvider.overrideWithValue(services),
         catalogProvider.overrideWith(() => catalogNotifier),
         installedPackagesProvider.overrideWith(

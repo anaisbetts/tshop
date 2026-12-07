@@ -16,6 +16,8 @@ import 'package:tshop/src/install/app_install_state.dart';
 import 'package:tshop/src/install/install_queue_provider.dart';
 import 'package:tshop/src/logging/app_talker.dart';
 import 'package:tshop/src/platform/app_services.dart';
+import 'package:tshop/src/settings/settings_providers.dart';
+import 'package:tshop/src/settings/settings_store.dart';
 import 'package:tshop/src/theme/tshop_theme.dart';
 import 'package:tshop/src/theme/tshop_tokens.dart';
 import 'package:tshop/src/theme/widgets/tshop_chip.dart';
@@ -1409,6 +1411,7 @@ Widget _wrapTestApp({
       tshopConfigProvider.overrideWithValue(
         config ?? TshopConfig(catalogBaseUrl: Uri.parse('http://127.0.0.1:8787')),
       ),
+      settingsStoreProvider.overrideWithValue(InMemorySettingsStore()),
       appServicesProvider.overrideWithValue(services),
       apkDownloaderProvider.overrideWithValue(downloader),
       catalogProvider.overrideWith(() => _FixedCatalogNotifier(catalogState)),
