@@ -15,12 +15,15 @@ import 'package:tshop/src/features/browse/browse_page.dart';
 import 'package:tshop/src/features/detail/detail_page.dart';
 import 'package:tshop/src/features/detail/screenshot_viewer_page.dart';
 import 'package:tshop/src/features/library/library_page.dart';
-import 'package:tshop/src/gallery/theme_gallery_page.dart';
+import 'package:tshop/src/features/settings/settings_page.dart';
 import 'package:tshop/src/images/app_image_cache.dart';
 import 'package:tshop/src/install/install_queue_provider.dart';
 import 'package:tshop/src/platform/app_services.dart';
 import 'package:tshop/src/routing/app_router.dart';
+import 'package:tshop/src/settings/settings_providers.dart';
+import 'package:tshop/src/settings/settings_store.dart';
 import 'package:tshop/src/theme/widgets/tshop_chrome.dart';
+import 'package:tshop/src/theme/widgets/tshop_settings.dart';
 
 const Size _testViewport = Size(837, 471);
 const String _testCatalogBaseUrl = 'http://127.0.0.1:8787';
@@ -72,7 +75,7 @@ void main() {
   });
 
   testWidgets(
-    'app router switches between Browse, Library, Settings, and Gallery',
+    'app router switches between Browse, Library, and Settings and toggles Privacy Mode',
     (tester) async {
       await _pumpTshopApp(tester);
 
@@ -81,46 +84,33 @@ void main() {
       await _pumpRouteTransition(tester);
       expect(find.byType(LibraryPage), findsOneWidget);
 
-      // Tap Settings tab -> SettingsStubPage with active catalogBaseUrl.
+      // Tap Settings tab -> SettingsPage with Privacy Mode and no Theme Gallery.
       await tester.tap(find.text('Settings'));
       await _pumpRouteTransition(tester);
-      expect(find.byType(SettingsStubPage), findsOneWidget);
-      expect(find.text(_testCatalogBaseUrl), findsOneWidget);
-      expect(find.text('Open Theme Gallery'), findsOneWidget);
+      expect(find.byType(SettingsPage), findsOneWidget);
+      expect(find.text('Privacy Mode'), findsOneWidget);
+      expect(find.text('Open Theme Gallery'), findsNothing);
+      expect(tester.widget<TshopSwitch>(find.byType(TshopSwitch)).value, isFalse);
 
-      // Tap Open Theme Gallery -> pushes ThemeGalleryPage.
-      await tester.tap(find.text('Open Theme Gallery'));
-      await _pumpRouteTransition(tester);
-      expect(find.byType(ThemeGalleryPage), findsOneWidget);
-
-      // Pop back to Settings, then tap [A] Open in the footer legend ->
-      // pushes ThemeGalleryPage again.
-      _routerOf(tester).pop();
-      await _pumpRouteTransition(tester);
-      expect(find.byType(SettingsStubPage), findsOneWidget);
-
+      // Tap [A] Toggle in the footer legend -> toggles Privacy Mode on.
       await tester.tap(
         find.descendant(
           of: find.byType(TshopLegend),
-          matching: find.text('Open'),
+          matching: find.text('Toggle'),
         ),
       );
-      await _pumpRouteTransition(tester);
-      expect(find.byType(ThemeGalleryPage), findsOneWidget);
+      await tester.pumpAndSettle();
+      expect(tester.widget<TshopSwitch>(find.byType(TshopSwitch)).value, isTrue);
 
-      // Pop back to Settings, then use [L] to return to Library and [R] ->
-      // Settings -> [R] -> Browse.
-      _routerOf(tester).pop();
-      await _pumpRouteTransition(tester);
-      expect(find.byType(SettingsStubPage), findsOneWidget);
-
+      // Use [L] to return to Library and [R] -> Settings -> [R] -> Browse.
       await _pressKey(tester, LogicalKeyboardKey.bracketLeft);
       await _pumpRouteTransition(tester);
       expect(find.byType(LibraryPage), findsOneWidget);
 
       await _pressKey(tester, LogicalKeyboardKey.bracketRight);
       await _pumpRouteTransition(tester);
-      expect(find.byType(SettingsStubPage), findsOneWidget);
+      expect(find.byType(SettingsPage), findsOneWidget);
+      expect(tester.widget<TshopSwitch>(find.byType(TshopSwitch)).value, isTrue);
 
       await _pressKey(tester, LogicalKeyboardKey.bracketRight);
       await _pumpRouteTransition(tester);
@@ -234,14 +224,14 @@ void main() {
       await expectAdjacentTabSwipe(
         targetTabLabel: 'Settings',
         outgoingType: LibraryPage,
-        incomingType: SettingsStubPage,
+        incomingType: SettingsPage,
         forward: true,
       );
 
       // Settings -> Library (backward)
       await expectAdjacentTabSwipe(
         targetTabLabel: 'Library',
-        outgoingType: SettingsStubPage,
+        outgoingType: SettingsPage,
         incomingType: LibraryPage,
         forward: false,
       );
@@ -263,7 +253,7 @@ void main() {
         ),
       );
       await _pumpRouteTransition(tester);
-      expect(find.byType(SettingsStubPage), findsOneWidget);
+      expect(find.byType(SettingsPage), findsOneWidget);
       expect(find.byType(BrowsePage), findsNothing);
       expect(find.byType(LibraryPage), findsNothing);
 
@@ -277,7 +267,7 @@ void main() {
       );
       await _pumpRouteTransition(tester);
       expect(find.byType(BrowsePage), findsOneWidget);
-      expect(find.byType(SettingsStubPage), findsNothing);
+      expect(find.byType(SettingsPage), findsNothing);
       expect(find.byType(LibraryPage), findsNothing);
 
       // Direct horizontal swiping moves forward and backward and syncs router
@@ -290,7 +280,7 @@ void main() {
 
       await tester.fling(find.byType(PageView), const Offset(-400, 0), 1000);
       await _pumpRouteTransition(tester);
-      expect(find.byType(SettingsStubPage), findsOneWidget);
+      expect(find.byType(SettingsPage), findsOneWidget);
       expect(router.routeInformationProvider.value.uri.path, '/settings');
 
       await tester.fling(find.byType(PageView), const Offset(400, 0), 1000);
@@ -432,6 +422,7 @@ Future<_FixedCatalogNotifier> _pumpTshopApp(
         tshopConfigProvider.overrideWithValue(
           TshopConfig(catalogBaseUrl: Uri.parse(_testCatalogBaseUrl)),
         ),
+        settingsStoreProvider.overrideWithValue(InMemorySettingsStore()),
         if (refreshInterval != null) catalogRefreshIntervalProvider.overrideWithValue(refreshInterval),
         appServicesProvider.overrideWithValue(
           StubAppServices(talker: Talker()),
