@@ -47,17 +47,28 @@ void main() {
           GamepadAction.tabNext,
         ]);
 
-        // Emit a held hat event and verify initial + 100 ms repeat + neutral.
+        // Emit a held hat event and verify initial + 400 ms hold delay + 100 ms
+        // repeat + neutral.
         hatController.add(const GamepadHatEvent(x: 0, y: 1));
         await tester.pump();
         expect(received.last, GamepadAction.down);
 
-        await tester.pump(const Duration(milliseconds: 100));
+        await tester.pump(const Duration(milliseconds: 200));
+        expect(received.sublist(3), [GamepadAction.down]);
+
+        await tester.pump(const Duration(milliseconds: 200));
         expect(received.sublist(3), [GamepadAction.down, GamepadAction.down]);
 
+        await tester.pump(const Duration(milliseconds: 100));
+        expect(received.sublist(3), [
+          GamepadAction.down,
+          GamepadAction.down,
+          GamepadAction.down,
+        ]);
+
         hatController.add(const GamepadHatEvent(x: 0, y: 0));
-        await tester.pump(const Duration(milliseconds: 300));
-        expect(received.length, 5);
+        await tester.pump(const Duration(milliseconds: 500));
+        expect(received.length, 6);
       },
     );
 
@@ -152,6 +163,43 @@ void main() {
         await tester.sendKeyUpEvent(LogicalKeyboardKey.arrowLeft);
 
         expect(received, isEmpty);
+      },
+    );
+
+    testWidgets(
+      'deduplicates a single D-pad press delivered as both hat and key event',
+      (tester) async {
+        final hatController = StreamController<GamepadHatEvent>.broadcast();
+        addTearDown(hatController.close);
+
+        final fakeServices = _FakeHatAppServices(hatController.stream);
+        final received = <GamepadAction>[];
+
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              appServicesProvider.overrideWithValue(fakeServices),
+            ],
+            child: MaterialApp(
+              home: TshopGamepadScope(
+                onAction: received.add,
+                child: const Scaffold(body: Text('Storefront')),
+              ),
+            ),
+          ),
+        );
+
+        // Simulate AYN Thor D-pad press producing both AXIS_HAT_X and arrowRight.
+        hatController.add(const GamepadHatEvent(x: 1, y: 0));
+        await tester.pump();
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.arrowRight);
+
+        // Release both.
+        hatController.add(const GamepadHatEvent(x: 0, y: 0));
+        await tester.pump();
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.arrowRight);
+
+        expect(received, [GamepadAction.right]);
       },
     );
   });

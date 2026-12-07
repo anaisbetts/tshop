@@ -273,7 +273,8 @@ void main() {
         );
         expect(received, isEmpty);
 
-        // Hold right: fires immediately, then every 100 ms.
+        // Hold right: fires immediately, waits 400 ms initial hold delay, then
+        // repeats every 100 ms.
         mapper.handleHatEvent(
           const GamepadHatEvent(x: 1, y: 0),
           received.add,
@@ -287,7 +288,7 @@ void main() {
         );
         expect(received, [GamepadAction.right]);
 
-        await tester.pump(const Duration(milliseconds: 99));
+        await tester.pump(const Duration(milliseconds: 399));
         expect(received, [GamepadAction.right]);
 
         await tester.pump(const Duration(milliseconds: 1));
@@ -300,15 +301,25 @@ void main() {
           GamepadAction.right,
         ]);
 
-        // Rolling direction to down fires immediately and replaces timer.
+        // Rolling direction to down fires immediately and resets initial delay.
         mapper.handleHatEvent(
           const GamepadHatEvent(x: 0, y: 1),
           received.add,
         );
         expect(received.last, GamepadAction.down);
 
-        await tester.pump(const Duration(milliseconds: 100));
+        await tester.pump(const Duration(milliseconds: 399));
+        expect(received.sublist(3), [GamepadAction.down]);
+
+        await tester.pump(const Duration(milliseconds: 1));
         expect(received.sublist(3), [GamepadAction.down, GamepadAction.down]);
+
+        await tester.pump(const Duration(milliseconds: 100));
+        expect(received.sublist(3), [
+          GamepadAction.down,
+          GamepadAction.down,
+          GamepadAction.down,
+        ]);
 
         // Returning to (0, 0) cancels repeat timer.
         mapper.handleHatEvent(
@@ -341,6 +352,181 @@ void main() {
       expect(
         mapper.mapHat(const GamepadHatEvent(x: 0, y: 1)),
         GamepadAction.down,
+      );
+    });
+
+    testWidgets(
+      'deduplicates simultaneous hat + key D-pad press (hat first) and keeps '
+      '100 ms repeat cadence without double-step at start or release',
+      (tester) async {
+        var now = DateTime.utc(2026, 11, 27, 12);
+        final mapper = GamepadActionMapper(clock: () => now);
+        addTearDown(mapper.dispose);
+
+        final received = <GamepadAction>[];
+
+        // Hat arrives first.
+        mapper.handleHatEvent(
+          const GamepadHatEvent(x: 1, y: 0),
+          received.add,
+        );
+        expect(received, [GamepadAction.right]);
+
+        // Paired KeyDownEvent for the same D-pad press is consumed without
+        // emitting a second move.
+        now = now.add(const Duration(milliseconds: 2));
+        final downResult = mapper.processKeyEvent(
+          _down(PhysicalKeyboardKey.arrowRight, LogicalKeyboardKey.arrowRight),
+        );
+        expect(downResult, GamepadKeyResult.consumed);
+        expect(received, [GamepadAction.right]);
+
+        // Holding past the 400 ms initial delay repeats once even if
+        // KeyRepeatEvent also arrives, then continues at 100 ms cadence.
+        now = now.add(const Duration(milliseconds: 398));
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(received, [GamepadAction.right, GamepadAction.right]);
+
+        final repeatResult = mapper.processKeyEvent(
+          _repeat(
+            PhysicalKeyboardKey.arrowRight,
+            LogicalKeyboardKey.arrowRight,
+          ),
+        );
+        expect(repeatResult, GamepadKeyResult.consumed);
+        expect(received, [GamepadAction.right, GamepadAction.right]);
+
+        now = now.add(const Duration(milliseconds: 100));
+        await tester.pump(const Duration(milliseconds: 100));
+        expect(received, [
+          GamepadAction.right,
+          GamepadAction.right,
+          GamepadAction.right,
+        ]);
+
+        // Releasing both hat and key emits no extra move.
+        now = now.add(const Duration(milliseconds: 20));
+        mapper.handleHatEvent(
+          const GamepadHatEvent(x: 0, y: 0),
+          received.add,
+        );
+        final upResult = mapper.processKeyEvent(
+          _up(PhysicalKeyboardKey.arrowRight, LogicalKeyboardKey.arrowRight),
+        );
+        expect(upResult, GamepadKeyResult.consumed);
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(received, [
+          GamepadAction.right,
+          GamepadAction.right,
+          GamepadAction.right,
+        ]);
+      },
+    );
+
+    testWidgets(
+      'deduplicates simultaneous key + hat D-pad press (key first) and '
+      'delayed cross-source events after quick release',
+      (tester) async {
+        var now = DateTime.utc(2026, 11, 27, 12);
+        final mapper = GamepadActionMapper(clock: () => now);
+        addTearDown(mapper.dispose);
+
+        final received = <GamepadAction>[];
+
+        // KeyDown arrives first.
+        final downResult = mapper.processKeyEvent(
+          _down(PhysicalKeyboardKey.arrowDown, LogicalKeyboardKey.arrowDown),
+        );
+        expect(
+          downResult,
+          const GamepadKeyResult(handled: true, action: GamepadAction.down),
+        );
+        received.add(downResult.action!);
+
+        // Paired hat event arrives 2 ms later: must not double-fire.
+        now = now.add(const Duration(milliseconds: 2));
+        mapper.handleHatEvent(
+          const GamepadHatEvent(x: 0, y: 1),
+          received.add,
+        );
+        expect(received, [GamepadAction.down]);
+
+        // Holding past the 400 ms initial delay repeats once.
+        now = now.add(const Duration(milliseconds: 400));
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(received, [GamepadAction.down, GamepadAction.down]);
+
+        // Release both without extra move.
+        mapper.handleHatEvent(
+          const GamepadHatEvent(x: 0, y: 0),
+          received.add,
+        );
+        expect(
+          mapper.processKeyEvent(
+            _up(PhysicalKeyboardKey.arrowDown, LogicalKeyboardKey.arrowDown),
+          ),
+          GamepadKeyResult.consumed,
+        );
+        await tester.pump(const Duration(milliseconds: 200));
+        expect(received, [GamepadAction.down, GamepadAction.down]);
+
+        // Quick tap where hat returns to neutral right before a delayed
+        // KeyDownEvent arrives for the same press: still only 1 move.
+        now = now.add(const Duration(milliseconds: 200));
+        mapper.handleHatEvent(
+          const GamepadHatEvent(x: -1, y: 0),
+          received.add,
+        );
+        now = now.add(const Duration(milliseconds: 10));
+        mapper.handleHatEvent(
+          const GamepadHatEvent(x: 0, y: 0),
+          received.add,
+        );
+        now = now.add(const Duration(milliseconds: 2));
+        expect(
+          mapper.processKeyEvent(
+            _down(PhysicalKeyboardKey.arrowLeft, LogicalKeyboardKey.arrowLeft),
+          ),
+          GamepadKeyResult.consumed,
+        );
+        expect(
+          mapper.processKeyEvent(
+            _up(PhysicalKeyboardKey.arrowLeft, LogicalKeyboardKey.arrowLeft),
+          ),
+          GamepadKeyResult.consumed,
+        );
+        expect(received, [
+          GamepadAction.down,
+          GamepadAction.down,
+          GamepadAction.left,
+        ]);
+      },
+    );
+
+    test('preserves rapid manual double-taps on keyboard-only input', () {
+      var now = DateTime.utc(2026, 11, 27, 12);
+      final mapper = GamepadActionMapper(clock: () => now);
+      addTearDown(mapper.dispose);
+
+      expect(
+        mapper.handleKeyEvent(
+          _down(PhysicalKeyboardKey.arrowRight, LogicalKeyboardKey.arrowRight),
+        ),
+        GamepadAction.right,
+      );
+      now = now.add(const Duration(milliseconds: 30));
+      expect(
+        mapper.handleKeyEvent(
+          _up(PhysicalKeyboardKey.arrowRight, LogicalKeyboardKey.arrowRight),
+        ),
+        isNull,
+      );
+      now = now.add(const Duration(milliseconds: 30));
+      expect(
+        mapper.handleKeyEvent(
+          _down(PhysicalKeyboardKey.arrowRight, LogicalKeyboardKey.arrowRight),
+        ),
+        GamepadAction.right,
       );
     });
   });

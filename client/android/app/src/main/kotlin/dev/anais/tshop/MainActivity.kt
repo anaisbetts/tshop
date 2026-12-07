@@ -43,6 +43,7 @@ class MainActivity : FlutterActivity() {
 
     private var lastHatX: Int = 0
     private var lastHatY: Int = 0
+    private var lastAnalogActive: Boolean = false
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -77,6 +78,7 @@ class MainActivity : FlutterActivity() {
                     ) {
                         lastHatX = 0
                         lastHatY = 0
+                        lastAnalogActive = false
                         gamepadHatSink = events
                     }
 
@@ -128,10 +130,18 @@ class MainActivity : FlutterActivity() {
             }
             val hatX = quantizeHatAxis(event.getAxisValue(MotionEvent.AXIS_HAT_X))
             val hatY = quantizeHatAxis(event.getAxisValue(MotionEvent.AXIS_HAT_Y))
-            if (hatX != lastHatX || hatY != lastHatY) {
+            val hatChanged = hatX != lastHatX || hatY != lastHatY
+            if (hatChanged) {
                 lastHatX = hatX
                 lastHatY = hatY
                 emitGamepadHatEvent(hatX, hatY)
+            }
+            val hatActive = hatX != 0 || hatY != 0
+            val analogActive = hasAnalogStickInput(event)
+            val analogChanged = analogActive != lastAnalogActive
+            lastAnalogActive = analogActive
+            if (gamepadHatSink != null && (hatChanged || hatActive) && !analogActive && !analogChanged) {
+                return true
             }
         }
         return super.dispatchGenericMotionEvent(event)
@@ -438,6 +448,10 @@ private fun isGamepadKeySource(event: KeyEvent): Boolean =
 private fun isGamepadMotionSource(event: MotionEvent): Boolean =
     event.isFromSource(InputDevice.SOURCE_JOYSTICK) ||
         event.isFromSource(InputDevice.SOURCE_DPAD)
+
+private fun hasAnalogStickInput(event: MotionEvent): Boolean =
+    quantizeHatAxis(event.getAxisValue(MotionEvent.AXIS_X)) != 0 ||
+        quantizeHatAxis(event.getAxisValue(MotionEvent.AXIS_Y)) != 0
 
 private fun quantizeHatAxis(value: Float): Int =
     when {

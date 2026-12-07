@@ -4,6 +4,10 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:tshop/src/platform/app_services.dart';
 
+/// Default initial hold delay before held hat D-pad directions start repeating
+/// (400 ms, matching Android's `ViewConfiguration.getKeyRepeatTimeout()`).
+const Duration defaultDpadRepeatDelay = Duration(milliseconds: 400);
+
 /// Default repeat cooldown for held D-pad directions (100 ms).
 const Duration defaultDpadRepeatCooldown = Duration(milliseconds: 100);
 
@@ -99,21 +103,29 @@ final class GamepadKeyResult {
 /// - Enforces [repeatCooldown] (~100 ms) for held directional inputs.
 /// - Never repeats face or shoulder buttons while held.
 final class GamepadActionMapper {
-  /// Creates a mapper with optional [repeatCooldown] and [clock] overrides.
+  /// Creates a mapper with optional [repeatCooldown], [repeatDelay], and
+  /// [clock] overrides.
   GamepadActionMapper({
     this.repeatCooldown = defaultDpadRepeatCooldown,
+    this.repeatDelay = defaultDpadRepeatDelay,
     DateTime Function()? clock,
   }) : _clock = clock ?? DateTime.now;
 
   /// Minimum interval between repeated directional actions while held.
   final Duration repeatCooldown;
 
+  /// Initial hold duration before held hat D-pad directions begin repeating.
+  final Duration repeatDelay;
+
   final DateTime Function() _clock;
   final Set<PhysicalKeyboardKey> _pressedPhysicalKeys = <PhysicalKeyboardKey>{};
   final Map<PhysicalKeyboardKey, GamepadAction> _pressedActions = <PhysicalKeyboardKey, GamepadAction>{};
   final Map<GamepadAction, DateTime> _lastDirectionalFire = <GamepadAction, DateTime>{};
+  final Map<GamepadAction, DateTime> _lastKeyDirectionalFire = <GamepadAction, DateTime>{};
+  final Map<GamepadAction, DateTime> _lastHatDirectionalFire = <GamepadAction, DateTime>{};
 
   GamepadAction? _activeHatAction;
+  Timer? _hatRepeatDelayTimer;
   Timer? _hatRepeatTimer;
 
   /// Physical keys currently tracked as held down.
@@ -154,7 +166,12 @@ final class GamepadActionMapper {
       _pressedPhysicalKeys.add(physicalKey);
       _pressedActions[physicalKey] = action;
       if (action.isDirectional) {
-        _lastDirectionalFire[action] = _clock();
+        final now = _clock();
+        if (_isHatDrivingDirection(action, now)) {
+          return GamepadKeyResult.consumed;
+        }
+        _lastDirectionalFire[action] = now;
+        _lastKeyDirectionalFire[action] = now;
       }
       return GamepadKeyResult(handled: true, action: action);
     }
@@ -177,7 +194,7 @@ final class GamepadActionMapper {
 
   /// Processes a quantized Android `AXIS_HAT_X/Y` [event], immediately
   /// invoking [onAction] on direction changes and repeating every
-  /// [repeatCooldown] while held non-zero.
+  /// [repeatCooldown] after an initial [repeatDelay] hold while held non-zero.
   ///
   /// Returning to `(0, 0)` cancels any active repeat timer.
   void handleHatEvent(
@@ -190,23 +207,38 @@ final class GamepadActionMapper {
       return;
     }
 
-    if (nextAction == _activeHatAction && _hatRepeatTimer != null) {
+    if (nextAction == _activeHatAction && (_hatRepeatDelayTimer != null || _hatRepeatTimer != null)) {
       return;
     }
 
     cancelHatRepeat();
     _activeHatAction = nextAction;
-    _lastDirectionalFire[nextAction] = _clock();
-    onAction(nextAction);
+    final now = _clock();
+    if (!_isKeyDrivingDirection(nextAction, now)) {
+      _lastDirectionalFire[nextAction] = now;
+      _lastHatDirectionalFire[nextAction] = now;
+      onAction(nextAction);
+    }
 
-    _hatRepeatTimer = Timer.periodic(repeatCooldown, (_) {
+    void fireHeldRepeat() {
       final held = _activeHatAction;
       if (held == null) {
         cancelHatRepeat();
         return;
       }
-      _lastDirectionalFire[held] = _clock();
+      final tickNow = _clock();
+      _lastDirectionalFire[held] = tickNow;
+      _lastHatDirectionalFire[held] = tickNow;
       onAction(held);
+    }
+
+    _hatRepeatDelayTimer = Timer(repeatDelay, () {
+      _hatRepeatDelayTimer = null;
+      fireHeldRepeat();
+      if (_activeHatAction == null) {
+        return;
+      }
+      _hatRepeatTimer = Timer.periodic(repeatCooldown, (_) => fireHeldRepeat());
     });
   }
 
@@ -229,6 +261,8 @@ final class GamepadActionMapper {
 
   /// Cancels any active hat repeat timer and clears the active hat direction.
   void cancelHatRepeat() {
+    _hatRepeatDelayTimer?.cancel();
+    _hatRepeatDelayTimer = null;
     _hatRepeatTimer?.cancel();
     _hatRepeatTimer = null;
     _activeHatAction = null;
@@ -241,6 +275,8 @@ final class GamepadActionMapper {
     _pressedPhysicalKeys.clear();
     _pressedActions.clear();
     _lastDirectionalFire.clear();
+    _lastKeyDirectionalFire.clear();
+    _lastHatDirectionalFire.clear();
   }
 
   /// Releases any active timers held by this mapper.
@@ -248,8 +284,28 @@ final class GamepadActionMapper {
     reset();
   }
 
+  bool _isHatDrivingDirection(GamepadAction action, DateTime now) {
+    if (_activeHatAction == action) {
+      return true;
+    }
+    final lastHatFire = _lastHatDirectionalFire[action];
+    return lastHatFire != null && now.difference(lastHatFire) < repeatCooldown;
+  }
+
+  bool _isKeyDrivingDirection(GamepadAction action, DateTime now) {
+    if (_pressedActions.containsValue(action)) {
+      return true;
+    }
+    final lastKeyFire = _lastKeyDirectionalFire[action];
+    return lastKeyFire != null && now.difference(lastKeyFire) < repeatCooldown;
+  }
+
   GamepadKeyResult _handleHeldAction(GamepadAction action) {
     if (!action.isDirectional) {
+      return GamepadKeyResult.consumed;
+    }
+
+    if (_activeHatAction == action) {
       return GamepadKeyResult.consumed;
     }
 
@@ -260,6 +316,7 @@ final class GamepadActionMapper {
     }
 
     _lastDirectionalFire[action] = now;
+    _lastKeyDirectionalFire[action] = now;
     return GamepadKeyResult(handled: true, action: action);
   }
 }
