@@ -799,12 +799,79 @@ async function handleMockRequest(
   }
 
   if (path === "/api/admin/crash-reports" && method === "GET") {
+    const crashKind = url.searchParams.get("crashKind")?.trim() ?? "";
+    const channel = url.searchParams.get("channel")?.trim() ?? "";
+    const versionCodeRaw = url.searchParams.get("appVersionCode")?.trim() ?? "";
+    const search = url.searchParams.get("search")?.trim().toLowerCase() ?? "";
+    const since = url.searchParams.get("since")?.trim() ?? "";
+    const until = url.searchParams.get("until")?.trim() ?? "";
+    const limitRaw = url.searchParams.get("limit")?.trim() ?? "";
+    const cursorRaw = url.searchParams.get("cursor")?.trim() ?? "";
+
+    const filtered = state.crashReports
+      .filter((item) => {
+        if (crashKind.length > 0 && item.crashKind !== crashKind) {
+          return false;
+        }
+        if (channel.length > 0 && item.channel !== channel) {
+          return false;
+        }
+        if (
+          versionCodeRaw.length > 0 &&
+          item.appVersionCode !== Number.parseInt(versionCodeRaw, 10)
+        ) {
+          return false;
+        }
+        if (search.length > 0) {
+          const haystack = [
+            item.errorSummary,
+            item.errorMessage,
+            item.deviceModel ?? "",
+            item.appPackageName ?? "",
+          ]
+            .join("\n")
+            .toLowerCase();
+          if (!haystack.includes(search)) {
+            return false;
+          }
+        }
+        if (since.length > 0 && item.createdAt < since) {
+          return false;
+        }
+        if (until.length > 0 && item.createdAt > until) {
+          return false;
+        }
+        return true;
+      })
+      .sort((a, b) => {
+        const cmp = b.createdAt.localeCompare(a.createdAt);
+        return cmp !== 0 ? cmp : b.id - a.id;
+      });
+
+    const totalCount = filtered.length;
+    let paged = filtered;
+    if (cursorRaw.length > 0) {
+      const cursorId = Number.parseInt(cursorRaw, 10);
+      const cursorIdx = filtered.findIndex((item) => item.id === cursorId);
+      if (cursorIdx >= 0) {
+        paged = filtered.slice(cursorIdx + 1);
+      }
+    }
+
+    const limit =
+      limitRaw.length > 0
+        ? Number.parseInt(limitRaw, 10)
+        : filtered.length || 50;
+    const hasMore = paged.length > limit;
+    const page = hasMore ? paged.slice(0, limit) : paged;
+    const nextCursor = hasMore ? (page.at(-1)?.id ?? null) : null;
+
     return okJson({
-      crashReports: state.crashReports.map(
+      crashReports: page.map(
         ({ stackTrace: _s, logcat: _l, ...summary }) => summary,
       ),
-      totalCount: state.crashReports.length,
-      nextCursor: null,
+      totalCount,
+      nextCursor,
     });
   }
 
@@ -957,8 +1024,21 @@ async function handleMockRequest(
 
   if (path === "/api/admin/gc" && method === "POST") {
     const body = (await request.json()) as { dryRun?: boolean };
+    const dryRun = body.dryRun === true;
+    const cutoffIso = new Date(
+      Date.now() - 30 * 24 * 60 * 60 * 1000,
+    ).toISOString();
+    const expiredCrashes = state.crashReports
+      .filter((item) => item.createdAt <= cutoffIso)
+      .sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id - b.id);
+    if (!dryRun && expiredCrashes.length > 0) {
+      const expiredIds = new Set(expiredCrashes.map((item) => item.id));
+      state.crashReports = state.crashReports.filter(
+        (item) => !expiredIds.has(item.id),
+      );
+    }
     return okJson({
-      dryRun: body.dryRun === true,
+      dryRun,
       deletedCount: 0,
       candidates: [],
       orphanedApkKeys: [],
@@ -967,6 +1047,13 @@ async function handleMockRequest(
       prunedCatalogKeys: [],
       prunedBackupKeys: [],
       orphanedAssetKeys: [],
+      prunedCrashReportsCount: expiredCrashes.length,
+      prunedCrashReports: expiredCrashes.map((item) => ({
+        id: item.id,
+        crashKind: item.crashKind,
+        errorSummary: item.errorSummary,
+        createdAt: item.createdAt,
+      })),
     });
   }
 

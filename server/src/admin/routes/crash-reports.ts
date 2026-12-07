@@ -24,6 +24,7 @@ import type { CrashReportDbRow, CrashReportSummaryDbRow } from "../mappers";
 
 const DEFAULT_CRASH_REPORTS_LIMIT = 50;
 const MAX_CRASH_REPORTS_LIMIT = 200;
+const ISO_DATE_ONLY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 
 const SELECT_CRASH_REPORT_BY_ID_SQL = `SELECT *
 FROM crash_reports
@@ -85,6 +86,28 @@ export async function handleCrashReportsCollection(
   const channelParam = url.searchParams.get("channel")?.trim() ?? "";
   const versionCodeParam = url.searchParams.get("appVersionCode")?.trim() ?? "";
   const searchParam = url.searchParams.get("search")?.trim() ?? "";
+  const sinceParam = url.searchParams.get("since")?.trim() ?? "";
+  const untilParam = url.searchParams.get("until")?.trim() ?? "";
+
+  const sinceResult = parseOptionalTimestampBound(sinceParam, "since", "start");
+  if (!sinceResult.ok) {
+    return sinceResult.response;
+  }
+  const untilResult = parseOptionalTimestampBound(untilParam, "until", "end");
+  if (!untilResult.ok) {
+    return untilResult.response;
+  }
+  if (
+    sinceResult.value !== null &&
+    untilResult.value !== null &&
+    sinceResult.value > untilResult.value
+  ) {
+    return adminError(
+      "bad_request",
+      `Invalid time range: since (${sinceResult.value}) must be <= until (${untilResult.value}).`,
+      400,
+    );
+  }
 
   const filterConditions: Array<string> = [];
   const filterParams: Array<unknown> = [];
@@ -122,6 +145,16 @@ export async function handleCrashReportsCollection(
       String.raw`(error_summary LIKE ? ESCAPE '\' OR error_message LIKE ? ESCAPE '\' OR COALESCE(device_model, '') LIKE ? ESCAPE '\' OR COALESCE(app_package_name, '') LIKE ? ESCAPE '\')`,
     );
     filterParams.push(likePattern, likePattern, likePattern, likePattern);
+  }
+
+  if (sinceResult.value !== null) {
+    filterConditions.push("created_at >= ?");
+    filterParams.push(sinceResult.value);
+  }
+
+  if (untilResult.value !== null) {
+    filterConditions.push("created_at <= ?");
+    filterParams.push(untilResult.value);
   }
 
   const countWhereClause =
@@ -305,4 +338,31 @@ function escapeLikePattern(value: string): string {
     .replaceAll("\\", String.raw`\\`)
     .replaceAll("%", String.raw`\%`)
     .replaceAll("_", String.raw`\_`);
+}
+
+function parseOptionalTimestampBound(
+  raw: string,
+  field: "since" | "until",
+  boundary: "start" | "end",
+): ParseResult<string | null> {
+  if (raw.length === 0) {
+    return { ok: true, value: null };
+  }
+  const normalizedInput = ISO_DATE_ONLY_PATTERN.test(raw)
+    ? boundary === "start"
+      ? `${raw}T00:00:00.000Z`
+      : `${raw}T23:59:59.999Z`
+    : raw;
+  const parsedMs = Date.parse(normalizedInput);
+  if (Number.isNaN(parsedMs)) {
+    return {
+      ok: false,
+      response: adminError(
+        "bad_request",
+        `Invalid ${field} timestamp "${raw}". Expected an ISO-8601 timestamp or YYYY-MM-DD date.`,
+        400,
+      ),
+    };
+  }
+  return { ok: true, value: new Date(parsedMs).toISOString() };
 }

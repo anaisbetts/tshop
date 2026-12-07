@@ -41,6 +41,7 @@ export const CRASH_REPORT_MAX_SUMMARY_CHARS = 512;
 export const CRASH_REPORT_MAX_MESSAGE_CHARS = 8 * 1024;
 export const CRASH_REPORT_MAX_STACK_CHARS = 64 * 1024;
 export const CRASH_REPORT_MAX_LOGCAT_CHARS = 200 * 1024;
+export const CRASH_REPORT_RETENTION_DAYS = 30;
 
 export const ADMIN_PATHS = {
   AUTH_CLI: "/auth/cli",
@@ -787,6 +788,13 @@ export interface GcClientReleaseCandidate {
   releasedAt: string;
 }
 
+export interface GcPrunedCrashReport {
+  id: number;
+  crashKind: CrashKind;
+  errorSummary: string;
+  createdAt: string;
+}
+
 export interface RunGcResponse {
   dryRun: boolean;
   deletedCount: number;
@@ -797,6 +805,8 @@ export interface RunGcResponse {
   prunedCatalogKeys?: Array<string>;
   prunedBackupKeys?: Array<string>;
   orphanedAssetKeys?: Array<string>;
+  prunedCrashReportsCount?: number;
+  prunedCrashReports?: Array<GcPrunedCrashReport>;
 }
 
 export interface ListPublishHistoryQuery {
@@ -926,6 +936,8 @@ export interface ListCrashReportsQuery {
   channel?: string;
   appVersionCode?: number;
   search?: string;
+  since?: string;
+  until?: string;
   limit?: number;
   cursor?: number;
 }

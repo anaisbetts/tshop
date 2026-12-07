@@ -9,6 +9,7 @@ import type {
   DeleteCrashReportResponse,
   GetCrashReportResponse,
   ListCrashReportsResponse,
+  RunGcResponse,
   SubmitCrashReportResponse,
 } from "@tshop/shared";
 import { describe, expect, it } from "vite-plus/test";
@@ -303,6 +304,144 @@ describe("voluntary crash reporting API (/api/crash-reports & /api/admin/crash-r
     const overviewAfter = await overviewAfterRes.json<AdminOverviewResponse>();
     expect(overviewAfter.crashReportsCount).toBe(2);
     expect(overviewAfter.hasUnpublishedChanges).toBe(false);
+  });
+
+  it("filters crash reports by since/until time range and validates time bounds", async () => {
+    const harness = createTestHarness();
+    seedCliToken(harness, CLI_TOKEN);
+
+    harness.catalogDb.exec(`
+      INSERT INTO crash_reports (crash_kind, error_summary, error_message, logcat_source, platform, occurred_at, created_at)
+      VALUES
+        ('flutter', 'Nov crash', 'Nov crash', 'pservice_root', 'android', '2026-11-15T10:00:00.000Z', '2026-11-15T10:00:00.000Z'),
+        ('dart', 'Dec 2 crash', 'Dec 2 crash', 'app_logcat', 'android', '2026-12-02T12:00:00.000Z', '2026-12-02T12:00:00.000Z'),
+        ('android', 'Dec 5 crash', 'Dec 5 crash', 'pservice_root', 'android', '2026-12-05T18:30:00.000Z', '2026-12-05T18:30:00.000Z'),
+        ('flutter', 'Dec 7 crash', 'Dec 7 crash', 'talker', 'web', '2026-12-07T08:00:00.000Z', '2026-12-07T08:00:00.000Z');
+    `);
+
+    // Bare date range (inclusive of full end day).
+    const rangeRes = await authedRequest(
+      harness,
+      "GET",
+      `${ADMIN_PATHS.CRASH_REPORTS}?since=2026-12-01&until=2026-12-05`,
+    );
+    expect(rangeRes.status).toBe(200);
+    const rangeBody = await rangeRes.json<ListCrashReportsResponse>();
+    expect(rangeBody.totalCount).toBe(2);
+    expect(rangeBody.crashReports.map((r) => r.errorSummary)).toEqual([
+      "Dec 5 crash",
+      "Dec 2 crash",
+    ]);
+
+    // ISO lower bound only.
+    const sinceRes = await authedRequest(
+      harness,
+      "GET",
+      `${ADMIN_PATHS.CRASH_REPORTS}?since=2026-12-05T00:00:00.000Z`,
+    );
+    expect(sinceRes.status).toBe(200);
+    const sinceBody = await sinceRes.json<ListCrashReportsResponse>();
+    expect(sinceBody.totalCount).toBe(2);
+    expect(sinceBody.crashReports.map((r) => r.errorSummary)).toEqual([
+      "Dec 7 crash",
+      "Dec 5 crash",
+    ]);
+
+    // Invalid date returns 400.
+    const badRes = await authedRequest(
+      harness,
+      "GET",
+      `${ADMIN_PATHS.CRASH_REPORTS}?since=not-a-date`,
+    );
+    expect(badRes.status).toBe(400);
+
+    // Inverted range returns 400.
+    const invertedRes = await authedRequest(
+      harness,
+      "GET",
+      `${ADMIN_PATHS.CRASH_REPORTS}?since=2026-12-07&until=2026-12-01`,
+    );
+    expect(invertedRes.status).toBe(400);
+  });
+
+  it("deletes crash reports older than 30 days during POST /api/admin/gc", async () => {
+    const harness = createTestHarness();
+    seedCliToken(harness, CLI_TOKEN);
+
+    const nowMs = Date.now();
+    const daysAgo = (days: number): string =>
+      new Date(nowMs - days * 86_400_000).toISOString();
+
+    harness.catalogDb.exec(`
+      INSERT INTO crash_reports (crash_kind, error_summary, error_message, logcat_source, platform, occurred_at, created_at)
+      VALUES
+        ('android', '45d old crash', '45d old crash', 'pservice_root', 'android', '${daysAgo(45)}', '${daysAgo(45)}'),
+        ('flutter', '31d old crash', '31d old crash', 'pservice_root', 'android', '${daysAgo(31)}', '${daysAgo(31)}'),
+        ('dart', '29d recent crash', '29d recent crash', 'app_logcat', 'android', '${daysAgo(29)}', '${daysAgo(29)}'),
+        ('flutter', '1d recent crash', '1d recent crash', 'pservice_root', 'android', '${daysAgo(1)}', '${daysAgo(1)}');
+    `);
+
+    // Dry run reports the 2 expired reports without deleting anything.
+    const dryRes = await worker.fetch(
+      new Request(`${BASE_URL}${ADMIN_PATHS.GC}`, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${CLI_TOKEN}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ dryRun: true }),
+      }),
+      harness.env,
+      harness.ctx.asExecutionContext(),
+    );
+    expect(dryRes.status).toBe(200);
+    const dryBody = await dryRes.json<RunGcResponse>();
+    expect(dryBody.dryRun).toBe(true);
+    expect(dryBody.prunedCrashReportsCount).toBe(2);
+    expect(dryBody.prunedCrashReports?.map((r) => r.errorSummary)).toEqual([
+      "45d old crash",
+      "31d old crash",
+    ]);
+
+    const countAfterDry = await authedRequest(
+      harness,
+      "GET",
+      ADMIN_PATHS.CRASH_REPORTS,
+    );
+    expect(
+      (await countAfterDry.json<ListCrashReportsResponse>()).totalCount,
+    ).toBe(4);
+
+    // Real GC run deletes the 2 reports older than 30 days and preserves the 2 recent ones.
+    const gcRes = await worker.fetch(
+      new Request(`${BASE_URL}${ADMIN_PATHS.GC}`, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${CLI_TOKEN}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ dryRun: false }),
+      }),
+      harness.env,
+      harness.ctx.asExecutionContext(),
+    );
+    expect(gcRes.status).toBe(200);
+    const gcBody = await gcRes.json<RunGcResponse>();
+    expect(gcBody.dryRun).toBe(false);
+    expect(gcBody.prunedCrashReportsCount).toBe(2);
+    expect(gcBody.prunedCrashReports).toHaveLength(2);
+
+    const remainingRes = await authedRequest(
+      harness,
+      "GET",
+      ADMIN_PATHS.CRASH_REPORTS,
+    );
+    const remaining = await remainingRes.json<ListCrashReportsResponse>();
+    expect(remaining.totalCount).toBe(2);
+    expect(remaining.crashReports.map((r) => r.errorSummary)).toEqual([
+      "1d recent crash",
+      "29d recent crash",
+    ]);
   });
 });
 

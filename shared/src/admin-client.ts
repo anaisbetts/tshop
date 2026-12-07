@@ -682,6 +682,8 @@ export class AdminClient {
             ? String(query.appVersionCode)
             : undefined,
         search: query.search,
+        since: query.since,
+        until: query.until,
         limit: query.limit !== undefined ? String(query.limit) : undefined,
         cursor: query.cursor !== undefined ? String(query.cursor) : undefined,
       },
@@ -1283,7 +1285,11 @@ function isRunGcResponse(value: unknown): value is RunGcResponse {
     (value.prunedBackupKeys === undefined ||
       Array.isArray(value.prunedBackupKeys)) &&
     (value.orphanedAssetKeys === undefined ||
-      Array.isArray(value.orphanedAssetKeys))
+      Array.isArray(value.orphanedAssetKeys)) &&
+    (value.prunedCrashReportsCount === undefined ||
+      typeof value.prunedCrashReportsCount === "number") &&
+    (value.prunedCrashReports === undefined ||
+      Array.isArray(value.prunedCrashReports))
   );
 }
 

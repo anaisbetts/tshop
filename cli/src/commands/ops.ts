@@ -19,6 +19,7 @@ import {
 import type { CliContext } from "../args";
 import { getHelpText } from "../help";
 import { formatBytes, formatTable, printResult } from "../output";
+import { handleCrashes } from "./crashes";
 import { handleStoreDump, handleStoreRestore } from "./dump";
 
 export interface PreparedClientApk {
@@ -71,6 +72,9 @@ export async function handleStore(
     case "alerts":
       await handleAlerts(ctx, rest);
       return;
+    case "crashes":
+      await handleCrashes(ctx, rest);
+      return;
     case "tokens":
       await handleTokens(ctx, rest);
       return;
@@ -99,6 +103,9 @@ export async function handleStoreStatus(
       `Apps:          ${res.apps.total} total (${res.apps.published} published, ${res.apps.draft} draft, ${res.apps.delisted} delisted)`,
       `Quarantined:   ${res.quarantinedReleasesCount} release(s)`,
       `Open alerts:   ${res.openAlerts.total} (${res.openAlerts.critical} critical, ${res.openAlerts.warning} warning, ${res.openAlerts.info} info)`,
+      ...(res.crashReportsCount !== undefined
+        ? [`Crash reports: ${res.crashReportsCount}`]
+        : []),
       `Pending pub:   ${res.hasUnpublishedChanges ? `YES (latest mutation ${res.latestMutationAt ?? "unknown"})` : "no"}`,
     ];
     if (res.latestPublish) {
@@ -582,6 +589,9 @@ export async function handleGc(
     const prunedCatalogs = res.prunedCatalogKeys ?? [];
     const prunedBackups = res.prunedBackupKeys ?? [];
     const orphanedAssets = res.orphanedAssetKeys ?? [];
+    const prunedCrashReports = res.prunedCrashReports ?? [];
+    const prunedCrashReportsCount =
+      res.prunedCrashReportsCount ?? prunedCrashReports.length;
 
     const totalItems =
       res.candidates.length +
@@ -590,7 +600,8 @@ export async function handleGc(
       prunedClientReleases.length +
       prunedCatalogs.length +
       prunedBackups.length +
-      orphanedAssets.length;
+      orphanedAssets.length +
+      prunedCrashReportsCount;
 
     const header = res.dryRun
       ? `GC dry-run: ${totalItems} item(s) eligible for cleanup.`
@@ -605,6 +616,7 @@ export async function handleGc(
       `  Stale catalogs:        ${prunedCatalogs.length}`,
       `  Old backup objects:    ${prunedBackups.length}`,
       `  Orphaned art/raw keys: ${orphanedAssets.length}`,
+      `  Expired crash reports: ${prunedCrashReportsCount}`,
     ];
 
     if (res.candidates.length > 0) {
@@ -685,6 +697,27 @@ export async function handleGc(
         "Orphaned art/raw asset objects:",
         ...orphanedAssets.map((key) => `  - ${key}`),
       );
+    }
+
+    if (prunedCrashReports.length > 0) {
+      lines.push(
+        "",
+        "Expired crash reports (>30 days old):",
+        ...formatTable(
+          ["ID", "KIND", "CREATED AT", "SUMMARY"],
+          prunedCrashReports.map((item) => [
+            String(item.id),
+            item.crashKind,
+            item.createdAt,
+            item.errorSummary,
+          ]),
+        ),
+      );
+      if (prunedCrashReportsCount > prunedCrashReports.length) {
+        lines.push(
+          `  ... and ${prunedCrashReportsCount - prunedCrashReports.length} more expired crash report(s).`,
+        );
+      }
     }
 
     return lines;
