@@ -18,7 +18,7 @@ class TshopApp extends HookConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final router = ref.watch(appRouterProvider);
-    final padLayout = ref.watch(padButtonLayoutProvider);
+    final padLayout = ref.watch(padFaceGlyphModeProvider);
     final refreshInterval = ref.watch(catalogRefreshIntervalProvider);
 
     useEffect(() {
