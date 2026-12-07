@@ -1,7 +1,11 @@
 import 'package:flutter/foundation.dart';
 import 'package:tshop/src/catalog/catalog_models.dart';
+import 'package:tshop/src/install/install_failure_reason.dart';
 import 'package:tshop/src/install/variant_selector.dart';
 import 'package:tshop/src/platform/app_services.dart';
+
+export 'package:tshop/src/install/install_failure_reason.dart'
+    show InstallFailureReason, looksLikeRawAndroidInstallError, otherSourceFailureMessage;
 
 /// Download intent value for fresh installations.
 const String installIntentInstall = 'install';
@@ -96,6 +100,7 @@ final class InstallTask {
     this.bytesReceived = 0,
     this.totalBytes = 0,
     this.errorMessage,
+    this.failureReason,
     this.needsInstallPermission = false,
     this.localApkPath,
     this.sessionId,
@@ -128,6 +133,9 @@ final class InstallTask {
   /// Readable failure reason when [stage] is [InstallTaskStage.failed].
   final String? errorMessage;
 
+  /// Structured failure reason when [stage] is [InstallTaskStage.failed].
+  final InstallFailureReason? failureReason;
+
   /// Whether installation is blocked on Android's "Install unknown apps" grant.
   final bool needsInstallPermission;
 
@@ -136,6 +144,34 @@ final class InstallTask {
 
   /// Android `PackageInstaller` session id, when available.
   final int? sessionId;
+
+  /// Whether this task failed because the app is already installed from
+  /// another source (such as the Play Store).
+  bool get isOtherSourceFailure => failureReason == InstallFailureReason.otherSource;
+
+  /// Concise chip label for [stage] == [InstallTaskStage.failed].
+  String get failureChipLabel {
+    final reason = failureReason;
+    if (reason != null) {
+      return reason.chipLabel;
+    }
+    if (needsInstallPermission) {
+      return InstallFailureReason.permissionRequired.chipLabel;
+    }
+    return 'Install failed';
+  }
+
+  /// Clear, non-empty explanation of why this task failed.
+  String get resolvedErrorMessage {
+    final raw = errorMessage?.trim() ?? '';
+    if (raw.isNotEmpty) {
+      return raw;
+    }
+    if (needsInstallPermission) {
+      return InstallFailureReason.permissionRequired.defaultUserMessage;
+    }
+    return failureReason?.defaultUserMessage ?? InstallFailureReason.unknown.defaultUserMessage;
+  }
 
   /// Returns a copy with updated fields.
   InstallTask copyWith({
@@ -149,6 +185,8 @@ final class InstallTask {
     int? totalBytes,
     String? errorMessage,
     bool clearErrorMessage = false,
+    InstallFailureReason? failureReason,
+    bool clearFailureReason = false,
     bool? needsInstallPermission,
     String? localApkPath,
     bool clearLocalApkPath = false,
@@ -165,6 +203,7 @@ final class InstallTask {
       bytesReceived: bytesReceived ?? this.bytesReceived,
       totalBytes: totalBytes ?? this.totalBytes,
       errorMessage: clearErrorMessage ? null : (errorMessage ?? this.errorMessage),
+      failureReason: clearFailureReason ? null : (failureReason ?? this.failureReason),
       needsInstallPermission: needsInstallPermission ?? this.needsInstallPermission,
       localApkPath: clearLocalApkPath ? null : (localApkPath ?? this.localApkPath),
       sessionId: clearSessionId ? null : (sessionId ?? this.sessionId),
@@ -184,6 +223,7 @@ final class InstallTask {
             other.bytesReceived == bytesReceived &&
             other.totalBytes == totalBytes &&
             other.errorMessage == errorMessage &&
+            other.failureReason == failureReason &&
             other.needsInstallPermission == needsInstallPermission &&
             other.localApkPath == localApkPath &&
             other.sessionId == sessionId;
@@ -200,6 +240,7 @@ final class InstallTask {
     bytesReceived,
     totalBytes,
     errorMessage,
+    failureReason,
     needsInstallPermission,
     localApkPath,
     sessionId,
@@ -208,6 +249,7 @@ final class InstallTask {
   @override
   String toString() =>
       'InstallTask(packageName: $packageName, stage: ${stage.name}, '
+      'failureReason: ${failureReason?.wireValue}, '
       'progress: $progress, needsInstallPermission: $needsInstallPermission)';
 }
 

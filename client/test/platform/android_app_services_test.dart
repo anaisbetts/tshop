@@ -91,6 +91,8 @@ void main() {
           return <String, Object?>{
             'supportedAbis': <String>['arm64-v8a', 'armeabi-v7a'],
             'sdkInt': 35,
+            'androidRelease': '15',
+            'buildInfo': 'AYN Thor (Thor_V1.0.3)',
             'hasPServiceBridge': true,
             'appPackageName': 'dev.anais.tshop.staging',
             'appVersionCode': 128,
@@ -106,6 +108,8 @@ void main() {
         const DeviceInfo(
           supportedAbis: ['arm64-v8a', 'armeabi-v7a'],
           sdkInt: 35,
+          androidRelease: '15',
+          buildInfo: 'AYN Thor (Thor_V1.0.3)',
           hasPServiceBridge: true,
           appPackageName: 'dev.anais.tshop.staging',
           appVersionCode: 128,
@@ -273,6 +277,7 @@ void main() {
         'type': 'failed',
         'packageName': 'com.retroarch',
         'sessionId': 43,
+        'reason': 'user_cancelled',
         'message': 'Install aborted by user',
         'aborted': true,
       });
@@ -295,6 +300,7 @@ void main() {
         InstallFailed(
           packageName: 'com.retroarch',
           sessionId: 43,
+          reason: 'user_cancelled',
           message: 'Install aborted by user',
           aborted: true,
         ),

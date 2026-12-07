@@ -425,10 +425,11 @@ String buildBrowseInfoSummary(
   String locale = defaultCatalogLocale,
 }) {
   if (state.status == AppCatalogStatus.failed) {
-    final failure = state.activeTask?.errorMessage?.trim();
-    if (failure != null && failure.isNotEmpty) {
-      return failure;
+    final task = state.activeTask;
+    if (task != null) {
+      return task.resolvedErrorMessage;
     }
+    return InstallFailureReason.unknown.defaultUserMessage;
   }
   return state.entry.summary.resolve(locale);
 }
@@ -492,8 +493,8 @@ TshopDetailBadge? buildBrowseDetailBadge(
   };
 }
 
-/// Computes the footer downloads-pill summary for active queue tasks, or `null`
-/// when no downloads or pending confirmations are active.
+/// Computes the footer downloads-pill summary for active or failed queue tasks,
+/// or `null` when the queue is empty.
 BrowseDownloadSummary? buildDownloadSummary(
   InstallQueueState queue, {
   required bool compact,
@@ -503,7 +504,17 @@ BrowseDownloadSummary? buildDownloadSummary(
       if (task.stage.isInProgress || task.stage == InstallTaskStage.awaitingConfirm) task,
   ];
   if (active.isEmpty) {
-    return null;
+    final failed = <InstallTask>[
+      for (final task in queue.orderedTasks)
+        if (task.stage == InstallTaskStage.failed) task,
+    ];
+    if (failed.isEmpty) {
+      return null;
+    }
+    final lead = failed.first;
+    final label = compact ? '${failed.length} failed' : '${lead.appName} failed';
+    final go = compact || failed.length <= 1 ? 'Library' : '+${failed.length - 1} · Library';
+    return BrowseDownloadSummary(label: label, progress: 0, go: go);
   }
 
   final lead = _selectLeadTask(active);
@@ -698,8 +709,8 @@ TshopChip? _buildStatusChip(
       'Confirm in Library',
       tone: TshopChipTone.good,
     ),
-    AppCatalogStatus.failed => const TshopChip(
-      'Install failed',
+    AppCatalogStatus.failed => TshopChip(
+      state.activeTask?.failureChipLabel ?? 'Install failed',
       tone: TshopChipTone.bad,
     ),
     AppCatalogStatus.available => _buildSizeChip(state),

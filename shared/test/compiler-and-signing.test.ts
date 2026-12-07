@@ -446,6 +446,7 @@ describe("compileCatalog and compileCatalogFromBundle", () => {
         { sha256: APK_SHA_1, utc_day: "2026-11-29", intent: "install", n: 40 },
         { sha256: APK_SHA_2, utc_day: "2026-11-29", intent: "install", n: 25 },
       ],
+      installFailures: [],
       artFiles: [`${ICON_SHA}.webp`, `${FEATURE_SHA}.webp`],
     };
 

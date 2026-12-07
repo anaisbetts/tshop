@@ -312,6 +312,29 @@ class MainActivity : FlutterActivity() {
                     postSuccess(result, null)
                     return@execute
                 }
+                val failureDetail = pserviceResult.exceptionOrNull()?.message
+                if (InstallFailureClassifier.isDefinitivePmInstallFailure(failureDetail)) {
+                    val classified = InstallFailureClassifier.classifyPmInstallFailure(
+                        detail = failureDetail,
+                        packageName = packageName,
+                    )
+                    Log.w(
+                        TAG,
+                        "PServiceBridge pm install rejected $packageName (${classified.reason}): $failureDetail",
+                    )
+                    emitInstallEvent(
+                        mapOf(
+                            "type" to "failed",
+                            "packageName" to packageName,
+                            "sessionId" to 0,
+                            "reason" to classified.reason,
+                            "message" to classified.userMessage,
+                            "aborted" to classified.aborted,
+                        ),
+                    )
+                    postSuccess(result, null)
+                    return@execute
+                }
                 Log.w(
                     TAG,
                     "PServiceBridge install failed for $packageName; falling back to PackageInstaller",

@@ -72,6 +72,8 @@ const CATALOG_DUMP_QUERIES: Record<DumpCatalogTableName, string> = {
 const ANALYTICS_DUMP_QUERIES: Record<DumpAnalyticsTableName, string> = {
   completions:
     "SELECT * FROM completions ORDER BY utc_day ASC, sha256 ASC, intent ASC",
+  install_failures:
+    "SELECT * FROM install_failures ORDER BY utc_day ASC, package_name ASC, reason ASC, sdk_int ASC, build_info ASC",
 };
 
 const CATALOG_TABLE_COLUMNS: Record<
@@ -200,6 +202,17 @@ const ANALYTICS_TABLE_COLUMNS: Record<
   ReadonlyArray<string>
 > = {
   completions: ["sha256", "utc_day", "intent", "n"],
+  install_failures: [
+    "package_name",
+    "sha256",
+    "utc_day",
+    "intent",
+    "reason",
+    "android_release",
+    "sdk_int",
+    "build_info",
+    "n",
+  ],
 };
 
 interface ReferencedBlobRef {
@@ -608,6 +621,7 @@ async function targetHasExistingCatalogData(env: AdminEnv): Promise<boolean> {
     clientCount,
     tagsCount,
     completionsCount,
+    installFailuresCount,
     categories,
   ] = await Promise.all([
     queryOne<CountRow>(env.CATALOG_DB, "SELECT COUNT(*) AS n FROM apps"),
@@ -624,6 +638,10 @@ async function targetHasExistingCatalogData(env: AdminEnv): Promise<boolean> {
       env.ANALYTICS_DB,
       "SELECT COUNT(*) AS n FROM completions",
     ),
+    queryOne<CountRow>(
+      env.ANALYTICS_DB,
+      "SELECT COUNT(*) AS n FROM install_failures",
+    ),
     queryAll<CategoryIdRow>(env.CATALOG_DB, "SELECT id FROM categories"),
   ]);
 
@@ -632,7 +650,8 @@ async function targetHasExistingCatalogData(env: AdminEnv): Promise<boolean> {
     Number(releasesCount?.n ?? 0) > 0 ||
     Number(clientCount?.n ?? 0) > 0 ||
     Number(tagsCount?.n ?? 0) > 0 ||
-    Number(completionsCount?.n ?? 0) > 0
+    Number(completionsCount?.n ?? 0) > 0 ||
+    Number(installFailuresCount?.n ?? 0) > 0
   ) {
     return true;
   }
@@ -812,6 +831,7 @@ function buildAnalyticsRestoreStatements(
 ): Array<D1PreparedStatement> {
   const statements: Array<D1PreparedStatement> = [
     db.prepare("DELETE FROM completions"),
+    db.prepare("DELETE FROM install_failures"),
   ];
 
   for (const row of tables.completions) {
@@ -820,6 +840,17 @@ function buildAnalyticsRestoreStatements(
         db,
         "completions",
         ANALYTICS_TABLE_COLUMNS.completions,
+        row,
+      ),
+    );
+  }
+
+  for (const row of tables.install_failures) {
+    statements.push(
+      buildInsertStatement(
+        db,
+        "install_failures",
+        ANALYTICS_TABLE_COLUMNS.install_failures,
         row,
       ),
     );
@@ -1200,6 +1231,7 @@ function createEmptyAnalyticsTables(): Record<
 > {
   return {
     completions: [],
+    install_failures: [],
   };
 }
 

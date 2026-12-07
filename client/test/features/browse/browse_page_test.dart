@@ -1161,6 +1161,47 @@ void main() {
           buildBrowseInfoSummary(failedState),
           'Publisher host unreachable.',
         );
+
+        final otherSourceFailedState = ResolvedAppState(
+          entry: wayfinder,
+          status: AppCatalogStatus.failed,
+          installedPackage: null,
+          activeTask: InstallTask(
+            packageName: wayfinder.packageName,
+            appName: 'Wayfinder',
+            variant: wayfinder.release!.variants.first,
+            intent: installIntentInstall,
+            stage: InstallTaskStage.failed,
+            failureReason: InstallFailureReason.otherSource,
+            errorMessage: otherSourceFailureMessage,
+          ),
+          selectedVariant: wayfinder.release!.variants.first,
+          unmetCapabilities: const <String>[],
+        );
+        expect(
+          buildBrowseInfoChips(
+            otherSourceFailedState,
+            catalog,
+            compact: false,
+          ).last.label,
+          'Other source',
+        );
+        expect(
+          buildDownloadSummary(
+            InstallQueueState(
+              tasks: <String, InstallTask>{
+                wayfinder.packageName: otherSourceFailedState.activeTask!,
+              },
+              order: <String>[wayfinder.packageName],
+            ),
+            compact: false,
+          ),
+          const BrowseDownloadSummary(
+            label: 'Wayfinder failed',
+            progress: 0,
+            go: 'Library',
+          ),
+        );
       },
     );
 

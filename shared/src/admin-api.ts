@@ -1,3 +1,4 @@
+import { INSTALL_FAILURE_REASONS } from "./types";
 import type {
   AlertSeverity,
   AlertStatus,
@@ -5,6 +6,7 @@ import type {
   AssetKind,
   CategoryId,
   DownloadIntent,
+  InstallFailureReason,
   JsonObject,
   Localized,
   RehostMode,
@@ -33,7 +35,10 @@ export const DUMP_CATALOG_TABLES = [
   "store_settings",
 ] as const;
 
-export const DUMP_ANALYTICS_TABLES = ["completions"] as const;
+export const DUMP_ANALYTICS_TABLES = [
+  "completions",
+  "install_failures",
+] as const;
 
 export const ADMIN_PATHS = {
   AUTH_CLI: "/auth/cli",
@@ -121,6 +126,9 @@ export const ADMIN_PATHS = {
   RESTORE: "/api/admin/restore",
 } as const;
 
+const INSTALL_FAILURE_REASON_SET: ReadonlySet<string> = new Set(
+  INSTALL_FAILURE_REASONS,
+);
 const SHA256_HEX_PATTERN = /^[a-f0-9]{64}$/;
 const PACKAGE_NAME_PATTERN =
   /^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)+$/;
@@ -972,6 +980,18 @@ export interface PublishCompletionRow {
   n: number;
 }
 
+export interface PublishInstallFailureRow {
+  package_name: string;
+  sha256: string;
+  utc_day: string;
+  intent: DownloadIntent;
+  reason: InstallFailureReason;
+  android_release: string;
+  sdk_int: number;
+  build_info: string;
+  n: number;
+}
+
 export interface PublishBackupSnapshot {
   exportedAt: string;
   catalogTables: Record<string, Array<JsonObject>>;
@@ -996,6 +1016,7 @@ export interface PublishBundle {
   assets: Array<PublishAssetRow>;
   currentClientRelease: PublishClientReleaseRow | null;
   completions: Array<PublishCompletionRow>;
+  installFailures: Array<PublishInstallFailureRow>;
   artFiles: Array<string>;
   backup?: PublishBackupSnapshot;
 }
@@ -1193,6 +1214,12 @@ export function isValidDumpBlobKey(kind: DumpBlobKind, r2Key: string): boolean {
       throw new Error(`Unsupported dump blob kind: ${String(exhaustive)}`);
     }
   }
+}
+
+export function isValidInstallFailureReason(
+  value: string,
+): value is InstallFailureReason {
+  return INSTALL_FAILURE_REASON_SET.has(value);
 }
 
 export function isValidSha256(value: string): boolean {

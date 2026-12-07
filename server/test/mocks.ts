@@ -22,6 +22,18 @@ export interface CompletionRow {
   n: number;
 }
 
+export interface InstallFailureRow {
+  package_name: string;
+  sha256: string;
+  utc_day: string;
+  intent: string;
+  reason: string;
+  android_release: string;
+  sdk_int: number;
+  build_info: string;
+  n: number;
+}
+
 interface StoredR2Entry {
   body: Uint8Array;
   etag: string;
@@ -329,6 +341,25 @@ export class MockD1Database {
       sha256: String(row.sha256),
       utc_day: String(row.utc_day),
       intent: String(row.intent),
+      n: Number(row.n),
+    }));
+  }
+
+  queryInstallFailures(): Array<InstallFailureRow> {
+    const rows = this.db
+      .prepare(
+        "SELECT package_name, sha256, utc_day, intent, reason, android_release, sdk_int, build_info, n FROM install_failures ORDER BY utc_day, package_name, reason, sdk_int, build_info",
+      )
+      .all();
+    return rows.map((row) => ({
+      package_name: String(row.package_name),
+      sha256: String(row.sha256),
+      utc_day: String(row.utc_day),
+      intent: String(row.intent),
+      reason: String(row.reason),
+      android_release: String(row.android_release),
+      sdk_int: Number(row.sdk_int),
+      build_info: String(row.build_info),
       n: Number(row.n),
     }));
   }

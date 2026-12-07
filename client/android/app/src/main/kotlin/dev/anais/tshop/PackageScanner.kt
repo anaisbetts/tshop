@@ -58,6 +58,13 @@ object PackageScanner {
         return mapOf(
             "supportedAbis" to Build.SUPPORTED_ABIS.toList(),
             "sdkInt" to Build.VERSION.SDK_INT,
+            "androidRelease" to Build.VERSION.RELEASE.orEmpty(),
+            "buildInfo" to formatDeviceBuildInfo(
+                manufacturer = Build.MANUFACTURER,
+                model = Build.MODEL,
+                display = Build.DISPLAY,
+                buildId = Build.ID,
+            ),
             "hasPServiceBridge" to hasPService,
             "appPackageName" to packageName,
             "appVersionCode" to appVersionCode,

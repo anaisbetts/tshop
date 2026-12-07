@@ -428,6 +428,7 @@ class _PrivacyPolicyCard extends StatelessWidget {
       items: const <String>[
         'App, version, and APK variant fetched',
         'Whether it was an install or an update',
+        'On failed installs: failure reason, Android OS version, and coarse build info',
         'UTC day and a count',
       ],
     );
@@ -439,7 +440,7 @@ class _PrivacyPolicyCard extends StatelessWidget {
         'IP address or user-agent',
         'Device or advertising IDs',
         'Your other apps, searches, or browsing',
-        'Whether you accepted the install',
+        'Successful install confirmations',
       ],
     );
 
@@ -450,7 +451,8 @@ class _PrivacyPolicyCard extends StatelessWidget {
         spacing: 10,
         children: [
           Text(
-            'tShop counts completed APK downloads. That is the entire analytics system. '
+            'tShop counts completed APK downloads. On failed installs, it also records '
+            'the failure reason with Android OS version and coarse build info. '
             'No account, no device identifier, no crash reporter, no SDK phoning home.',
             style: text.bodyMedium?.copyWith(color: tokens.ink, height: 1.35),
           ),

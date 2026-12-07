@@ -50,6 +50,8 @@ final class DeviceInfo {
     required this.supportedAbis,
     required this.sdkInt,
     required this.hasPServiceBridge,
+    this.androidRelease = '',
+    this.buildInfo = '',
     this.appPackageName = '',
     this.appVersionCode = 0,
     this.appVersionName = '',
@@ -63,6 +65,12 @@ final class DeviceInfo {
 
   /// Whether AYN Thor's `PServerBinder` root bridge is reachable.
   final bool hasPServiceBridge;
+
+  /// Android OS release version (`Build.VERSION.RELEASE`), empty on non-Android.
+  final String androidRelease;
+
+  /// Coarse non-identifying build info (for example `AYN Thor (Thor_V1.0.3)`).
+  final String buildInfo;
 
   /// Android `applicationId` of the running tShop process (empty on
   /// non-Android hosts).
@@ -81,6 +89,8 @@ final class DeviceInfo {
             listEquals(supportedAbis, other.supportedAbis) &&
             sdkInt == other.sdkInt &&
             hasPServiceBridge == other.hasPServiceBridge &&
+            androidRelease == other.androidRelease &&
+            buildInfo == other.buildInfo &&
             appPackageName == other.appPackageName &&
             appVersionCode == other.appVersionCode &&
             appVersionName == other.appVersionName);
@@ -91,6 +101,8 @@ final class DeviceInfo {
     Object.hashAll(supportedAbis),
     sdkInt,
     hasPServiceBridge,
+    androidRelease,
+    buildInfo,
     appPackageName,
     appVersionCode,
     appVersionName,
@@ -99,6 +111,7 @@ final class DeviceInfo {
   @override
   String toString() =>
       'DeviceInfo(supportedAbis: $supportedAbis, sdkInt: $sdkInt, '
+      'androidRelease: $androidRelease, buildInfo: $buildInfo, '
       'hasPServiceBridge: $hasPServiceBridge, '
       'appPackageName: $appPackageName, appVersionCode: $appVersionCode, '
       'appVersionName: $appVersionName)';
@@ -228,6 +241,7 @@ final class InstallFailed extends InstallEvent {
     required super.sessionId,
     required this.message,
     this.aborted = false,
+    this.reason,
   });
 
   /// Human-readable error message from the installer.
@@ -236,6 +250,9 @@ final class InstallFailed extends InstallEvent {
   /// Whether the user cancelled or dismissed the confirmation prompt.
   final bool aborted;
 
+  /// Optional canonical wire failure reason reported by the native installer.
+  final String? reason;
+
   @override
   bool operator ==(Object other) {
     return identical(this, other) ||
@@ -243,16 +260,17 @@ final class InstallFailed extends InstallEvent {
             packageName == other.packageName &&
             sessionId == other.sessionId &&
             message == other.message &&
-            aborted == other.aborted);
+            aborted == other.aborted &&
+            reason == other.reason);
   }
 
   @override
-  int get hashCode => Object.hash(packageName, sessionId, message, aborted);
+  int get hashCode => Object.hash(packageName, sessionId, message, aborted, reason);
 
   @override
   String toString() =>
       'InstallFailed(packageName: $packageName, sessionId: $sessionId, '
-      'message: $message, aborted: $aborted)';
+      'reason: $reason, message: $message, aborted: $aborted)';
 }
 
 /// How semantic Android face buttons (`A`/`B`/`X`/`Y`) map to the letters
