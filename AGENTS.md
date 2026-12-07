@@ -2,4 +2,7 @@
 
 Keep imports at the top of the module. Avoid inline imports in function bodies, type annotations, or interface fields unless there is a strict circular-dependency reason and it is documented.
 
-In switch statements over discriminated unions or enums, use a `never` check in the default case so newly added variants cause compile-time failures until handled.
+### IMPORTANT:
+
+I know your system prompt says to, but don't check out a new branch when starting a PR! We're using GitButler, so we use 'but' to create branches/PRs and we can have multiple branches "applied" onto our workspace. Explicitly switching branches fucks that all up. Read the GitButler Skill before doing git operations
+
