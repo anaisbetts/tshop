@@ -1,0 +1,644 @@
+/*
+ * tShop Shared Site Stylesheet.
+ * Single source of truth for Day/Night tokens, typography, Sunburst header/nav,
+ * reusable cards, buttons, pill filters, and footer across all public pages
+ * (/, /stats, /licenses, /faq, /security-faq).
+ *
+ * Self-hosted M PLUS Rounded 1c fonts — zero external network requests.
+ */
+
+@font-face {
+  font-family: "M PLUS Rounded 1c";
+  src: url("./fonts/MPLUSRounded1c-Medium.ttf") format("truetype");
+  font-weight: 500;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "M PLUS Rounded 1c";
+  src: url("./fonts/MPLUSRounded1c-Bold.ttf") format("truetype");
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "M PLUS Rounded 1c";
+  src: url("./fonts/MPLUSRounded1c-ExtraBold.ttf") format("truetype");
+  font-weight: 800;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "M PLUS Rounded 1c";
+  src: url("./fonts/MPLUSRounded1c-Black.ttf") format("truetype");
+  font-weight: 900;
+  font-style: normal;
+  font-display: swap;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+}
+
+/* ---------- Day / Night Design Tokens & Canvas ---------- */
+
+.ts-root {
+  --ts-wall-top: #f3f5f9;
+  --ts-wall-bottom: #dfe4ec;
+  --ts-wall-stripe: rgba(40, 52, 80, 0.035);
+  --ts-shelf: rgba(255, 255, 255, 0.62);
+  --ts-shelf-edge: rgba(255, 255, 255, 0.9);
+  --ts-shelf-shadow:
+    0 1px 0 rgba(255, 255, 255, 0.9) inset, 0 8px 22px rgba(40, 52, 80, 0.1);
+  --ts-card: #ffffff;
+  --ts-card-shadow:
+    0 1px 0 rgba(255, 255, 255, 0.9) inset, 0 6px 18px rgba(40, 52, 80, 0.1);
+  --ts-chip: rgba(40, 52, 80, 0.07);
+  --ts-surface-sub: rgba(40, 52, 80, 0.038);
+  --ts-code-bg: rgba(40, 52, 80, 0.075);
+  --ts-ink: #1d2230;
+  --ts-ink-2: #5a6274;
+  --ts-ink-3: #8c93a3;
+  --ts-hairline: rgba(40, 52, 80, 0.1);
+  --ts-tab-active: #ffffff;
+  --ts-focus-gap: #ffffff;
+
+  --ts-accent: #ff7a1a;
+  --ts-accent-ink: #ffffff;
+  --ts-accent-soft: rgba(255, 122, 26, 0.32);
+  --ts-good: #22b573;
+  --ts-bad: #ec4d4d;
+  --ts-blue: #3d7cf2;
+
+  --ts-font:
+    "M PLUS Rounded 1c", ui-rounded, "SF Pro Rounded", "Nunito", system-ui,
+    -apple-system, sans-serif;
+  --ts-mono: ui-monospace, "SFMono-Regular", Menlo, Monaco, Consolas, monospace;
+
+  --ts-w-body: 500;
+  --ts-w-ui: 700;
+  --ts-w-display: 800;
+
+  --ts-size-hero: 22px;
+  --ts-size-title: 17px;
+  --ts-size-body: 12.5px;
+  --ts-size-ui: 12px;
+  --ts-size-small: 10.5px;
+
+  --ts-r-tile: 18px;
+  --ts-r-shelf: 22px;
+  --ts-r-card: 16px;
+  --ts-r-pill: 999px;
+
+  --ts-page-max: 1080px;
+
+  position: relative;
+  box-sizing: border-box;
+  display: block;
+  width: 100%;
+  min-height: 100vh;
+  color: var(--ts-ink);
+  font-family: var(--ts-font);
+  font-weight: var(--ts-w-body);
+  font-size: 15px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+  background:
+    repeating-linear-gradient(
+      135deg,
+      var(--ts-wall-stripe) 0 2px,
+      transparent 2px 9px
+    ),
+    linear-gradient(180deg, var(--ts-wall-top), var(--ts-wall-bottom));
+  outline: none;
+}
+
+@media (prefers-color-scheme: dark) {
+  .ts-root {
+    --ts-wall-top: #1a1d26;
+    --ts-wall-bottom: #10121a;
+    --ts-wall-stripe: rgba(255, 255, 255, 0.025);
+    --ts-shelf: rgba(255, 255, 255, 0.05);
+    --ts-shelf-edge: rgba(255, 255, 255, 0.08);
+    --ts-shelf-shadow:
+      0 1px 0 rgba(255, 255, 255, 0.06) inset, 0 10px 26px rgba(0, 0, 0, 0.35);
+    --ts-card: #232733;
+    --ts-card-shadow:
+      0 1px 0 rgba(255, 255, 255, 0.06) inset, 0 8px 22px rgba(0, 0, 0, 0.35);
+    --ts-chip: rgba(255, 255, 255, 0.08);
+    --ts-surface-sub: rgba(255, 255, 255, 0.035);
+    --ts-code-bg: rgba(255, 255, 255, 0.085);
+    --ts-ink: #f2f4f8;
+    --ts-ink-2: #aab1c0;
+    --ts-ink-3: #727a8c;
+    --ts-hairline: rgba(255, 255, 255, 0.08);
+    --ts-tab-active: rgba(255, 255, 255, 0.14);
+    --ts-focus-gap: #10121a;
+    --ts-blue: #5e97ff;
+  }
+}
+
+.ts-root *,
+.ts-root *::before,
+.ts-root *::after {
+  box-sizing: border-box;
+}
+
+.ts-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.ts-mono {
+  font-family: var(--ts-mono);
+  font-size: 11.5px;
+}
+
+/* ---------- Reusable Sunburst Hero & Subpage Header Band ---------- */
+
+.ts-hero {
+  position: relative;
+  overflow: hidden;
+  padding: 18px 28px 168px;
+  color: #ffffff;
+  background:
+    repeating-linear-gradient(
+      135deg,
+      rgba(255, 255, 255, 0.065) 0 2px,
+      transparent 2px 11px
+    ),
+    radial-gradient(
+      circle at 50% 18%,
+      rgba(255, 212, 138, 0.42) 0%,
+      transparent 56%
+    ),
+    linear-gradient(155deg, #ffa042 0%, #ff7a1a 48%, #e25200 100%);
+  border-bottom-left-radius: 40px;
+  border-bottom-right-radius: 40px;
+  box-shadow: 0 20px 54px rgba(226, 82, 0, 0.28);
+}
+
+.ts-hero--subpage {
+  padding: 18px 28px 34px;
+  border-bottom-left-radius: 32px;
+  border-bottom-right-radius: 32px;
+  box-shadow: 0 14px 36px rgba(226, 82, 0, 0.22);
+}
+
+@media (prefers-color-scheme: dark) {
+  .ts-hero {
+    background:
+      repeating-linear-gradient(
+        135deg,
+        rgba(255, 255, 255, 0.05) 0 2px,
+        transparent 2px 11px
+      ),
+      radial-gradient(
+        circle at 50% 18%,
+        rgba(255, 198, 122, 0.28) 0%,
+        transparent 55%
+      ),
+      linear-gradient(155deg, #f58824 0%, #e8660c 52%, #b84200 100%);
+    box-shadow: 0 24px 64px rgba(0, 0, 0, 0.55);
+  }
+
+  .ts-hero--subpage {
+    box-shadow: 0 16px 42px rgba(0, 0, 0, 0.48);
+  }
+}
+
+.ts-hero__glow {
+  position: absolute;
+  inset: -120px auto auto 50%;
+  width: 720px;
+  height: 440px;
+  transform: translateX(-50%);
+  border-radius: 50%;
+  background: radial-gradient(
+    circle,
+    rgba(255, 245, 224, 0.34) 0%,
+    transparent 70%
+  );
+  pointer-events: none;
+}
+
+.ts-hero__inner {
+  position: relative;
+  z-index: 1;
+  max-width: var(--ts-page-max, 1080px);
+  margin: 0 auto;
+}
+
+/* ---------- Reusable Top Navigation Bar ---------- */
+
+.ts-site-nav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 8px 10px 8px 18px;
+  border-radius: var(--ts-r-pill);
+  background: rgba(255, 255, 255, 0.18);
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  backdrop-filter: blur(14px);
+}
+
+.ts-site-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  text-decoration: none;
+  font-size: 19px;
+  font-weight: 900;
+  letter-spacing: -0.02em;
+  color: #ffffff;
+  flex: none;
+}
+
+.ts-site-brand .ts-app-icon {
+  box-shadow:
+    0 0 0 2px rgba(255, 255, 255, 0.72),
+    0 4px 12px rgba(160, 52, 0, 0.28);
+}
+
+.ts-site-nav__links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+
+.ts-site-nav__links a {
+  padding: 6px 13px;
+  border-radius: var(--ts-r-pill);
+  text-decoration: none;
+  font-size: 13.5px;
+  font-weight: 800;
+  color: rgba(255, 255, 255, 0.94);
+  transition: background 120ms ease;
+}
+
+.ts-site-nav__links a:hover {
+  background: rgba(255, 255, 255, 0.18);
+}
+
+.ts-site-nav__links a.is-active,
+.ts-site-nav__links a[aria-current="page"] {
+  background: rgba(255, 255, 255, 0.28);
+  color: #ffffff;
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.32) inset;
+}
+
+.ts-site-nav__dl {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 36px;
+  padding: 0 16px;
+  border-radius: var(--ts-r-pill);
+  background: #ffffff;
+  color: #c94c00;
+  text-decoration: none;
+  font-size: 13.5px;
+  font-weight: 900;
+  box-shadow: 0 4px 14px rgba(128, 38, 0, 0.22);
+  transition:
+    transform 130ms ease,
+    box-shadow 130ms ease;
+  flex: none;
+}
+
+.ts-site-nav__dl:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 8px 18px rgba(128, 38, 0, 0.3);
+}
+
+/* ---------- Subpage Hero Heading (Stats, Licenses, FAQ, Security FAQ) ---------- */
+
+.ts-subhero__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 14px 24px;
+  margin-top: 26px;
+  padding: 0 4px;
+}
+
+.ts-subhero__copy {
+  flex: 1 1 360px;
+  min-width: 0;
+}
+
+.ts-subhero__title {
+  margin: 0 0 6px;
+  font-size: clamp(26px, 3.6vw, 36px);
+  font-weight: 900;
+  line-height: 1.08;
+  letter-spacing: -0.025em;
+  color: #ffffff;
+  text-shadow: 0 3px 14px rgba(155, 48, 0, 0.2);
+}
+
+.ts-subhero__sub {
+  margin: 0;
+  max-width: 680px;
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1.45;
+  color: rgba(255, 255, 255, 0.92);
+}
+
+.ts-subhero__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.ts-subhero__action {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 36px;
+  padding: 0 15px;
+  border-radius: var(--ts-r-pill);
+  background: rgba(255, 255, 255, 0.18);
+  border: 1px solid rgba(255, 255, 255, 0.38);
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 800;
+  text-decoration: none;
+  white-space: nowrap;
+  transition:
+    background 120ms ease,
+    transform 120ms ease;
+}
+
+.ts-subhero__action:hover {
+  background: rgba(255, 255, 255, 0.28);
+  transform: translateY(-1px);
+}
+
+/* ---------- Shared Main Container ---------- */
+
+.ts-site-main {
+  position: relative;
+  z-index: 2;
+  display: grid;
+  gap: 20px;
+  width: 100%;
+  max-width: var(--ts-page-max, 1080px);
+  margin: 0 auto;
+  padding: 26px 28px 48px;
+}
+
+/* ---------- Shared App Icon ---------- */
+
+.ts-app-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  flex: none;
+  background: linear-gradient(160deg, #ff993d 0%, #ff7a1a 60%, #e55800 100%);
+  box-shadow:
+    0 1px 0 rgba(255, 255, 255, 0.55) inset,
+    0 10px 24px rgba(255, 106, 0, 0.28),
+    0 3px 10px rgba(20, 28, 48, 0.16);
+}
+
+.ts-app-icon img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+/* ---------- Shared Surfaces & Primitives ---------- */
+
+.ts-card {
+  min-width: 0;
+  padding: 16px 18px;
+  border-radius: var(--ts-r-card);
+  background: var(--ts-card);
+  box-shadow: var(--ts-card-shadow);
+}
+
+.ts-card h3 {
+  margin: 0 0 6px;
+  font-size: var(--ts-size-ui);
+  font-weight: var(--ts-w-display);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--ts-ink-3);
+}
+
+.ts-shelf-card {
+  display: grid;
+  gap: 20px;
+  padding: 26px 28px 28px;
+  border-radius: 26px;
+  background: var(--ts-shelf);
+  border: 1px solid var(--ts-shelf-edge);
+  box-shadow: var(--ts-shelf-shadow);
+  backdrop-filter: blur(14px);
+}
+
+.ts-kicker {
+  display: inline-block;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--ts-accent);
+}
+
+.ts-inline-link {
+  margin-top: auto;
+  padding-top: 4px;
+  color: var(--ts-accent);
+  font-size: 13px;
+  font-weight: 800;
+  text-decoration: none;
+}
+
+.ts-inline-link:hover {
+  text-decoration: underline;
+}
+
+/* ---------- Shared Buttons ---------- */
+
+.ts-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  height: 50px;
+  padding: 0 22px;
+  border-radius: var(--ts-r-pill);
+  text-decoration: none;
+  font-size: 15px;
+  font-weight: 900;
+  transition:
+    transform 140ms ease,
+    box-shadow 140ms ease,
+    background 140ms ease;
+}
+
+.ts-btn--primary {
+  background: #ffffff;
+  color: #1d2230;
+  box-shadow: 0 12px 28px rgba(128, 38, 0, 0.28);
+}
+
+.ts-btn--primary:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 16px 34px rgba(128, 38, 0, 0.36);
+}
+
+.ts-btn--ghost {
+  background: rgba(255, 255, 255, 0.18);
+  border: 1.5px solid rgba(255, 255, 255, 0.42);
+  color: #ffffff;
+}
+
+.ts-btn--ghost:hover {
+  background: rgba(255, 255, 255, 0.28);
+  transform: translateY(-1px);
+}
+
+/* ---------- Shared Segmented Pill Group ---------- */
+
+.ts-pills {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 3px;
+  border-radius: var(--ts-r-pill);
+  background: var(--ts-chip);
+}
+
+.ts-pill {
+  appearance: none;
+  height: 24px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--ts-r-pill);
+  background: transparent;
+  color: var(--ts-ink-2);
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: var(--ts-w-ui);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.ts-pill:hover {
+  color: var(--ts-ink);
+}
+
+.ts-pill.is-active {
+  background: var(--ts-tab-active);
+  color: var(--ts-ink);
+  box-shadow: 0 1px 3px rgba(20, 28, 48, 0.14);
+}
+
+/* ---------- Shared Footer ---------- */
+
+.ts-site-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px 24px;
+  margin-top: 8px;
+  padding: 24px 4px 8px;
+  border-top: 1px solid var(--ts-hairline);
+  color: var(--ts-ink-2);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.ts-site-footer__brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--ts-ink);
+  font-weight: 800;
+}
+
+.ts-site-footer__links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 18px;
+}
+
+.ts-site-footer__links a {
+  text-decoration: none;
+  color: var(--ts-ink-2);
+  transition: color 120ms ease;
+}
+
+.ts-site-footer__links a:hover {
+  color: var(--ts-accent);
+}
+
+/* ---------- Responsive Chrome ---------- */
+
+@media (max-width: 720px) {
+  .ts-hero {
+    padding: 14px 16px 128px;
+    border-bottom-left-radius: 28px;
+    border-bottom-right-radius: 28px;
+  }
+
+  .ts-hero--subpage {
+    padding: 14px 16px 26px;
+    border-bottom-left-radius: 24px;
+    border-bottom-right-radius: 24px;
+  }
+
+  .ts-site-nav {
+    flex-wrap: wrap;
+    border-radius: 22px;
+    padding: 8px 12px;
+    gap: 8px 10px;
+  }
+
+  .ts-site-nav__links {
+    order: 3;
+    width: 100%;
+    justify-content: flex-start;
+    padding-top: 4px;
+    border-top: 1px solid rgba(255, 255, 255, 0.2);
+  }
+
+  .ts-site-nav__links a {
+    padding: 5px 10px;
+    font-size: 12.5px;
+  }
+
+  .ts-subhero__head {
+    margin-top: 18px;
+  }
+
+  .ts-site-main {
+    padding: 20px 14px 36px;
+    gap: 16px;
+  }
+}

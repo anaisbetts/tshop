@@ -1,6 +1,7 @@
 import type { StatsAppRow, StatsDocument } from "@tshop/shared/stats";
 import type { CategoryId } from "@tshop/shared/types";
 import { Fragment, useMemo, useState } from "react";
+import { SitePageShell } from "../site-ui/SiteChrome";
 import { RawDatasetExplorer } from "./RawDatasetExplorer";
 import {
   computeTotalsBreakdown,
@@ -77,21 +78,13 @@ export function StatsDashboard({ document: doc }: StatsDashboardProps) {
   };
 
   return (
-    <div className="ts-root ts-web">
+    <SitePageShell
+      activePage="stats"
+      className="ts-web"
+      title="tShop public stats"
+      subtitle="Completed APK downloads and anonymized install failures across published tShop apps."
+    >
       <div className="ts-web__inner">
-        <header className="ts-web__head">
-          <span className="ts-logo ts-logo--big" aria-hidden="true">
-            t
-          </span>
-          <div className="ts-web__head-copy">
-            <h1 className="ts-web__title">tShop public stats</h1>
-            <p className="ts-stats-sub">
-              Completed APK downloads and anonymized install failures across
-              published tShop apps.
-            </p>
-          </div>
-        </header>
-
         <section className="ts-web__totals" aria-label="Headline totals">
           <article className="ts-card ts-web__total">
             <h3>Last 7 days</h3>
@@ -413,7 +406,7 @@ export function StatsDashboard({ document: doc }: StatsDashboardProps) {
 
         <RawDatasetExplorer document={doc} />
       </div>
-    </div>
+    </SitePageShell>
   );
 }
 

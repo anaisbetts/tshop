@@ -1,165 +1,20 @@
 /*
  * tShop Open-Source Licenses stylesheet.
- * Self-contained Day/Night tokens matching /stats with automatic
- * prefers-color-scheme support and zero external network requests.
+ * Built on top of shared site tokens, header nav, cards, pills, and footer
+ * defined in ../site-ui/site.css.
  */
 
-html,
-body {
-  margin: 0;
-  padding: 0;
-}
+.ts-root.ts-lic {
+  --ts-client-tint: var(--ts-accent);
+  --ts-server-tint: var(--ts-blue);
 
-.ts-root {
-  --ts-wall-top: #f3f5f9;
-  --ts-wall-bottom: #dfe4ec;
-  --ts-wall-stripe: rgba(40, 52, 80, 0.035);
-  --ts-card: #ffffff;
-  --ts-card-shadow:
-    0 1px 0 rgba(255, 255, 255, 0.9) inset, 0 6px 18px rgba(40, 52, 80, 0.1);
-  --ts-chip: rgba(40, 52, 80, 0.07);
-  --ts-ink: #1d2230;
-  --ts-ink-2: #5a6274;
-  --ts-ink-3: #8c93a3;
-  --ts-hairline: rgba(40, 52, 80, 0.1);
-  --ts-tab-active: #ffffff;
-
-  --ts-accent: #ff7a1a;
-  --ts-accent-soft: rgba(255, 122, 26, 0.32);
-  --ts-client-tint: #ff7a1a;
-  --ts-server-tint: #3d7cf2;
-  --ts-surface-sub: rgba(40, 52, 80, 0.038);
-  --ts-code-bg: rgba(40, 52, 80, 0.075);
-
-  --ts-font:
-    ui-rounded, "SF Pro Rounded", "Nunito", system-ui, -apple-system, sans-serif;
-  --ts-mono: ui-monospace, "SFMono-Regular", Menlo, Monaco, Consolas, monospace;
-  --ts-w-body: 500;
-  --ts-w-ui: 700;
-  --ts-w-display: 800;
-
-  --ts-size-ui: 12px;
-  --ts-size-small: 10.5px;
-
-  --ts-r-card: 16px;
-  --ts-r-pill: 999px;
-
-  position: relative;
-  box-sizing: border-box;
-  display: block;
-  width: 100%;
-  min-height: 100vh;
-  padding: 28px 32px 48px;
-  color: var(--ts-ink);
-  font-family: var(--ts-font);
-  font-weight: var(--ts-w-body);
   font-size: 13px;
-  -webkit-font-smoothing: antialiased;
-  background:
-    repeating-linear-gradient(
-      135deg,
-      var(--ts-wall-stripe) 0 2px,
-      transparent 2px 9px
-    ),
-    linear-gradient(180deg, var(--ts-wall-top), var(--ts-wall-bottom));
-  outline: none;
-}
-
-@media (prefers-color-scheme: dark) {
-  .ts-root {
-    --ts-wall-top: #1a1d26;
-    --ts-wall-bottom: #10121a;
-    --ts-wall-stripe: rgba(255, 255, 255, 0.025);
-    --ts-card: #232733;
-    --ts-card-shadow:
-      0 1px 0 rgba(255, 255, 255, 0.06) inset, 0 8px 22px rgba(0, 0, 0, 0.35);
-    --ts-chip: rgba(255, 255, 255, 0.08);
-    --ts-ink: #f2f4f8;
-    --ts-ink-2: #aab1c0;
-    --ts-ink-3: #727a8c;
-    --ts-hairline: rgba(255, 255, 255, 0.08);
-    --ts-tab-active: rgba(255, 255, 255, 0.14);
-    --ts-server-tint: #5e97ff;
-    --ts-surface-sub: rgba(255, 255, 255, 0.035);
-    --ts-code-bg: rgba(255, 255, 255, 0.085);
-  }
-}
-
-.ts-root *,
-.ts-root *::before,
-.ts-root *::after {
-  box-sizing: border-box;
 }
 
 .ts-lic__inner {
   display: grid;
   gap: 16px;
   width: 100%;
-  max-width: 1060px;
-  margin: 0 auto;
-}
-
-.ts-sr-only {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  padding: 0;
-  margin: -1px;
-  overflow: hidden;
-  clip: rect(0, 0, 0, 0);
-  white-space: nowrap;
-  border: 0;
-}
-
-.ts-mono {
-  font-family: var(--ts-mono);
-  font-size: 11.5px;
-}
-
-/* ---------- header ---------- */
-
-.ts-lic__head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 14px;
-}
-
-.ts-logo {
-  display: grid;
-  place-items: center;
-  width: 48px;
-  height: 48px;
-  border-radius: 14px;
-  background: linear-gradient(
-    160deg,
-    #ff9a3d 0%,
-    var(--ts-accent) 60%,
-    #f05f00 100%
-  );
-  box-shadow:
-    0 1px 0 rgba(255, 255, 255, 0.45) inset,
-    0 2px 6px var(--ts-accent-soft);
-  color: #fff;
-  font-size: 28px;
-  font-weight: 900;
-  line-height: 1;
-  letter-spacing: -0.04em;
-  flex: none;
-  text-decoration: none;
-}
-
-.ts-lic__head-copy {
-  flex: 1 1 320px;
-  min-width: 0;
-}
-
-.ts-lic__title {
-  margin: 0 0 2px;
-  font-size: 26px;
-  font-weight: 900;
-  line-height: 1.12;
-  letter-spacing: -0.015em;
 }
 
 .ts-lic__sub {
@@ -169,51 +24,10 @@ body {
   line-height: 1.45;
 }
 
-.ts-lic__nav {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-.ts-lic__action-link {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  height: 30px;
-  padding: 0 12px;
-  border: 1px solid var(--ts-hairline);
-  border-radius: var(--ts-r-pill);
-  background: var(--ts-card);
-  color: var(--ts-ink);
-  font-size: 12px;
-  font-weight: var(--ts-w-display);
-  text-decoration: none;
-  white-space: nowrap;
-}
-
-.ts-lic__action-link:hover {
-  border-color: var(--ts-accent);
-  color: var(--ts-accent);
-}
-
 /* ---------- summary cards ---------- */
 
-.ts-card {
-  min-width: 0;
-  padding: 16px 18px;
-  border-radius: var(--ts-r-card);
-  background: var(--ts-card);
-  box-shadow: var(--ts-card-shadow);
-}
-
-.ts-card h2,
-.ts-card h3 {
+.ts-lic .ts-card h3 {
   margin: 0 0 4px;
-  font-size: var(--ts-size-ui);
-  font-weight: var(--ts-w-display);
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  color: var(--ts-ink-3);
 }
 
 .ts-lic__totals {
@@ -332,40 +146,6 @@ body {
 .ts-lic__search:focus {
   outline: 2px solid var(--ts-accent);
   outline-offset: 1px;
-}
-
-.ts-pills {
-  display: inline-flex;
-  flex-wrap: wrap;
-  gap: 4px;
-  padding: 3px;
-  border-radius: var(--ts-r-pill);
-  background: var(--ts-chip);
-}
-
-.ts-pill {
-  appearance: none;
-  height: 24px;
-  padding: 0 10px;
-  border: 0;
-  border-radius: var(--ts-r-pill);
-  background: transparent;
-  color: var(--ts-ink-2);
-  font: inherit;
-  font-size: 11.5px;
-  font-weight: var(--ts-w-ui);
-  cursor: pointer;
-  white-space: nowrap;
-}
-
-.ts-pill:hover {
-  color: var(--ts-ink);
-}
-
-.ts-pill.is-active {
-  background: var(--ts-tab-active);
-  color: var(--ts-ink);
-  box-shadow: 0 1px 3px rgba(20, 28, 48, 0.14);
 }
 
 /* ---------- section cards ---------- */
@@ -627,10 +407,6 @@ body {
 }
 
 @media (max-width: 640px) {
-  .ts-root.ts-lic {
-    padding: 18px 14px 32px;
-  }
-
   .ts-lic__totals {
     grid-template-columns: 1fr;
   }

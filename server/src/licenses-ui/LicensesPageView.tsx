@@ -6,6 +6,7 @@ import type {
   LicenseScope,
   LicenseTextMap,
 } from "../licenses/types";
+import { SitePageShell } from "../site-ui/SiteChrome";
 
 const MAX_LICENSE_PILLS = 7;
 
@@ -30,11 +31,6 @@ export function LicensesPageView({ document: doc }: LicensesPageViewProps) {
   const allPackages = useMemo(
     () => [...doc.client.packages, ...doc.server.packages],
     [doc.client.packages, doc.server.packages],
-  );
-
-  const uniqueLicenseCounts = useMemo(
-    () => computeLicenseCounts(allPackages),
-    [allPackages],
   );
 
   const scopePackages = useMemo(() => {
@@ -83,125 +79,28 @@ export function LicensesPageView({ document: doc }: LicensesPageViewProps) {
     [doc.server.packages, searchQuery, relationFilter, activeLicenseFilter],
   );
 
-  const clientDirectCount = useMemo(
-    () => countDirectOrBundled(doc.client.packages),
-    [doc.client.packages],
-  );
-
-  const serverDirectCount = useMemo(
-    () => countDirectOrBundled(doc.server.packages),
-    [doc.server.packages],
-  );
-
   const showClient = scopeFilter === "all" || scopeFilter === "client";
   const showServer = scopeFilter === "all" || scopeFilter === "server";
   const projectLicenseText = doc.licenseTexts[doc.project.licenseTextId] ?? "";
 
   return (
-    <div className="ts-root ts-lic">
+    <SitePageShell
+      activePage="licenses"
+      className="ts-lic"
+      title="tShop open-source licenses"
+      subtitle="Third-party software, SDKs, and fonts bundled in the tShop client and server, generated statically from project lockfiles."
+      headerActions={
+        <a
+          className="ts-subhero__action"
+          href={doc.project.repositoryUrl}
+          rel="noreferrer"
+          target="_blank"
+        >
+          Source code ↗
+        </a>
+      }
+    >
       <div className="ts-lic__inner">
-        <header className="ts-lic__head">
-          <a className="ts-logo" href="/" aria-label="tShop home">
-            t
-          </a>
-          <div className="ts-lic__head-copy">
-            <h1 className="ts-lic__title">tShop open-source licenses</h1>
-            <p className="ts-lic__sub">
-              Third-party software, SDKs, and fonts bundled in the tShop client
-              and server, generated statically from project lockfiles.
-            </p>
-          </div>
-          <nav className="ts-lic__nav" aria-label="Site links">
-            <a className="ts-lic__action-link" href="/">
-              Home
-            </a>
-            <a className="ts-lic__action-link" href="/stats">
-              Public stats
-            </a>
-            <a
-              className="ts-lic__action-link"
-              href={doc.project.repositoryUrl}
-              rel="noreferrer"
-              target="_blank"
-            >
-              Source code ↗
-            </a>
-          </nav>
-        </header>
-
-        <section className="ts-lic__totals" aria-label="License overview">
-          <button
-            type="button"
-            className={`ts-card ts-lic__total ts-lic__total--btn ts-lic__total--client${
-              scopeFilter === "client" ? " is-selected" : ""
-            }`}
-            onClick={() =>
-              setScopeFilter((prev) => (prev === "client" ? "all" : "client"))
-            }
-          >
-            <h3>
-              <span
-                className="ts-lic__dot ts-lic__dot--client"
-                aria-hidden="true"
-              />
-              Client
-            </h3>
-            <p className="ts-lic__total-num">
-              {doc.client.packages.length.toLocaleString("en-US")}
-            </p>
-            <p className="ts-lic__total-note">
-              Flutter app · {clientDirectCount} direct, SDK &amp; font
-            </p>
-          </button>
-
-          <button
-            type="button"
-            className={`ts-card ts-lic__total ts-lic__total--btn ts-lic__total--server${
-              scopeFilter === "server" ? " is-selected" : ""
-            }`}
-            onClick={() =>
-              setScopeFilter((prev) => (prev === "server" ? "all" : "server"))
-            }
-          >
-            <h3>
-              <span
-                className="ts-lic__dot ts-lic__dot--server"
-                aria-hidden="true"
-              />
-              Server
-            </h3>
-            <p className="ts-lic__total-num">
-              {doc.server.packages.length.toLocaleString("en-US")}
-            </p>
-            <p className="ts-lic__total-note">
-              Cloudflare Worker &amp; web · {serverDirectCount} direct
-            </p>
-          </button>
-
-          <article className="ts-card ts-lic__total">
-            <h3>Unique licenses</h3>
-            <p className="ts-lic__total-num">
-              {uniqueLicenseCounts.length.toLocaleString("en-US")}
-            </p>
-            <p className="ts-lic__total-note">
-              {uniqueLicenseCounts
-                .slice(0, 3)
-                .map((item) => item.license)
-                .join(", ")}
-            </p>
-          </article>
-
-          <article className="ts-card ts-lic__total">
-            <h3>tShop license</h3>
-            <p className="ts-lic__total-num ts-lic__total-num--sm">
-              {doc.project.license}
-            </p>
-            <p className="ts-lic__total-note">
-              v{doc.project.version} · GNU AGPL v3.0
-            </p>
-          </article>
-        </section>
-
         <section
           className="ts-card ts-lic__controls-card"
           aria-label="Filter open-source packages"
@@ -326,7 +225,7 @@ export function LicensesPageView({ document: doc }: LicensesPageViewProps) {
           licenseText={projectLicenseText}
         />
       </div>
-    </div>
+    </SitePageShell>
   );
 }
 
@@ -558,12 +457,6 @@ function computeLicenseCounts(
   return [...counts.entries()]
     .map(([license, count]) => ({ license, count }))
     .sort((a, b) => b.count - a.count || a.license.localeCompare(b.license));
-}
-
-function countDirectOrBundled(
-  packages: ReadonlyArray<LicensePackageEntry>,
-): number {
-  return packages.filter((pkg) => pkg.relation !== "transitive").length;
 }
 
 function formatRelationBadge(relation: DependencyRelation): string | null {
