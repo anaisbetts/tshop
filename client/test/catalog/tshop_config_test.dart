@@ -154,6 +154,10 @@ void main() {
         Uri.parse('http://tisiphone.snowy-sole.ts.net:8787/pointer.json'),
       );
       expect(
+        config.statsUri,
+        Uri.parse('http://tisiphone.snowy-sole.ts.net:8787/stats'),
+      );
+      expect(
         config.resolveUrl('/catalog/catalog-abc123.json'),
         Uri.parse(
           'http://tisiphone.snowy-sole.ts.net:8787/catalog/catalog-abc123.json',

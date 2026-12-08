@@ -4,6 +4,7 @@ import type {
   PublishReleaseRow,
   PublishVariantRow,
 } from "./admin-api";
+import { WARM_MIN_CUMULATIVE_INSTALLS } from "./ranking";
 import type {
   Catalog,
   CategoryId,
@@ -15,6 +16,7 @@ import type {
 
 export const STATS_SUPPRESSION_THRESHOLD = 5;
 export const STATS_SUPPRESSED_LABEL = "<5" as const;
+export const STATS_CHART_WEEKS = 12;
 
 const MS_PER_DAY = 86_400_000;
 const DAYS_IN_7D_WINDOW = 7;
@@ -315,10 +317,16 @@ a { color: var(--ts-accent); }
 `.trim();
 
 export type StatCount = number | typeof STATS_SUPPRESSED_LABEL;
+export type FailureReasonFamily = "source" | "user" | "compat" | "installer";
 
 export interface StatsWindow {
   startUtcDay: string;
   endUtcDay: string;
+}
+
+export interface StatsCategoryMeta {
+  id: CategoryId;
+  name: string;
 }
 
 export interface StatsTotals {
@@ -329,17 +337,36 @@ export interface StatsTotals {
   apps: number;
 }
 
+export interface StatsAppVariantSummary {
+  sha256: string;
+  versionCode: number | null;
+  versionName: string;
+  releasedAt: string;
+  abis: Array<string>;
+  label: string | null;
+  sizeBytes: number;
+  current: boolean;
+  installs: StatCount;
+  updates: StatCount;
+  unknown: StatCount;
+  total: StatCount;
+}
+
 export interface StatsAppRow {
   packageName: string;
   slug: string;
   name: string;
   category: CategoryId;
+  categoryName: string;
   rank: number;
+  tile: Tile;
+  isWarm: boolean;
   installs7d: StatCount;
   updates7d: StatCount;
   allTime: StatCount;
   failures7d: StatCount;
   failuresAllTime: StatCount;
+  variants: Array<StatsAppVariantSummary>;
 }
 
 export interface StatsNotCountedApp {
@@ -384,6 +411,8 @@ export interface StatsDocument {
   generatedAt: string;
   window7d: StatsWindow;
   suppressionThreshold: typeof STATS_SUPPRESSION_THRESHOLD;
+  categories: Array<StatsCategoryMeta>;
+  weeks: Array<string>;
   totals: StatsTotals;
   rows: Array<StatsAppRow>;
   notCounted: Array<StatsNotCountedApp>;
@@ -398,6 +427,10 @@ export interface BuildStatsInput {
   variants: ReadonlyArray<PublishVariantRow>;
   completions: ReadonlyArray<PublishCompletionRow>;
   installFailures?: ReadonlyArray<PublishInstallFailureRow>;
+  /** Override generatedAt (ISO timestamp); defaults to catalog.generatedAt. */
+  generatedAt?: string;
+  /** Optional warm-state map computed by ranking logic. */
+  warmByPackage?: ReadonlyMap<string, boolean>;
 }
 
 export interface StatsArtifacts {
@@ -410,6 +443,18 @@ interface VariantMeta {
   packageName: string;
   versionCode: number | null;
   versionName: string;
+  releasedAt: string;
+  abis: Array<string>;
+  label: string | null;
+  sizeBytes: number;
+  current: boolean;
+  sha256: string;
+}
+
+interface RawVariantCounts {
+  install: number;
+  update: number;
+  unknown: number;
 }
 
 interface RawAppCounts {
@@ -458,9 +503,23 @@ export function buildStatsArtifacts(input: BuildStatsInput): StatsArtifacts {
 }
 
 export function buildStatsDocument(input: BuildStatsInput): StatsDocument {
-  const todayIndex = parseUtcDayIndex(input.catalog.generatedAt);
+  const generatedAt = input.generatedAt ?? input.catalog.generatedAt;
+  const todayIndex = parseUtcDayIndex(generatedAt);
   const windowEndIndex = todayIndex - 1;
   const windowStartIndex = todayIndex - DAYS_IN_7D_WINDOW;
+  const weeks = buildRecentUtcWeeks(todayIndex, STATS_CHART_WEEKS);
+  const recentWeekSet = new Set<string>(weeks);
+
+  const categories: Array<StatsCategoryMeta> = input.catalog.categories.map(
+    (category) => ({
+      id: category.id,
+      name: category.name.en,
+    }),
+  );
+  const categoryNameById = new Map<CategoryId, string>();
+  for (const category of categories) {
+    categoryNameById.set(category.id, category.name);
+  }
 
   const releaseById = new Map<number, PublishReleaseRow>();
   for (const release of input.releases) {
@@ -468,19 +527,34 @@ export function buildStatsDocument(input: BuildStatsInput): StatsDocument {
   }
 
   const variantMetaBySha = new Map<string, VariantMeta>();
+  const variantsByPackage = new Map<string, Array<VariantMeta>>();
   for (const variant of input.variants) {
     const release = releaseById.get(variant.release_id);
     if (!release) {
       continue;
     }
-    variantMetaBySha.set(variant.sha256, {
+    const meta: VariantMeta = {
       packageName: release.package_name,
       versionCode: release.version_code,
       versionName: release.version_name,
-    });
+      releasedAt: release.released_at,
+      abis: parseVariantAbis(variant.abis),
+      label: parseVariantLabel(variant.label_i18n),
+      sizeBytes: variant.size_bytes,
+      current: release.state === "approved",
+      sha256: variant.sha256,
+    };
+    variantMetaBySha.set(variant.sha256, meta);
+    const list = variantsByPackage.get(release.package_name);
+    if (list) {
+      list.push(meta);
+    } else {
+      variantsByPackage.set(release.package_name, [meta]);
+    }
   }
 
   const countsByPackage = new Map<string, RawAppCounts>();
+  const variantCounts12w = new Map<string, RawVariantCounts>();
   const weeklyBuckets = new Map<string, RawWeeklyBucket>();
   const failureCountsByReason = new Map<
     InstallFailureReason,
@@ -531,6 +605,27 @@ export function buildStatsDocument(input: BuildStatsInput): StatsDocument {
     }
 
     const weekStartUtcDay = mondayOfUtcDayIndex(dayIndex);
+    if (recentWeekSet.has(weekStartUtcDay)) {
+      let vc = variantCounts12w.get(row.sha256);
+      if (!vc) {
+        vc = { install: 0, update: 0, unknown: 0 };
+        variantCounts12w.set(row.sha256, vc);
+      }
+      switch (row.intent) {
+        case "install":
+          vc.install += row.n;
+          break;
+        case "update":
+          vc.update += row.n;
+          break;
+        case "unknown":
+          vc.unknown += row.n;
+          break;
+        default:
+          assertNever(row.intent);
+      }
+    }
+
     const bucketKey = `${weekStartUtcDay}|${meta.packageName}|${row.sha256}`;
     let bucket = weeklyBuckets.get(bucketKey);
     if (!bucket) {
@@ -670,17 +765,51 @@ export function buildStatsDocument(input: BuildStatsInput): StatsDocument {
         totalFailuresLast7Days += shownNumericValue(failures7d);
         totalFailuresAllTime += shownNumericValue(failuresAllTime);
 
+        const packageVariants = (variantsByPackage.get(entry.packageName) ?? [])
+          .slice()
+          .sort(compareVariantMeta)
+          .map((meta): StatsAppVariantSummary => {
+            const vc = variantCounts12w.get(meta.sha256) ?? {
+              install: 0,
+              update: 0,
+              unknown: 0,
+            };
+            const totalRaw = vc.install + vc.update + vc.unknown;
+            return {
+              sha256: meta.sha256,
+              versionCode: meta.versionCode,
+              versionName: meta.versionName,
+              releasedAt: meta.releasedAt,
+              abis: meta.abis,
+              label: meta.label,
+              sizeBytes: meta.sizeBytes,
+              current: meta.current,
+              installs: suppressCount(vc.install),
+              updates: suppressCount(vc.update),
+              unknown: suppressCount(vc.unknown),
+              total: suppressCount(totalRaw),
+            };
+          });
+
+        const isWarm =
+          input.warmByPackage?.get(entry.packageName) ??
+          raw.allTime >= WARM_MIN_CUMULATIVE_INSTALLS;
+
         rows.push({
           packageName: entry.packageName,
           slug: entry.slug,
           name: entry.name.en,
           category: entry.category,
+          categoryName: categoryNameById.get(entry.category) ?? entry.category,
           rank: entry.rank,
+          tile: entry.tile,
+          isWarm,
           installs7d,
           updates7d,
           allTime,
           failures7d,
           failuresAllTime,
+          variants: packageVariants,
         });
         break;
       }
@@ -731,12 +860,14 @@ export function buildStatsDocument(input: BuildStatsInput): StatsDocument {
     }));
 
   return {
-    generatedAt: input.catalog.generatedAt,
+    generatedAt,
     window7d: {
       startUtcDay: formatUtcDayFromIndex(windowStartIndex),
       endUtcDay: formatUtcDayFromIndex(windowEndIndex),
     },
     suppressionThreshold: STATS_SUPPRESSION_THRESHOLD,
+    categories,
+    weeks,
     totals: {
       last7Days: totalLast7Days,
       allTime: totalAllTime,
@@ -1060,7 +1191,11 @@ function compareFailureWeeklyBuckets(
   return a.intent.localeCompare(b.intent);
 }
 
-function formatFailureReasonLabel(reason: InstallFailureReason): string {
+export function numericStatCount(value: StatCount): number {
+  return shownNumericValue(value);
+}
+
+export function formatFailureReasonLabel(reason: InstallFailureReason): string {
   switch (reason) {
     case "other_source":
       return "Installed from another source";
@@ -1093,6 +1228,134 @@ function formatFailureReasonLabel(reason: InstallFailureReason): string {
     default:
       return assertNever(reason);
   }
+}
+
+export function formatFailureReasonDescription(
+  reason: InstallFailureReason,
+): string {
+  switch (reason) {
+    case "other_source":
+      return "Existing copy was signed with a different key (Play Store, Obtainium, or sideloaded).";
+    case "conflict":
+      return "Package or permission conflict with another app on the device.";
+    case "version_downgrade":
+      return "A newer version code is already installed.";
+    case "user_cancelled":
+      return "User dismissed the Android install confirmation prompt.";
+    case "permission_required":
+      return "Install unknown apps permission was not granted for tShop.";
+    case "incompatible":
+      return "APK ABI or minSdk does not match the device or Android build.";
+    case "storage":
+      return "Not enough free storage space to unpack and install the APK.";
+    case "invalid_apk":
+      return "Android PackageInstaller rejected the APK archive as malformed.";
+    case "blocked":
+      return "Blocked by Android policy, Play Protect, or device restrictions.";
+    case "timeout":
+      return "PackageInstaller session did not respond in time.";
+    case "verification_failed":
+      return "Downloaded APK SHA-256 did not match the signed catalog.";
+    case "download_failed":
+      return "HTTP download did not complete before install could begin.";
+    case "installer_error":
+      return "Generic PackageInstaller error reported by Android.";
+    case "unknown":
+      return "Unclassified install failure.";
+    default:
+      return assertNever(reason);
+  }
+}
+
+export function classifyFailureReasonFamily(
+  reason: InstallFailureReason,
+): FailureReasonFamily {
+  switch (reason) {
+    case "other_source":
+    case "conflict":
+    case "version_downgrade":
+      return "source";
+    case "user_cancelled":
+    case "permission_required":
+      return "user";
+    case "incompatible":
+    case "storage":
+    case "blocked":
+      return "compat";
+    case "invalid_apk":
+    case "timeout":
+    case "verification_failed":
+    case "download_failed":
+    case "installer_error":
+    case "unknown":
+      return "installer";
+    default:
+      return assertNever(reason);
+  }
+}
+
+function buildRecentUtcWeeks(
+  todayIndex: number,
+  weekCount: number,
+): Array<string> {
+  const currentMonday = mondayOfUtcDayIndex(todayIndex);
+  const currentMondayIndex = parseUtcDayIndex(currentMonday);
+  const weeks: Array<string> = [];
+  for (let offset = weekCount - 1; offset >= 0; offset -= 1) {
+    weeks.push(formatUtcDayFromIndex(currentMondayIndex - offset * 7));
+  }
+  return weeks;
+}
+
+function parseVariantAbis(raw: string): Array<string> {
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (
+      Array.isArray(parsed) &&
+      parsed.every((item): item is string => typeof item === "string")
+    ) {
+      return parsed;
+    }
+    return [];
+  } catch {
+    return [];
+  }
+}
+
+function parseVariantLabel(raw: string | null): string | null {
+  if (!raw) {
+    return null;
+  }
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (
+      typeof parsed === "object" &&
+      parsed !== null &&
+      "en" in parsed &&
+      typeof parsed.en === "string"
+    ) {
+      const label = parsed.en.trim();
+      return label.length > 0 ? label : null;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function compareVariantMeta(a: VariantMeta, b: VariantMeta): number {
+  if (a.current !== b.current) {
+    return a.current ? -1 : 1;
+  }
+  if (a.releasedAt !== b.releasedAt) {
+    return b.releasedAt.localeCompare(a.releasedAt);
+  }
+  const vcA = a.versionCode ?? -1;
+  const vcB = b.versionCode ?? -1;
+  if (vcA !== vcB) {
+    return vcB - vcA;
+  }
+  return a.sha256.localeCompare(b.sha256);
 }
 
 function escapeHtml(text: string): string {

@@ -90,17 +90,16 @@ class SettingsPage extends HookConsumerWidget {
 
     final catalogState = catalogAsync.value;
     final catalog = catalogState?.catalog;
-    final pointer = catalogState?.pointer;
     final isOnline = catalogState != null ? !catalogState.isOffline : !catalogAsync.hasError;
     final isRefreshing = catalogState?.isRefreshing ?? false;
-    final statsUri = _parseExternalHttpUri(pointer?.statsUrl);
+    final statsUri = config.statsUri;
 
     final rowIds = <_SettingsRowId>[
       _SettingsRowId.privacyMode,
       _SettingsRowId.buttonLabels,
       _SettingsRowId.checkUpdates,
       _SettingsRowId.catalogTimestamp,
-      if (statsUri != null) _SettingsRowId.publicStats,
+      _SettingsRowId.publicStats,
       _SettingsRowId.sourceCode,
       _SettingsRowId.licenses,
     ];
@@ -191,9 +190,7 @@ class SettingsPage extends HookConsumerWidget {
         case _SettingsRowId.catalogTimestamp:
           focusRow(_SettingsRowId.catalogTimestamp);
         case _SettingsRowId.publicStats:
-          if (statsUri != null) {
-            unawaited(openExternal(statsUri, _SettingsRowId.publicStats));
-          }
+          unawaited(openExternal(statsUri, _SettingsRowId.publicStats));
         case _SettingsRowId.sourceCode:
           unawaited(openExternal(_sourceCodeUri, _SettingsRowId.sourceCode));
         case _SettingsRowId.licenses:
@@ -280,15 +277,14 @@ class SettingsPage extends HookConsumerWidget {
         onTap: () => focusRow(_SettingsRowId.catalogTimestamp),
         trailing: TshopRowValue(_formatCatalogTimestamp(catalog?.generatedAt)),
       ),
-      if (statsUri != null)
-        TshopSettingsRow(
-          key: rowKeys[_SettingsRowId.publicStats],
-          title: 'Public stats',
-          description: 'Every download number tShop has — opens in your browser.',
-          focused: effectiveFocus == _SettingsRowId.publicStats,
-          onTap: () => unawaited(openExternal(statsUri, _SettingsRowId.publicStats)),
-          trailing: const TshopRowValue('Open ↗'),
-        ),
+      TshopSettingsRow(
+        key: rowKeys[_SettingsRowId.publicStats],
+        title: 'Public stats',
+        description: 'Every download number tShop has — opens in your browser.',
+        focused: effectiveFocus == _SettingsRowId.publicStats,
+        onTap: () => unawaited(openExternal(statsUri, _SettingsRowId.publicStats)),
+        trailing: const TshopRowValue('Open ↗'),
+      ),
       TshopSettingsRow(
         key: rowKeys[_SettingsRowId.sourceCode],
         title: 'Source code',
@@ -516,18 +512,6 @@ class _PolicyBulletList extends StatelessWidget {
 
 Future<bool> _defaultLaunchUrl(Uri uri) {
   return launchUrl(uri, mode: LaunchMode.externalApplication);
-}
-
-Uri? _parseExternalHttpUri(String? raw) {
-  final trimmed = raw?.trim() ?? '';
-  if (trimmed.isEmpty) {
-    return null;
-  }
-  final parsed = Uri.tryParse(trimmed);
-  if (parsed == null || (parsed.scheme != 'http' && parsed.scheme != 'https') || parsed.host.isEmpty) {
-    return null;
-  }
-  return parsed;
 }
 
 String? _formatVersion({required String versionName, required int versionCode}) {

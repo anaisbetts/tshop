@@ -5,6 +5,7 @@ import '@fontsource/m-plus-rounded-1c/800.css'
 import '@fontsource/m-plus-rounded-1c/900.css'
 import '../src/tshop/tokens.css'
 import '../src/tshop/theme.css'
+import '../src/tshop/stats.css'
 
 const preview: Preview = {
   parameters: {

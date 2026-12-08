@@ -11,6 +11,7 @@ import { handleInstallFailureRequest } from "./routes/analytics";
 import { handleApkRequest } from "./routes/apk";
 import { handlePublicCrashReport } from "./routes/crash-reports";
 import { handleStaticRequest } from "./routes/static";
+import { handleStatsJsonRequest } from "./stats-cache";
 import type { Env } from "./types";
 
 const SERVICE_NAME = "tshop-dev-server";
@@ -22,6 +23,7 @@ const POINTER_PATH = "/pointer.json";
 const CATALOG_PREFIX = "/catalog/";
 const ART_PREFIX = "/art/";
 const STATS_PATH = "/stats";
+const STATS_JSON_PATH = "/stats/stats.json";
 const STATS_PREFIX = "/stats/";
 const AUTH_CLI_PATH = "/auth/cli";
 const API_PREFIX = "/api/";
@@ -30,6 +32,7 @@ type RouteKind =
   | "health"
   | "apk"
   | "analytics"
+  | "stats_json"
   | "static"
   | "crash_reports"
   | "admin"
@@ -53,6 +56,7 @@ export default {
           return analyticsCorsPreflightResponse();
         case "health":
         case "apk":
+        case "stats_json":
         case "static":
         case "not_found":
           return corsPreflightResponse();
@@ -68,6 +72,8 @@ export default {
         return handleApkRequest(request, env, ctx);
       case "analytics":
         return handleInstallFailureRequest(request, env, ctx);
+      case "stats_json":
+        return handleStatsJsonRequest(request, env, ctx);
       case "static":
         return handleStaticRequest(request, env);
       case "crash_reports":
@@ -106,6 +112,9 @@ function classifyRoute(pathname: string): RouteKind {
   }
   if (pathname === INSTALL_FAILURE_PATH) {
     return "analytics";
+  }
+  if (pathname === STATS_JSON_PATH) {
+    return "stats_json";
   }
   if (
     pathname === POINTER_PATH ||

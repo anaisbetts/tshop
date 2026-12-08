@@ -81,14 +81,15 @@ export function About({ canvas = 'thor', mode = 'day', online = true, initialFoc
   )
 }
 
-/** Shortened from 01-prd.md; the dashboard quotes the same text. */
+/** Shortened from 01-prd.md and settings_page.dart; the dashboard quotes the same text. */
 export function PolicyCard() {
   return (
     <section className="ts-card ts-policy">
       <h3>What tShop knows about you</h3>
       <p className="ts-card__lead">
-        tShop counts completed APK downloads. That is the entire analytics system. No account, no device identifier, no
-        crash reporter, no SDK phoning home.
+        tShop counts completed APK downloads. On failed installs, it also records the failure reason with Android OS
+        version and coarse build info. No account, no device identifier, no automatic crash reporter, no SDK phoning
+        home.
       </p>
       <div className="ts-policy__cols">
         <div>
@@ -96,6 +97,7 @@ export function PolicyCard() {
           <ul>
             <li>App, version and APK variant fetched</li>
             <li>Whether it was an install or an update</li>
+            <li>On failed installs: failure reason, Android OS version, and coarse build info</li>
             <li>UTC day and a count</li>
           </ul>
         </div>
@@ -105,11 +107,14 @@ export function PolicyCard() {
             <li>IP address or user-agent</li>
             <li>Device or advertising IDs</li>
             <li>Your other apps, searches, browsing</li>
-            <li>Whether you accepted the install</li>
+            <li>Successful install confirmations</li>
           </ul>
         </div>
       </div>
-      <p>Everyone sees the same public page. Privacy Mode fetches from the publisher instead, so it isn’t counted at all.</p>
+      <p>
+        Everyone sees the same public page. Privacy Mode fetches from the publisher and sends no analytics at all. If
+        tShop crashes, it asks before sending anything — crash reports are only sent when you choose Yes.
+      </p>
     </section>
   )
 }

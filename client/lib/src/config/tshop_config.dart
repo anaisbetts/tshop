@@ -143,6 +143,9 @@ class TshopConfig {
   /// Fully resolved URI for `pointer.json`.
   Uri get pointerUri => resolveUrl('/pointer.json');
 
+  /// Fully resolved URI for the public stats page (`/stats`).
+  Uri get statsUri => resolveUrl('/stats');
+
   /// Resolves [pathOrUrl] against [catalogBaseUrl].
   ///
   /// Relative paths such as `/catalog/catalog-<sha>.json`, `/apk`, and

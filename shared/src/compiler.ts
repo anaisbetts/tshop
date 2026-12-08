@@ -31,7 +31,7 @@ import type {
 
 const DEFAULT_APK_BASE_URL = "/apk";
 const DEFAULT_MIN_CLIENT_VERSION_CODE = 1;
-const DEFAULT_STATS_URL = "https://stats.tshop.local/";
+const DEFAULT_STATS_URL = "/stats";
 const MAX_CHANGELOGS_PER_ENTRY = 5;
 const ART_FILENAME_PATTERN = /^[a-f0-9]{64}\.(webp|png|jpg|jpeg)$/;
 const SHA256_HEX_PATTERN = /^[a-f0-9]{64}$/;
