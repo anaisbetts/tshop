@@ -11,7 +11,7 @@ export const loader = defineHandler((c) => {
 });
 
 export const head = defineHead<Props>(() => ({
-  title: "tShop — The app store your handheld deserves",
+  title: "tShop — The app store for Android handhelds",
   meta: [
     {
       name: "description",

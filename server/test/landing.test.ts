@@ -31,7 +31,8 @@ describe("landing page SSR and Safari detection", () => {
   it("renders the Sunburst landing page cleanly via SSR with shared nav, demo player, and zero external fonts", () => {
     const html = renderToStaticMarkup(createElement(LandingPageView));
 
-    expect(html).toContain("The app store your");
+    expect(html).toContain("The app store for");
+    expect(html).toContain("Android handhelds.");
     expect(html).toContain("Download the App");
     expect(html).toContain('href="/tshop.apk"');
     expect(html).toContain('href="/stats"');
