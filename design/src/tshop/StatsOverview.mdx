@@ -1,0 +1,53 @@
+import { Meta } from '@storybook/addon-docs/blocks'
+
+<Meta title="Public Stats/Overview" />
+
+# tShop Public Stats
+
+A first-party static web page (`/stats/index.html` + `/stats/stats.json`) built
+around one rule from `specs/01-prd.md`:
+
+> **The public dashboard is the complete dataset. If a number is not on that
+> page, tShop does not have it.**
+
+There is no login, no third-party analytics vendor, and no private operator
+dashboard with extra fields. Maintainers use the exact same numbers shown here
+to compute Browse popularity order, spot Android install breakage, and
+prioritize catalog upkeep.
+
+## How every section maps to `StatsDocument`
+
+- **Headline KPI strip** — `totals.last7Days` (with an inline Installs vs
+  Updates split), `totals.allTime`, `totals.failuresLast7Days` (with
+  `totals.failuresAllTime` and top failure reason, linking to
+  `#stats-failed-installs`), and `totals.apps`.
+- **Weekly activity chart** — toggles between **Downloads** (`weeklySeries`)
+  and **Failed installs** (`failureWeeklySeries`, grouped into 4 failure
+  families), both bucketed by Monday-anchored UTC weeks and filterable by
+  category.
+- **Popularity order table** — renders `rows` in the exact `catalog.entries`
+  global rank order, including `failures7d`. Expanding any app reveals its
+  `packageName`, Warm vs `Seeded` ranking state, 7-day weighted demand
+  (`installs + 0.25 × updates`), 7d/all-time failed installs, 12-week sparkline,
+  per-version / per-APK-variant breakdown, and per-app failure reasons with
+  Android OS & coarse build info.
+- **Failed installs diagnostics** — dedicated section displaying
+  `failuresByReason` (with proportional bars, canonical wire codes, and
+  plain-language descriptions) and a **By Android & build** breakdown derived
+  directly from `failureWeeklySeries`.
+- **Inspect the raw published dataset** — tabbed **Completions**, **Failed
+  installs**, and **`stats.json`** inspector with copy and download buttons.
+
+## Privacy invariants shown in the stories
+
+- **`<5` k-anonymity suppression** (`AppExpandedSeededSuppressed`,
+  `LowVolumeBeta`): counts from `1` to `4` (both downloads and failed installs)
+  display as `<5`, draw an empty dashed bar, and are excluded from headline
+  totals so nobody can recover a hidden value by subtraction.
+- **Failed installs deep dive** (`FailedInstallsFocus`,
+  `FailedInstallsByDeviceBuild`): demonstrates failure trends, canonical reason
+  codes, coarse OS/build grouping, and the failures ledger.
+- **Responsive web layout** (`MobileDay`, `MobileNight`): holds up when opened
+  from **Settings › About › Public stats** in a handheld or phone browser.
+- **Honest empty states** (`FreshLaunchEmpty`): day-one storefront with zero
+  counted downloads or failures yet.
