@@ -106,30 +106,86 @@ describe("stats suppression and static page generation", () => {
       endUtcDay: "2026-11-29",
     });
 
+    expect(doc.categories).toEqual([
+      { id: "emulators", name: "Emulators" },
+      { id: "utilities", name: "Utilities" },
+    ]);
+    expect(doc.weeks).toHaveLength(12);
+    expect(doc.weeks[0]).toBe("2026-09-14");
+    expect(doc.weeks[11]).toBe("2026-11-30");
+
     expect(doc.rows).toEqual([
       {
         packageName: "org.example.popular",
         slug: "popular",
         name: "Popular <App>",
         category: "emulators",
+        categoryName: "Emulators",
         rank: 1,
+        tile: {
+          iconUrl: `/art/${ICON_SHA}.webp`,
+          backdropColors: ["#112233", "#445566"],
+          backdropAngle: 155,
+          iconScale: 1,
+        },
+        isWarm: true,
         installs7d: 20,
         updates7d: 10,
         allTime: 75,
         failures7d: 0,
         failuresAllTime: 0,
+        variants: [
+          {
+            sha256: SHA_POPULAR,
+            versionCode: 10,
+            versionName: "2.0.0",
+            releasedAt: "2026-11-01T00:00:00Z",
+            abis: ["arm64-v8a"],
+            label: null,
+            sizeBytes: 1000,
+            current: true,
+            installs: 65,
+            updates: 10,
+            unknown: 0,
+            total: 75,
+          },
+        ],
       },
       {
         packageName: "org.example.small",
         slug: "small",
         name: "Small Tool",
         category: "utilities",
+        categoryName: "Utilities",
         rank: 2,
+        tile: {
+          iconUrl: `/art/${ICON_SHA}.webp`,
+          backdropColors: ["#222222"],
+          backdropAngle: 160,
+          iconScale: 1,
+        },
+        isWarm: false,
         installs7d: "<5",
         updates7d: "<5",
         allTime: 5,
         failures7d: 0,
         failuresAllTime: 0,
+        variants: [
+          {
+            sha256: SHA_SMALL,
+            versionCode: 1,
+            versionName: "0.1.0",
+            releasedAt: "2026-11-01T00:00:00Z",
+            abis: ["arm64-v8a"],
+            label: null,
+            sizeBytes: 2000,
+            current: true,
+            installs: "<5",
+            updates: "<5",
+            unknown: 0,
+            total: 5,
+          },
+        ],
       },
     ]);
 
@@ -353,6 +409,57 @@ describe("stats suppression and static page generation", () => {
     expect(artifacts.statsHtml).toContain(
       "On failed installs: failure reason, Android OS version, and coarse build info",
     );
+  });
+
+  it("advances window7d and weeks when generatedAt override is newer than catalog.generatedAt", () => {
+    const catalog = createSampleCatalog();
+    const releases: Array<PublishReleaseRow> = [
+      {
+        id: 1,
+        package_name: "org.example.popular",
+        version_code: 10,
+        version_name: "2.0.0",
+        released_at: "2026-11-01T00:00:00Z",
+        changelog_i18n: null,
+        state: "approved",
+        variants_are_user_choice: 0,
+      },
+    ];
+    const variants: Array<PublishVariantRow> = [
+      {
+        release_id: 1,
+        sha256: SHA_POPULAR,
+        size_bytes: 1000,
+        abis: '["arm64-v8a"]',
+        min_sdk: 26,
+        target_sdk: 35,
+        label_i18n: '{"en":"Standard"}',
+        note_i18n: null,
+        upstream_url: "https://example.org/popular.apk",
+      },
+    ];
+    const completions: Array<PublishCompletionRow> = [
+      { sha256: SHA_POPULAR, utc_day: "2026-12-03", intent: "install", n: 12 },
+    ];
+
+    const doc = buildStatsDocument({
+      catalog,
+      releases,
+      variants,
+      completions,
+      generatedAt: "2026-12-05T12:00:00Z",
+      warmByPackage: new Map([["org.example.popular", false]]),
+    });
+
+    expect(doc.generatedAt).toBe("2026-12-05T12:00:00Z");
+    expect(doc.window7d).toEqual({
+      startUtcDay: "2026-11-28",
+      endUtcDay: "2026-12-04",
+    });
+    expect(doc.weeks[11]).toBe("2026-11-30");
+    expect(doc.rows[0]?.installs7d).toBe(12);
+    expect(doc.rows[0]?.isWarm).toBe(false);
+    expect(doc.rows[0]?.variants[0]?.label).toBe("Standard");
   });
 });
 
