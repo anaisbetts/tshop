@@ -5,16 +5,15 @@ import {
   analyticsCorsPreflightResponse,
   corsPreflightResponse,
   jsonResponse,
-  methodNotAllowedResponse,
 } from "./http";
 import { handleInstallFailureRequest } from "./routes/analytics";
 import { handleApkRequest } from "./routes/apk";
 import { handlePublicCrashReport } from "./routes/crash-reports";
+import { handleHealthRequest } from "./routes/health";
 import { handleStaticRequest } from "./routes/static";
 import { handleStatsJsonRequest } from "./stats-cache";
 import type { Env } from "./types";
 
-const SERVICE_NAME = "tshop-dev-server";
 const HEALTH_PATH = "/health";
 const CURRENT_CLIENT_APK_PATH = "/tshop.apk";
 const APK_PREFIX = "/apk/";
@@ -67,7 +66,7 @@ export default {
 
     switch (route) {
       case "health":
-        return handleHealthRequest(request);
+        return handleHealthRequest(request, env);
       case "apk":
         return handleApkRequest(request, env, ctx);
       case "analytics":
@@ -87,21 +86,6 @@ export default {
     }
   },
 } satisfies ExportedHandler<Env>;
-
-function handleHealthRequest(request: Request): Response {
-  if (request.method === "HEAD") {
-    const response = jsonResponse({ ok: true, service: SERVICE_NAME }, 200, {
-      "Cache-Control": "no-store",
-    });
-    return new Response(null, { status: 200, headers: response.headers });
-  }
-  if (request.method !== "GET") {
-    return methodNotAllowedResponse();
-  }
-  return jsonResponse({ ok: true, service: SERVICE_NAME }, 200, {
-    "Cache-Control": "no-store",
-  });
-}
 
 function classifyRoute(pathname: string): RouteKind {
   if (pathname === HEALTH_PATH) {

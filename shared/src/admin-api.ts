@@ -176,6 +176,7 @@ export type AuthKind =
   | "cli_token"
   | "job_token"
   | "ci_client_release"
+  | "catalog_sync"
   | "dev";
 
 export interface AuthExchangeRequest {
@@ -1314,9 +1315,10 @@ export interface CatalogRestoreRequest {
   formatVersion: 1;
   force?: boolean;
   includeSettings?: boolean;
+  catalogOnly?: boolean;
   reason?: string;
   catalogTables: Partial<Record<DumpCatalogTableName, Array<JsonObject>>>;
-  analyticsTables: Partial<Record<DumpAnalyticsTableName, Array<JsonObject>>>;
+  analyticsTables?: Partial<Record<DumpAnalyticsTableName, Array<JsonObject>>>;
 }
 
 export interface CatalogRestoreResponse {
@@ -1324,6 +1326,7 @@ export interface CatalogRestoreResponse {
   restoredAt: string;
   replacedExisting: boolean;
   settingsRestored: boolean;
+  catalogOnly: boolean;
   tableCounts: Record<string, number>;
   currentClientSynced: boolean;
 }

@@ -1169,12 +1169,21 @@ async function handleMockRequest(
 
   if (path === "/api/admin/restore" && method === "POST") {
     const body = (await request.json()) as CatalogRestoreRequest;
+    if (body.catalogOnly === true && body.includeSettings === true) {
+      return errJson(
+        "validation_failed",
+        'Field "catalogOnly" cannot be combined with "includeSettings": true.',
+        400,
+      );
+    }
     const hasExisting =
-      state.apps.size > 0 ||
-      state.clientReleases.size > 0 ||
-      state.capabilityTags.size > 0 ||
-      state.completions.length > 0 ||
-      state.installFailures.length > 0;
+      body.catalogOnly === true
+        ? state.apps.size > 0 || state.capabilityTags.size > 0
+        : state.apps.size > 0 ||
+          state.clientReleases.size > 0 ||
+          state.capabilityTags.size > 0 ||
+          state.completions.length > 0 ||
+          state.installFailures.length > 0;
     if (hasExisting && body.force !== true) {
       return errJson(
         "conflict",
@@ -2307,33 +2316,36 @@ function applyMockRestore(
     state.assets.set(pkg, list);
   }
 
-  state.clientReleases.clear();
+  const catalogOnly = body.catalogOnly === true;
   let currentClientSynced = false;
-  for (const row of body.catalogTables.client_releases ?? []) {
-    const versionCode = Number(row.version_code);
-    const isCurrent = Number(row.is_current) === 1;
-    if (isCurrent) {
-      currentClientSynced = true;
+  if (!catalogOnly) {
+    state.clientReleases.clear();
+    for (const row of body.catalogTables.client_releases ?? []) {
+      const versionCode = Number(row.version_code);
+      const isCurrent = Number(row.is_current) === 1;
+      if (isCurrent) {
+        currentClientSynced = true;
+      }
+      state.clientReleases.set(versionCode, {
+        id: Number(row.id),
+        versionCode,
+        versionName: String(row.version_name),
+        releasedAt: String(row.released_at),
+        changelog: JSON.parse(
+          String(row.changelog_i18n),
+        ) as AdminClientRelease["changelog"],
+        sha256: String(row.sha256),
+        sizeBytes: Number(row.size_bytes),
+        minSdk: Number(row.min_sdk),
+        upstreamUrl: String(row.upstream_url),
+        r2Key: String(row.r2_key),
+        isCurrent,
+        minSupportedVersionCode: Number(row.min_supported_version_code),
+      });
     }
-    state.clientReleases.set(versionCode, {
-      id: Number(row.id),
-      versionCode,
-      versionName: String(row.version_name),
-      releasedAt: String(row.released_at),
-      changelog: JSON.parse(
-        String(row.changelog_i18n),
-      ) as AdminClientRelease["changelog"],
-      sha256: String(row.sha256),
-      sizeBytes: Number(row.size_bytes),
-      minSdk: Number(row.min_sdk),
-      upstreamUrl: String(row.upstream_url),
-      r2Key: String(row.r2_key),
-      isCurrent,
-      minSupportedVersionCode: Number(row.min_supported_version_code),
-    });
   }
 
-  const settingsRestored = body.includeSettings === true;
+  const settingsRestored = !catalogOnly && body.includeSettings === true;
   if (settingsRestored) {
     const runtimeRow = (body.catalogTables.store_settings ?? []).find(
       (row) => row.key === "runtime",
@@ -2358,33 +2370,37 @@ function applyMockRestore(
     }
   }
 
-  state.completions = (body.analyticsTables.completions ?? []).map((row) => ({
-    sha256: String(row.sha256),
-    utc_day: String(row.utc_day),
-    intent: String(row.intent) as PublishCompletionRow["intent"],
-    n: Number(row.n),
-  }));
+  if (!catalogOnly) {
+    state.completions = (body.analyticsTables?.completions ?? []).map(
+      (row) => ({
+        sha256: String(row.sha256),
+        utc_day: String(row.utc_day),
+        intent: String(row.intent) as PublishCompletionRow["intent"],
+        n: Number(row.n),
+      }),
+    );
 
-  state.installFailures = (body.analyticsTables.install_failures ?? []).map(
-    (row) => ({
-      package_name: String(row.package_name),
-      sha256: String(row.sha256 ?? ""),
-      utc_day: String(row.utc_day),
-      intent: String(row.intent) as PublishInstallFailureRow["intent"],
-      reason: String(row.reason) as PublishInstallFailureRow["reason"],
-      android_release: String(row.android_release ?? ""),
-      sdk_int: Number(row.sdk_int ?? 0),
-      build_info: String(row.build_info ?? ""),
-      n: Number(row.n),
-    }),
-  );
+    state.installFailures = (body.analyticsTables?.install_failures ?? []).map(
+      (row) => ({
+        package_name: String(row.package_name),
+        sha256: String(row.sha256 ?? ""),
+        utc_day: String(row.utc_day),
+        intent: String(row.intent) as PublishInstallFailureRow["intent"],
+        reason: String(row.reason) as PublishInstallFailureRow["reason"],
+        android_release: String(row.android_release ?? ""),
+        sdk_int: Number(row.sdk_int ?? 0),
+        build_info: String(row.build_info ?? ""),
+        n: Number(row.n),
+      }),
+    );
+  }
 
   pushAudit(
     state,
     actor,
     "store.restore",
     "catalog",
-    "full",
+    catalogOnly ? "catalog-only" : "full",
     body.reason ?? null,
   );
 
@@ -2396,10 +2412,16 @@ function applyMockRestore(
     releases: (body.catalogTables.releases ?? []).length,
     release_variants: (body.catalogTables.release_variants ?? []).length,
     app_assets: (body.catalogTables.app_assets ?? []).length,
-    client_releases: (body.catalogTables.client_releases ?? []).length,
-    completions: (body.analyticsTables.completions ?? []).length,
-    install_failures: (body.analyticsTables.install_failures ?? []).length,
   };
+  if (!catalogOnly) {
+    tableCounts.client_releases = (
+      body.catalogTables.client_releases ?? []
+    ).length;
+    tableCounts.completions = (body.analyticsTables?.completions ?? []).length;
+    tableCounts.install_failures = (
+      body.analyticsTables?.install_failures ?? []
+    ).length;
+  }
   if (settingsRestored) {
     tableCounts.store_settings = (
       body.catalogTables.store_settings ?? []
@@ -2411,6 +2433,7 @@ function applyMockRestore(
     restoredAt: new Date().toISOString(),
     replacedExisting,
     settingsRestored,
+    catalogOnly,
     currentClientSynced,
     tableCounts,
   };

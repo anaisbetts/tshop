@@ -121,6 +121,19 @@ export async function handleAdminRequest(
     return dispatchPublishRoute(pathname, request, env, authResult.auth);
   }
 
+  if (isApkUploadScopedPath(pathname)) {
+    const authResult = await authenticateRequest(
+      request,
+      env,
+      "apk_upload",
+      ctx,
+    );
+    if (!authResult.ok) {
+      return authResult.response;
+    }
+    return dispatchApkUploadRoute(pathname, request, env);
+  }
+
   if (isClientReleaseScopedPath(pathname)) {
     const authResult = await authenticateRequest(
       request,
@@ -132,6 +145,19 @@ export async function handleAdminRequest(
       return authResult.response;
     }
     return dispatchClientReleaseRoute(pathname, request, env, authResult.auth);
+  }
+
+  if (isCatalogSyncScopedPath(pathname)) {
+    const authResult = await authenticateRequest(
+      request,
+      env,
+      "catalog_sync",
+      ctx,
+    );
+    if (!authResult.ok) {
+      return authResult.response;
+    }
+    return dispatchCatalogSyncRoute(pathname, request, env, authResult.auth);
   }
 
   if (pathname.startsWith(ADMIN_API_PREFIX)) {
@@ -156,20 +182,35 @@ function isPublishScopedPath(pathname: string): boolean {
   );
 }
 
-function isClientReleaseScopedPath(pathname: string): boolean {
+function isApkUploadScopedPath(pathname: string): boolean {
   return (
     pathname === ADMIN_PATHS.UPLOAD_APK_INIT ||
-    pathname.startsWith(UPLOAD_APK_PREFIX) ||
+    pathname.startsWith(UPLOAD_APK_PREFIX)
+  );
+}
+
+function isClientReleaseScopedPath(pathname: string): boolean {
+  return (
     pathname === ADMIN_PATHS.CLIENT_RELEASES ||
     pathname.startsWith(CLIENT_RELEASES_PREFIX)
   );
 }
 
-async function dispatchClientReleaseRoute(
+function isCatalogSyncScopedPath(pathname: string): boolean {
+  return (
+    pathname === ADMIN_PATHS.DUMP ||
+    pathname === ADMIN_PATHS.DUMP_ASSET ||
+    pathname.startsWith(DUMP_APK_PREFIX) ||
+    pathname === ADMIN_PATHS.RESTORE_CHECK_BLOBS ||
+    pathname === ADMIN_PATHS.RESTORE ||
+    pathname === ADMIN_PATHS.UPLOAD_ASSET
+  );
+}
+
+async function dispatchApkUploadRoute(
   pathname: string,
   request: Request,
   env: AdminEnv,
-  auth: AuthContext,
 ): Promise<Response> {
   if (pathname === ADMIN_PATHS.UPLOAD_APK_INIT) {
     return handleUploadApkInit(request, env);
@@ -183,6 +224,15 @@ async function dispatchClientReleaseRoute(
     );
   }
 
+  return adminError("not_found", `Route "${pathname}" not found.`, 404);
+}
+
+async function dispatchClientReleaseRoute(
+  pathname: string,
+  request: Request,
+  env: AdminEnv,
+  auth: AuthContext,
+): Promise<Response> {
   if (pathname === ADMIN_PATHS.CLIENT_RELEASES) {
     return handleClientReleasesCollection(request, env, auth);
   }
@@ -200,6 +250,46 @@ async function dispatchClientReleaseRoute(
       }
       return handleSetCurrentClientRelease(request, env, auth, versionCode);
     }
+  }
+
+  return adminError("not_found", `Route "${pathname}" not found.`, 404);
+}
+
+async function dispatchCatalogSyncRoute(
+  pathname: string,
+  request: Request,
+  env: AdminEnv,
+  auth: AuthContext,
+): Promise<Response> {
+  if (pathname === ADMIN_PATHS.DUMP) {
+    return handleCatalogDump(request, env);
+  }
+
+  if (pathname === ADMIN_PATHS.DUMP_ASSET) {
+    return handleDumpAsset(request, env);
+  }
+
+  if (pathname.startsWith(DUMP_APK_PREFIX)) {
+    const rawSha256 = pathname.slice(DUMP_APK_PREFIX.length);
+    if (!rawSha256.includes("/")) {
+      const sha256 = decodePathSegment(rawSha256);
+      if (sha256 === null || sha256.length === 0) {
+        return adminError("bad_request", "Malformed APK sha256 in path.", 400);
+      }
+      return handleDumpApk(request, env, sha256);
+    }
+  }
+
+  if (pathname === ADMIN_PATHS.RESTORE_CHECK_BLOBS) {
+    return handleRestoreCheckBlobs(request, env);
+  }
+
+  if (pathname === ADMIN_PATHS.RESTORE) {
+    return handleCatalogRestore(request, env, auth);
+  }
+
+  if (pathname === ADMIN_PATHS.UPLOAD_ASSET) {
+    return handleUploadAsset(request, env);
   }
 
   return adminError("not_found", `Route "${pathname}" not found.`, 404);
@@ -295,10 +385,6 @@ async function dispatchAdminRoute(
     );
   }
 
-  if (pathname === ADMIN_PATHS.UPLOAD_ASSET) {
-    return handleUploadAsset(request, env);
-  }
-
   if (pathname === ADMIN_PATHS.CATEGORIES) {
     return handleCategoriesCollection(request, env, auth);
   }
@@ -366,33 +452,6 @@ async function dispatchAdminRoute(
       }
       return handleCrashReportItem(request, env, auth, crashReportId);
     }
-  }
-
-  if (pathname === ADMIN_PATHS.DUMP) {
-    return handleCatalogDump(request, env);
-  }
-
-  if (pathname === ADMIN_PATHS.DUMP_ASSET) {
-    return handleDumpAsset(request, env);
-  }
-
-  if (pathname.startsWith(DUMP_APK_PREFIX)) {
-    const rawSha256 = pathname.slice(DUMP_APK_PREFIX.length);
-    if (!rawSha256.includes("/")) {
-      const sha256 = decodePathSegment(rawSha256);
-      if (sha256 === null || sha256.length === 0) {
-        return adminError("bad_request", "Malformed APK sha256 in path.", 400);
-      }
-      return handleDumpApk(request, env, sha256);
-    }
-  }
-
-  if (pathname === ADMIN_PATHS.RESTORE_CHECK_BLOBS) {
-    return handleRestoreCheckBlobs(request, env);
-  }
-
-  if (pathname === ADMIN_PATHS.RESTORE) {
-    return handleCatalogRestore(request, env, auth);
   }
 
   if (pathname.startsWith(ALERTS_PREFIX)) {

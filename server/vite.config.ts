@@ -18,6 +18,8 @@ export default defineConfig({
       ".seed-cache/**",
       ".staging-bundle/**",
       ".staging-assets/**",
+      ".prod-bundle/**",
+      ".prod-assets/**",
       ".void-wrangler.jsonc",
       "bun.lock",
     ],
@@ -41,6 +43,8 @@ export default defineConfig({
       "**/.seed-cache/**",
       "**/.staging-bundle/**",
       "**/.staging-assets/**",
+      "**/.prod-bundle/**",
+      "**/.prod-assets/**",
     ],
     options: {
       typeAware: true,

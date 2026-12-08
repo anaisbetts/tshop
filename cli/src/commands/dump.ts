@@ -77,12 +77,14 @@ interface RestoreSummary {
   dumpDir: string;
   targetUrl: string;
   includeSettings: boolean;
+  catalogOnly: boolean;
   force: boolean;
   blobs: {
     total: number;
     uploaded: number;
     skippedExisting: number;
     skippedMissingInDump: number;
+    skippedClientOnlyApks: number;
     bytesUploaded: number;
   };
   restore: CatalogRestoreResponse | null;
@@ -385,6 +387,7 @@ export async function handleStoreRestore(
   const parsed = parseCommandArgs(argv, {
     force: { type: "boolean" },
     "include-settings": { type: "boolean" },
+    "catalog-only": { type: "boolean" },
     verify: { type: "boolean" },
     concurrency: { type: "string" },
     "dry-run": { type: "boolean" },
@@ -395,25 +398,47 @@ export async function handleStoreRestore(
   const dumpDir = resolve(ctx.cwd, rawDumpDir);
   const force = parsed.booleans.force;
   const includeSettings = parsed.booleans["include-settings"];
+  const catalogOnly = parsed.booleans["catalog-only"];
   const verify = parsed.booleans.verify;
   const dryRun = parsed.booleans["dry-run"];
   const reason = parsed.strings.reason?.trim() || undefined;
   const concurrency = parseConcurrency(parsed.strings.concurrency);
+
+  if (catalogOnly && includeSettings) {
+    throw new CliUsageError(
+      "Cannot combine --catalog-only with --include-settings.",
+    );
+  }
 
   const manifest = await readAndValidateManifest(dumpDir);
   const catalogFile = await readTablesFile(
     join(dumpDir, CATALOG_FILENAME),
     DUMP_CATALOG_TABLES,
   );
-  const analyticsFile = await readTablesFile(
-    join(dumpDir, ANALYTICS_FILENAME),
-    DUMP_ANALYTICS_TABLES,
-  );
+  const analyticsFile = catalogOnly
+    ? null
+    : await readTablesFile(
+        join(dumpDir, ANALYTICS_FILENAME),
+        DUMP_ANALYTICS_TABLES,
+      );
+
+  const releaseVariantApkKeys = catalogOnly
+    ? collectReleaseVariantApkKeys(catalogFile.tables.release_variants ?? [])
+    : null;
 
   const localBlobs: Array<LocalRestoreBlob> = [];
   let skippedMissingInDump = 0;
+  let skippedClientOnlyApks = 0;
 
   for (const entry of manifest.blobs) {
+    if (
+      releaseVariantApkKeys !== null &&
+      entry.kind === "apk" &&
+      !releaseVariantApkKeys.has(entry.r2Key.toLowerCase())
+    ) {
+      skippedClientOnlyApks++;
+      continue;
+    }
     if (!entry.exists || entry.sizeBytes === null) {
       skippedMissingInDump++;
       continue;
@@ -487,20 +512,31 @@ export async function handleStoreRestore(
       );
     });
 
-    logProgress(ctx, "Applying D1 catalog and analytics restore...");
+    logProgress(
+      ctx,
+      catalogOnly
+        ? "Applying catalog-only D1 restore (preserving client releases, settings, and analytics)..."
+        : "Applying D1 catalog and analytics restore...",
+    );
     const catalogTables = pickTypedTables(
       catalogFile.tables,
-      DUMP_CATALOG_TABLES,
+      catalogOnly
+        ? DUMP_CATALOG_TABLES.filter(
+            (table) =>
+              table !== "client_releases" && table !== "store_settings",
+          )
+        : DUMP_CATALOG_TABLES,
     );
-    const analyticsTables = pickTypedTables(
-      analyticsFile.tables,
-      DUMP_ANALYTICS_TABLES,
-    );
+    const analyticsTables =
+      catalogOnly || analyticsFile === null
+        ? {}
+        : pickTypedTables(analyticsFile.tables, DUMP_ANALYTICS_TABLES);
 
     restoreResponse = await client.restoreCatalog({
       formatVersion: DUMP_FORMAT_VERSION,
       force,
-      includeSettings,
+      includeSettings: catalogOnly ? false : includeSettings,
+      catalogOnly,
       reason,
       catalogTables,
       analyticsTables,
@@ -511,13 +547,15 @@ export async function handleStoreRestore(
     dryRun,
     dumpDir,
     targetUrl: client.baseUrl,
-    includeSettings,
+    includeSettings: catalogOnly ? false : includeSettings,
+    catalogOnly,
     force,
     blobs: {
-      total: manifest.blobs.length,
+      total: localBlobs.length + skippedMissingInDump,
       uploaded: toUpload.length,
       skippedExisting,
       skippedMissingInDump,
+      skippedClientOnlyApks,
       bytesUploaded: bytesToUpload,
     },
     restore: restoreResponse,
@@ -529,18 +567,31 @@ export async function handleStoreRestore(
       `${verb}: ${res.dumpDir} -> ${res.targetUrl}`,
       `Blobs:    ${res.blobs.uploaded} ${res.dryRun ? "to upload" : "uploaded"} (${formatBytes(res.blobs.bytesUploaded)}), ${res.blobs.skippedExisting} already present`,
     ];
+    if (res.blobs.skippedClientOnlyApks > 0) {
+      lines.push(
+        `Filtered: ${res.blobs.skippedClientOnlyApks} client-only APK blob(s) skipped (--catalog-only)`,
+      );
+    }
     if (res.blobs.skippedMissingInDump > 0) {
       lines.push(
         `Skipped:  ${res.blobs.skippedMissingInDump} blob(s) marked missing in dump manifest`,
       );
     }
     if (res.restore !== null) {
-      lines.push(
-        `Catalog:  ${res.restore.tableCounts.apps ?? 0} app(s), ${res.restore.tableCounts.releases ?? 0} release(s), ${res.restore.tableCounts.app_assets ?? 0} asset(s), ${res.restore.tableCounts.completions ?? 0} completion row(s)`,
-        `Settings: ${res.restore.settingsRestored ? "restored" : "preserved (pass --include-settings to overwrite)"}`,
-        `Client:   ${res.restore.currentClientSynced ? "client/current.json synced" : "no current client release"}`,
-        'Next:     Run "tshop publish" to compile and sign pointer.json / catalog.json.',
-      );
+      if (res.catalogOnly) {
+        lines.push(
+          `Catalog:  ${res.restore.tableCounts.apps ?? 0} app(s), ${res.restore.tableCounts.releases ?? 0} release(s), ${res.restore.tableCounts.app_assets ?? 0} asset(s)`,
+          "Mode:     catalog-only (client_releases, store_settings, and analytics preserved)",
+          'Next:     Run "tshop publish" to compile and sign pointer.json / catalog.json.',
+        );
+      } else {
+        lines.push(
+          `Catalog:  ${res.restore.tableCounts.apps ?? 0} app(s), ${res.restore.tableCounts.releases ?? 0} release(s), ${res.restore.tableCounts.app_assets ?? 0} asset(s), ${res.restore.tableCounts.completions ?? 0} completion row(s)`,
+          `Settings: ${res.restore.settingsRestored ? "restored" : "preserved (pass --include-settings to overwrite)"}`,
+          `Client:   ${res.restore.currentClientSynced ? "client/current.json synced" : "no current client release"}`,
+          'Next:     Run "tshop publish" to compile and sign pointer.json / catalog.json.',
+        );
+      }
     }
     return lines;
   });
@@ -1168,6 +1219,25 @@ function pickTypedTables<K extends string>(
     result[key] = source[key] ?? [];
   }
   return result;
+}
+
+function collectReleaseVariantApkKeys(
+  releaseVariants: ReadonlyArray<JsonObject>,
+): Set<string> {
+  const keys = new Set<string>();
+  for (const row of releaseVariants) {
+    if (Number(row.r2_present) !== 1) {
+      continue;
+    }
+    if (typeof row.sha256 !== "string") {
+      continue;
+    }
+    const sha = row.sha256.trim().toLowerCase();
+    if (isValidSha256(sha)) {
+      keys.add(`${sha}.apk`);
+    }
+  }
+  return keys;
 }
 
 function isDumpBlobKind(value: unknown): value is DumpBlobKind {

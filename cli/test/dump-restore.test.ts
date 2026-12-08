@@ -509,6 +509,138 @@ describe("tshop store dump & restore CLI commands", () => {
     expect(target.state.requests).toHaveLength(0);
   });
 
+  it("supports --catalog-only restore, skipping client-only APKs and preserving target client releases, settings, and analytics", async () => {
+    const source = createMockAdminHarness({ cliToken: TEST_TOKEN });
+    seedSampleCatalog(source.state);
+    source.state.settings.normalApkBaseUrl = "https://staging.tshop.dev/apk";
+
+    const dumpDir = join(tempDir, "dump-for-catalog-only");
+    const dumpRes = await runCliCapture(
+      [
+        "--json",
+        "--url",
+        SOURCE_URL,
+        "--token",
+        TEST_TOKEN,
+        "store",
+        "dump",
+        dumpDir,
+      ],
+      { fetch: source.fetchFn, configDir: join(tempDir, "cfg"), env: {} },
+    );
+    expect(dumpRes.exitCode).toBe(0);
+
+    // Seed target prod with its own client release, settings, and analytics.
+    const target = createMockAdminHarness({ cliToken: TEST_TOKEN });
+    const prodClientSha = "f".repeat(64);
+    target.state.settings.normalApkBaseUrl = "https://tshop.dev/apk";
+    target.state.clientReleases.set(500, {
+      id: 99,
+      versionCode: 500,
+      versionName: "0.4.0",
+      releasedAt: "2026-12-08T00:00:00.000Z",
+      changelog: { en: ["Prod client"] },
+      sha256: prodClientSha,
+      sizeBytes: 1234,
+      minSdk: 28,
+      upstreamUrl:
+        "https://github.com/anaisbetts/tshop/releases/download/v0.4.0/tshop-v0.4.0.apk",
+      r2Key: `${prodClientSha}.apk`,
+      isCurrent: true,
+      minSupportedVersionCode: 400,
+    });
+    target.state.completions.push({
+      sha256: prodClientSha,
+      utc_day: "2026-12-08",
+      intent: "install",
+      n: 777,
+    });
+
+    // Reject combining --catalog-only with --include-settings.
+    const badCombo = await runCliCapture(
+      [
+        "--json",
+        "--url",
+        TARGET_URL,
+        "--token",
+        TEST_TOKEN,
+        "store",
+        "restore",
+        dumpDir,
+        "--force",
+        "--catalog-only",
+        "--include-settings",
+      ],
+      { fetch: target.fetchFn, configDir: join(tempDir, "cfg"), env: {} },
+    );
+    expect(badCombo.exitCode).toBe(2);
+
+    // Run catalog-only restore.
+    const restoreRes = await runCliCapture(
+      [
+        "--json",
+        "--url",
+        TARGET_URL,
+        "--token",
+        TEST_TOKEN,
+        "store",
+        "restore",
+        dumpDir,
+        "--force",
+        "--catalog-only",
+        "--reason",
+        "Sync staging catalog",
+      ],
+      { fetch: target.fetchFn, configDir: join(tempDir, "cfg"), env: {} },
+    );
+    expect(restoreRes.exitCode).toBe(0);
+
+    const summary = JSON.parse(restoreRes.stdout) as {
+      catalogOnly: boolean;
+      blobs: {
+        total: number;
+        uploaded: number;
+        skippedClientOnlyApks: number;
+      };
+      restore: {
+        ok: true;
+        catalogOnly: boolean;
+        settingsRestored: boolean;
+        currentClientSynced: boolean;
+      };
+    };
+    expect(summary.catalogOnly).toBe(true);
+    // 7 blobs total in dump -> 1 client-only APK skipped -> 6 uploaded (1 app APK + 3 art + 2 raw).
+    expect(summary.blobs.total).toBe(6);
+    expect(summary.blobs.uploaded).toBe(6);
+    expect(summary.blobs.skippedClientOnlyApks).toBe(1);
+    expect(summary.restore.catalogOnly).toBe(true);
+    expect(summary.restore.settingsRestored).toBe(false);
+    expect(summary.restore.currentClientSynced).toBe(false);
+
+    // Staging client APK was NOT uploaded to prod R2; app APK WAS uploaded.
+    expect(target.state.apks.has(`${CLIENT_APK_SHA}.apk`)).toBe(false);
+    expect(target.state.apks.get(`${APK_V1_SHA}.apk`)).toEqual(APK_V1_BYTES);
+
+    // Target catalog apps updated, while prod client release, settings, and analytics remained untouched.
+    expect(target.state.apps.get("org.example.emu")?.approvedReleaseId).toBe(
+      10,
+    );
+    expect(target.state.clientReleases.get(500)?.sha256).toBe(prodClientSha);
+    expect(target.state.clientReleases.size).toBe(1);
+    expect(target.state.settings.normalApkBaseUrl).toBe(
+      "https://tshop.dev/apk",
+    );
+    expect(target.state.completions).toEqual([
+      {
+        sha256: prodClientSha,
+        utc_day: "2026-12-08",
+        intent: "install",
+        n: 777,
+      },
+    ]);
+  });
+
   it("prints help documentation for store dump and store restore", async () => {
     const dumpHelp = await runCliCapture(["store", "dump", "--help"], {
       configDir: join(tempDir, "cfg"),
@@ -525,6 +657,7 @@ describe("tshop store dump & restore CLI commands", () => {
     expect(restoreHelp.exitCode).toBe(0);
     expect(restoreHelp.stdout).toContain("tshop store restore");
     expect(restoreHelp.stdout).toContain("--include-settings");
+    expect(restoreHelp.stdout).toContain("--catalog-only");
   });
 });
 

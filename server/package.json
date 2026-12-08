@@ -6,8 +6,10 @@
   "scripts": {
     "dev": "vp dev --host 0.0.0.0 --port 8787",
     "build": "vp build",
-    "build:staging": "bun run build && bun run scripts/assemble-staging-assets.ts",
+    "build:staging": "bun run build && bun run scripts/assemble-assets.ts --target staging",
+    "build:prod": "bun run build && bun run scripts/assemble-assets.ts --target prod",
     "deploy:staging": "bun run build:staging && wrangler deploy --config wrangler.staging.jsonc",
+    "deploy:prod": "bun run build:prod && wrangler deploy --config wrangler.prod.jsonc",
     "prepare:void": "vp exec void prepare",
     "check": "vp check",
     "fmt": "vp fmt",
@@ -16,6 +18,7 @@
     "test": "vp test run",
     "db:migrate": "bun run prepare:void && wrangler d1 migrations apply tshop-catalog --local --config .void-wrangler.jsonc && wrangler d1 migrations apply tshop-analytics --local --config .void-wrangler.jsonc",
     "db:migrate:staging": "wrangler d1 migrations apply tshop-catalog-staging --remote --config wrangler.staging.jsonc && wrangler d1 migrations apply tshop-analytics-staging --remote --config wrangler.staging.jsonc",
+    "db:migrate:prod": "wrangler d1 migrations apply tshop-catalog-prod --remote --config wrangler.prod.jsonc && wrangler d1 migrations apply tshop-analytics-prod --remote --config wrangler.prod.jsonc",
     "seed": "bun run scripts/seed.ts"
   },
   "dependencies": {

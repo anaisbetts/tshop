@@ -34,6 +34,7 @@ const CLI_TOKEN_PREFIX = "tshop_cli_";
 const AUTH_CODE_PREFIX = "tshop_code_";
 const DEV_ACTOR = "dev@localhost";
 const CI_CLIENT_RELEASE_ACTOR = "ci:client-release";
+const CATALOG_SYNC_ACTOR = "sync:catalog";
 const MAX_STATE_LENGTH = 512;
 const MAX_LABEL_LENGTH = 128;
 
@@ -102,7 +103,13 @@ WHERE token_hash = ?
   AND token_expires_at > ?
 LIMIT 1`;
 
-export type AuthScope = "admin" | "client_release" | "publish" | "auth";
+export type AuthScope =
+  | "admin"
+  | "client_release"
+  | "apk_upload"
+  | "catalog_sync"
+  | "publish"
+  | "auth";
 
 export interface AuthContext {
   actor: string;
@@ -540,6 +547,7 @@ async function authenticateBearerToken(
   ) {
     switch (scope) {
       case "client_release":
+      case "apk_upload":
       case "publish":
       case "auth":
         return {
@@ -551,11 +559,45 @@ async function authenticateBearerToken(
           },
         };
       case "admin":
+      case "catalog_sync":
         return {
           ok: false,
           response: adminError(
             "forbidden",
-            "CI client release tokens are not permitted on general admin endpoints.",
+            "CI client release tokens are not permitted on general admin or catalog sync endpoints.",
+            403,
+          ),
+        };
+      default:
+        return assertNever(scope);
+    }
+  }
+
+  const configuredSyncToken = env.CATALOG_SYNC_TOKEN?.trim() ?? "";
+  if (
+    configuredSyncToken.length > 0 &&
+    constantTimeHexEqual(tokenHash, sha256Hex(configuredSyncToken))
+  ) {
+    switch (scope) {
+      case "catalog_sync":
+      case "apk_upload":
+      case "publish":
+      case "auth":
+        return {
+          ok: true,
+          auth: {
+            actor: CATALOG_SYNC_ACTOR,
+            authKind: "catalog_sync",
+            expiresAt: null,
+          },
+        };
+      case "admin":
+      case "client_release":
+        return {
+          ok: false,
+          response: adminError(
+            "forbidden",
+            "Catalog sync tokens are not permitted on general admin or client release endpoints.",
             403,
           ),
         };
@@ -584,6 +626,8 @@ async function authenticateBearerToken(
         };
       case "admin":
       case "client_release":
+      case "apk_upload":
+      case "catalog_sync":
         return {
           ok: false,
           response: adminError(

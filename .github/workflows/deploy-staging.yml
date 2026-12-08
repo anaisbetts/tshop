@@ -181,19 +181,24 @@ jobs:
       - name: Build staging server and assemble assets
         run: |
           bun run --cwd server build
-          bun run --cwd server scripts/assemble-staging-assets.ts --require-demo
+          bun run --cwd server scripts/assemble-assets.ts --target staging --require-demo
 
       - name: Deploy staging Worker
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        run: bun run --cwd server -- wrangler deploy --config wrangler.staging.jsonc
+        run: |
+          deployed_at="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          bun run --cwd server -- wrangler deploy \
+            --config wrangler.staging.jsonc \
+            --var "TSHOP_COMMIT:${GITHUB_SHA}" \
+            --var "TSHOP_DEPLOYED_AT:${deployed_at}"
 
       - name: Smoke check staging.tshop.dev
         run: |
           for attempt in 1 2 3 4 5; do
             body="$(curl -fsS https://staging.tshop.dev/health || true)"
-            if [[ "$body" == *'"ok":true'* ]]; then
+            if [[ "$body" == *'"ok":true'* && "$body" == *'"env":"staging"'* && "$body" == *"\"commit\":\"${GITHUB_SHA}\""* ]]; then
               echo "Staging health check passed: $body"
               break
             fi

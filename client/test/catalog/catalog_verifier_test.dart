@@ -181,6 +181,7 @@ void main() {
       final releaseKeys = defaultTrustedCatalogKeys(isReleaseMode: true);
       expect(releaseKeys.containsKey(devSigningKeyId), isFalse);
       expect(releaseKeys.containsKey(stagingSigningKeyId), isFalse);
+      expect(releaseKeys[releaseSigningKeyId], releaseSigningPublicKeyBase64);
     });
 
     test('isolates trusted keys strictly per release channel', () async {
@@ -198,9 +199,12 @@ void main() {
       expect(stagingKeys, <String, String>{
         stagingSigningKeyId: stagingSigningPublicKeyBase64,
       });
-      expect(releaseKeys, isEmpty);
+      expect(releaseKeys, <String, String>{
+        releaseSigningKeyId: releaseSigningPublicKeyBase64,
+      });
+      expect(base64Decode(releaseSigningPublicKeyBase64), hasLength(32));
 
-      // Staging verifier must reject pointers signed by the dev key.
+      // Staging and release verifiers must reject pointers signed by the dev key.
       final devKeyPair = await Ed25519().newKeyPairFromSeed(
         base64Decode(_devSeedBase64),
       );
@@ -223,15 +227,27 @@ void main() {
         ),
       );
 
+      final releaseVerifier = CatalogVerifier(trustedKeys: releaseKeys);
+      await expectLater(
+        releaseVerifier.verifyPointer(devPointer),
+        throwsA(
+          isA<CatalogVerificationException>().having(
+            (e) => e.failure,
+            'failure',
+            CatalogVerificationFailure.unknownKeyId,
+          ),
+        ),
+      );
+
       // Extra build-time keys merge cleanly for rotation.
       final rotatedKeys = defaultTrustedCatalogKeys(
-        channel: TshopChannel.staging,
+        channel: TshopChannel.release,
         extraKeys: const <String, String>{
-          'tshop-staging-next': 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=',
+          'tshop-prod-next': 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=',
         },
       );
-      expect(rotatedKeys.containsKey(stagingSigningKeyId), isTrue);
-      expect(rotatedKeys.containsKey('tshop-staging-next'), isTrue);
+      expect(rotatedKeys.containsKey(releaseSigningKeyId), isTrue);
+      expect(rotatedKeys.containsKey('tshop-prod-next'), isTrue);
     });
 
     test('rejects anti-downgrade older generatedAt but allows equal', () async {

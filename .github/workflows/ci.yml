@@ -54,6 +54,7 @@ jobs:
               - '.github/workflows/ci.yml'
               - '.github/workflows/server.yml'
               - '.github/workflows/deploy-staging.yml'
+              - '.github/workflows/deploy-production.yml'
             client:
               - 'package.json'
               - 'client/**'
@@ -62,6 +63,8 @@ jobs:
               - '.github/workflows/ci.yml'
               - '.github/workflows/client.yml'
               - '.github/workflows/deploy-staging.yml'
+              - '.github/workflows/deploy-production.yml'
+              - '.github/workflows/release-client.yml'
             client_android:
               - 'package.json'
               - 'client/android/**'
@@ -74,6 +77,7 @@ jobs:
               - '.github/workflows/ci.yml'
               - '.github/workflows/client.yml'
               - '.github/workflows/deploy-staging.yml'
+              - '.github/workflows/release-client.yml'
 
   server:
     name: Server

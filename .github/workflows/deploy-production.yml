@@ -1,0 +1,585 @@
+name: Deploy Production
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Optional commit SHA or ref to deploy (defaults to latest staging-verified main commit)
+        type: string
+        default: ''
+      dry_run:
+        description: Resolve target SHA, print commit diff & pending D1 migrations, and exit without deploying
+        type: boolean
+        default: false
+      skip_staging_check:
+        description: Break-glass bypass allowing a commit/ref that has not passed deploy-staging
+        type: boolean
+        default: false
+      run_migrations:
+        description: Apply pending D1 migrations before deploying the Worker
+        type: boolean
+        default: true
+      rollback:
+        description: Roll back tshop-prod to its previous Cloudflare Worker version instead of deploying
+        type: boolean
+        default: false
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  deployments: read
+  actions: read
+
+jobs:
+  rollback:
+    name: Roll back tshop-prod Worker
+    if: inputs.rollback
+    runs-on: boat
+    timeout-minutes: 10
+    environment:
+      name: production
+      url: https://tshop.dev
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: ./.github/actions/setup-bun
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Verify Cloudflare credentials
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          if [[ -z "$CLOUDFLARE_API_TOKEN" ]]; then
+            echo "::error::CLOUDFLARE_API_TOKEN secret is missing"
+            exit 1
+          fi
+          if [[ -z "$CLOUDFLARE_ACCOUNT_ID" ]]; then
+            echo "::error::CLOUDFLARE_ACCOUNT_ID secret is missing"
+            exit 1
+          fi
+
+      - name: Roll back tshop-prod to previous version
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          bun run --cwd server -- wrangler rollback \
+            --config wrangler.prod.jsonc \
+            --yes \
+            --message "Manual rollback via GitHub Actions (run ${GITHUB_RUN_ID})"
+
+      - name: Verify restored production health
+        run: |
+          restored_body=""
+          for attempt in 1 2 3 4 5; do
+            restored_body="$(curl -fsS https://tshop.dev/health || true)"
+            if [[ "$restored_body" == *'"ok":true'* ]]; then
+              break
+            fi
+            sleep 3
+          done
+          {
+            echo "## Production Rollback Complete"
+            echo ""
+            echo "Health response from \`https://tshop.dev/health\`:"
+            echo '```json'
+            echo "${restored_body:-<unreachable>}"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [[ "$restored_body" != *'"ok":true'* ]]; then
+            echo "::error::Health check failed after rollback"
+            exit 1
+          fi
+
+  plan:
+    name: Resolve target SHA & deploy plan
+    if: '!inputs.rollback'
+    runs-on: boat
+    timeout-minutes: 10
+    outputs:
+      target_sha: ${{ steps.resolve.outputs.target_sha }}
+      live_prod_sha: ${{ steps.resolve.outputs.live_prod_sha }}
+      staging_verified: ${{ steps.resolve.outputs.staging_verified }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      - uses: ./.github/actions/setup-bun
+
+      - name: Resolve live prod SHA and target commit
+        id: resolve
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          INPUT_REF: ${{ inputs.ref }}
+          SKIP_STAGING_CHECK: ${{ inputs.skip_staging_check }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          set -euo pipefail
+
+          # 1. Query live production state (tolerating bootstrap or older workers).
+          live_prod_sha="$(bun -e '
+            try {
+              const res = await fetch("https://tshop.dev/health", {
+                headers: { Accept: "application/json" },
+                signal: AbortSignal.timeout(10000),
+              });
+              if (res.ok) {
+                const body = await res.json();
+                if (typeof body?.commit === "string" && /^[0-9a-f]{40}$/i.test(body.commit)) {
+                  process.stdout.write(body.commit.toLowerCase());
+                }
+              }
+            } catch {
+              // Initial bootstrap or unreachable prod; treat live_prod_sha as unknown.
+            }
+          ')"
+
+          # 2. Resolve target SHA + enforce staging verification gate.
+          target_sha=""
+          staging_verified="false"
+
+          if [[ -z "$INPUT_REF" ]]; then
+            target_sha="$(bun -e '
+              import { spawnSync } from "node:child_process";
+
+              const repo = process.env.GITHUB_REPOSITORY;
+              const headers = {
+                Authorization: `Bearer ${process.env.GITHUB_TOKEN}`,
+                Accept: "application/vnd.github+json",
+              };
+              const listRes = await fetch(
+                `https://api.github.com/repos/${repo}/deployments?environment=staging&per_page=20`,
+                { headers },
+              );
+              if (!listRes.ok) {
+                console.error(`Failed to query staging deployments: HTTP ${listRes.status}`);
+                process.exit(1);
+              }
+              const deployments = await listRes.json();
+              for (const dep of deployments) {
+                if (!dep?.id || !dep?.sha) continue;
+                const statusRes = await fetch(
+                  `https://api.github.com/repos/${repo}/deployments/${dep.id}/statuses?per_page=10`,
+                  { headers },
+                );
+                if (!statusRes.ok) continue;
+                const statuses = await statusRes.json();
+                const latest = statuses[0];
+                if (latest?.state !== "success") continue;
+                const ancestor = spawnSync(
+                  "git",
+                  ["merge-base", "--is-ancestor", dep.sha, "origin/main"],
+                  { stdio: "ignore" },
+                );
+                if (ancestor.status === 0) {
+                  process.stdout.write(dep.sha);
+                  process.exit(0);
+                }
+              }
+              console.error("No green staging deployment found on origin/main.");
+              process.exit(1);
+            ')"
+            staging_verified="true"
+          else
+            target_sha="$(git rev-parse --verify "${INPUT_REF}^{commit}")"
+            if [[ "$SKIP_STAGING_CHECK" == "true" ]]; then
+              staging_verified="false"
+            else
+              verified="$(TARGET_SHA="$target_sha" bun -e '
+                const repo = process.env.GITHUB_REPOSITORY;
+                const sha = process.env.TARGET_SHA;
+                const headers = {
+                  Authorization: `Bearer ${process.env.GITHUB_TOKEN}`,
+                  Accept: "application/vnd.github+json",
+                };
+                const listRes = await fetch(
+                  `https://api.github.com/repos/${repo}/deployments?environment=staging&sha=${sha}&per_page=20`,
+                  { headers },
+                );
+                if (!listRes.ok) {
+                  console.error(`Failed to query staging deployments for ${sha}: HTTP ${listRes.status}`);
+                  process.exit(1);
+                }
+                const deployments = await listRes.json();
+                for (const dep of deployments) {
+                  const statusRes = await fetch(
+                    `https://api.github.com/repos/${repo}/deployments/${dep.id}/statuses?per_page=10`,
+                    { headers },
+                  );
+                  if (!statusRes.ok) continue;
+                  const statuses = await statusRes.json();
+                  if (statuses[0]?.state === "success") {
+                    process.stdout.write("true");
+                    process.exit(0);
+                  }
+                }
+                process.stdout.write("false");
+              ')"
+              if [[ "$verified" != "true" ]]; then
+                echo "::error::Commit ${target_sha} does not have a passing staging deployment. Wait for deploy-staging to pass or re-run with skip_staging_check=true."
+                exit 1
+              fi
+              staging_verified="true"
+            fi
+          fi
+
+          target_subject="$(git log -1 --format='%s' "$target_sha")"
+
+          echo "target_sha=${target_sha}" >> "$GITHUB_OUTPUT"
+          echo "live_prod_sha=${live_prod_sha}" >> "$GITHUB_OUTPUT"
+          echo "staging_verified=${staging_verified}" >> "$GITHUB_OUTPUT"
+
+          # 3. Render deploy plan summary.
+          {
+            echo "## Production Deploy Plan (${DRY_RUN:+dry_run=${DRY_RUN}})"
+            echo ""
+            if [[ "$SKIP_STAGING_CHECK" == "true" ]]; then
+              echo "> [!WARNING]"
+              echo "> **Break-glass override active:** \`skip_staging_check=true\` bypassed the staging verification gate."
+              echo ""
+            fi
+            echo "| Field | Value |"
+            echo "| --- | --- |"
+            echo "| Target SHA | \`${target_sha}\` — ${target_subject} |"
+            echo "| Live Prod SHA | \`${live_prod_sha:-unknown (bootstrap)}\` |"
+            echo "| Staging Verified | \`${staging_verified}\` |"
+            echo "| Run Migrations | \`${{ inputs.run_migrations }}\` |"
+            echo "| Dry Run | \`${DRY_RUN}\` |"
+            echo ""
+
+            if [[ -n "$live_prod_sha" ]] && git cat-file -e "${live_prod_sha}^{commit}" 2>/dev/null; then
+              echo "### Commits to Promote (\`${live_prod_sha:0:7}..${target_sha:0:7}\`)"
+              echo '```'
+              commits="$(git log --oneline "${live_prod_sha}..${target_sha}")"
+              echo "${commits:-<no new commits>}"
+              echo '```'
+              echo ""
+              echo "### Pending D1 Migrations"
+              echo '```'
+              migrations="$(git diff --name-status "${live_prod_sha}..${target_sha}" -- server/migrations/)"
+              echo "${migrations:-<none>}"
+              echo '```'
+            else
+              echo "### Pending D1 Migrations (bootstrap / unknown live SHA)"
+              echo '```'
+              git ls-tree -r --name-only "$target_sha" -- server/migrations/ || true
+              echo '```'
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  verify-server:
+    name: Verify server build & tests
+    needs: plan
+    if: '!inputs.rollback && !inputs.dry_run'
+    runs-on: boat
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ needs.plan.outputs.target_sha }}
+
+      - uses: ./.github/actions/setup-bun
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Generate Void types
+        run: bun run --cwd server prepare:void
+
+      - name: Check, typecheck, and test
+        run: bun run check && bun run typecheck && bun run test
+
+      - name: Verify server production build
+        run: bun run --cwd server build
+
+  build-demo:
+    name: Build release /demo Flutter web app
+    needs: plan
+    if: '!inputs.rollback && !inputs.dry_run'
+    runs-on: ${{ vars.BOAT_CI_SNAPSHOT && format('boat/from={0}', vars.BOAT_CI_SNAPSHOT) || 'boat' }}
+    timeout-minutes: 15
+    environment: production
+    defaults:
+      run:
+        working-directory: client
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ needs.plan.outputs.target_sha }}
+
+      - uses: ./.github/actions/setup-flutter
+
+      - name: Build release Flutter web demo
+        env:
+          TSHOP_TRUSTED_KEY_ID: ${{ vars.TSHOP_PROD_TRUSTED_KEY_ID }}
+          TSHOP_TRUSTED_PUBLIC_KEY: ${{ vars.TSHOP_PROD_TRUSTED_PUBLIC_KEY }}
+        run: ./scripts/build-release.sh web --no-pub
+
+      - name: Upload production web demo artifact
+        uses: actions/upload-artifact@v6
+        with:
+          name: tshop-prod-web
+          path: client/build/web
+          include-hidden-files: false
+          if-no-files-found: error
+          retention-days: 1
+
+  deploy:
+    name: Deploy Worker to tshop.dev
+    needs: [plan, verify-server, build-demo]
+    if: '!inputs.rollback && !inputs.dry_run'
+    runs-on: boat
+    timeout-minutes: 15
+    environment:
+      name: production
+      url: https://tshop.dev
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ needs.plan.outputs.target_sha }}
+
+      - uses: ./.github/actions/setup-bun
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Verify Cloudflare credentials
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          if [[ -z "$CLOUDFLARE_API_TOKEN" ]]; then
+            echo "::error::CLOUDFLARE_API_TOKEN secret is missing"
+            exit 1
+          fi
+          if [[ -z "$CLOUDFLARE_ACCOUNT_ID" ]]; then
+            echo "::error::CLOUDFLARE_ACCOUNT_ID secret is missing"
+            exit 1
+          fi
+
+      - name: Download production web demo artifact
+        uses: actions/download-artifact@v7
+        with:
+          name: tshop-prod-web
+          path: client/build/web
+
+      - name: Generate Void types
+        run: bun run --cwd server prepare:void
+
+      - name: Build production server and assemble assets
+        run: |
+          bun run --cwd server build
+          bun run --cwd server scripts/assemble-assets.ts --target prod --require-demo
+
+      - name: Capture pre-migration D1 Time Travel bookmarks
+        if: inputs.run_migrations
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          catalog_bookmark="$(bun run --cwd server -- wrangler d1 time-travel info tshop-catalog-prod --config wrangler.prod.jsonc || true)"
+          analytics_bookmark="$(bun run --cwd server -- wrangler d1 time-travel info tshop-analytics-prod --config wrangler.prod.jsonc || true)"
+          {
+            echo "### Pre-Migration D1 Time Travel Bookmarks"
+            echo ""
+            echo "#### \`tshop-catalog-prod\`"
+            echo '```'
+            echo "${catalog_bookmark:-<unavailable>}"
+            echo '```'
+            echo "#### \`tshop-analytics-prod\`"
+            echo '```'
+            echo "${analytics_bookmark:-<unavailable>}"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Apply production D1 migrations
+        if: inputs.run_migrations
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: bun run --cwd server db:migrate:prod
+
+      - name: Check for prior production Worker deployment
+        id: prior
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          deployments_json="$(bun run --cwd server -- wrangler deployments list --config wrangler.prod.jsonc --json 2>/dev/null || echo '[]')"
+          has_prior="$(DEPLOYMENTS_JSON="$deployments_json" bun -e '
+            try {
+              const parsed = JSON.parse(process.env.DEPLOYMENTS_JSON || "[]");
+              const list = Array.isArray(parsed) ? parsed : (parsed?.deployments ?? []);
+              process.stdout.write(list.length > 0 ? "true" : "false");
+            } catch {
+              process.stdout.write("false");
+            }
+          ')"
+          echo "has_prior_version=${has_prior}" >> "$GITHUB_OUTPUT"
+          echo "Prior production deployment exists: ${has_prior}"
+
+      - name: Deploy production Worker
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TARGET_SHA: ${{ needs.plan.outputs.target_sha }}
+        run: |
+          deployed_at="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          bun run --cwd server -- wrangler deploy \
+            --config wrangler.prod.jsonc \
+            --var "TSHOP_COMMIT:${TARGET_SHA}" \
+            --var "TSHOP_DEPLOYED_AT:${deployed_at}"
+
+      - name: Smoke check tshop.dev (with automatic rollback on failure)
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TARGET_SHA: ${{ needs.plan.outputs.target_sha }}
+          HAS_PRIOR_VERSION: ${{ steps.prior.outputs.has_prior_version }}
+        run: |
+          set -euo pipefail
+
+          run_smoke_checks() {
+            for attempt in 1 2 3 4 5; do
+              body="$(curl -fsS https://tshop.dev/health || true)"
+              if [[ "$body" == *'"ok":true'* && "$body" == *'"env":"production"'* && "$body" == *"\"commit\":\"${TARGET_SHA}\""* ]]; then
+                echo "Production /health check passed: $body"
+                break
+              fi
+              if [[ "$attempt" -eq 5 ]]; then
+                echo "::error::Production /health check failed (last body: $body)"
+                return 1
+              fi
+              echo "/health attempt $attempt failed (body: $body); retrying..."
+              sleep 3
+            done
+
+            for attempt in 1 2 3 4 5; do
+              root_html="$(curl -fsS https://tshop.dev/ || true)"
+              if [[ "$root_html" == *'<div id="app">'* && "$root_html" == *'/assets/pages-client-'* ]]; then
+                echo "Production root React page check passed"
+                break
+              fi
+              if [[ "$attempt" -eq 5 ]]; then
+                echo "::error::Production root React page check failed"
+                return 1
+              fi
+              echo "Root attempt $attempt failed; retrying..."
+              sleep 3
+            done
+
+            for attempt in 1 2 3 4 5; do
+              admin_status="$(curl -s -o /dev/null -w '%{http_code}' https://tshop.dev/admin || true)"
+              if [[ "$admin_status" == "404" ]]; then
+                echo "Production /admin check passed (HTTP 404)"
+                break
+              fi
+              if [[ "$attempt" -eq 5 ]]; then
+                echo "::error::Production /admin check failed (expected 404, got $admin_status)"
+                return 1
+              fi
+              echo "/admin attempt $attempt got HTTP $admin_status; retrying..."
+              sleep 3
+            done
+
+            for attempt in 1 2 3 4 5; do
+              auth_cli_status="$(curl -s -o /dev/null -w '%{http_code}' https://tshop.dev/auth/cli || true)"
+              if [[ "$auth_cli_status" == "302" || "$auth_cli_status" == "401" ]]; then
+                echo "Production /auth/cli Cloudflare Access gate check passed (HTTP $auth_cli_status)"
+                break
+              fi
+              if [[ "$attempt" -eq 5 ]]; then
+                echo "::error::Production /auth/cli check failed (expected 302 or 401, got $auth_cli_status)"
+                return 1
+              fi
+              echo "/auth/cli attempt $attempt got HTTP $auth_cli_status; retrying..."
+              sleep 3
+            done
+
+            for attempt in 1 2 3 4 5; do
+              whoami_status="$(curl -s -o /dev/null -w '%{http_code}' https://tshop.dev/api/auth/whoami || true)"
+              if [[ "$whoami_status" == "401" ]]; then
+                echo "Production /api/auth/whoami Bearer gate check passed (HTTP 401)"
+                break
+              fi
+              if [[ "$attempt" -eq 5 ]]; then
+                echo "::error::Production /api/auth/whoami check failed (expected 401, got $whoami_status)"
+                return 1
+              fi
+              echo "/api/auth/whoami attempt $attempt got HTTP $whoami_status; retrying..."
+              sleep 3
+            done
+
+            for attempt in 1 2 3 4 5; do
+              demo_html="$(curl -fsSL https://tshop.dev/demo || true)"
+              if [[ "$demo_html" == *'<base href="/demo/">'* && "$demo_html" == *'flutter_bootstrap.js'* ]]; then
+                echo "Production /demo check passed"
+                break
+              fi
+              if [[ "$attempt" -eq 5 ]]; then
+                echo "::error::Production /demo check failed"
+                return 1
+              fi
+              echo "/demo attempt $attempt failed; retrying..."
+              sleep 3
+            done
+
+            for attempt in 1 2 3 4 5; do
+              ptr_status="$(curl -s -o /dev/null -w '%{http_code}' https://tshop.dev/pointer.json || true)"
+              if [[ "$ptr_status" == "200" || "$ptr_status" == "404" ]]; then
+                echo "Production /pointer.json check passed (HTTP $ptr_status)"
+                break
+              fi
+              if [[ "$attempt" -eq 5 ]]; then
+                echo "::error::Production /pointer.json check failed (expected 200 or 404, got $ptr_status)"
+                return 1
+              fi
+              echo "/pointer.json attempt $attempt got HTTP $ptr_status; retrying..."
+              sleep 3
+            done
+          }
+
+          if run_smoke_checks; then
+            {
+              echo "### Production Deploy Succeeded"
+              echo ""
+              echo "- Promoted commit: \`${TARGET_SHA}\`"
+              echo "- URL: https://tshop.dev"
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          if [[ "$HAS_PRIOR_VERSION" == "true" ]]; then
+            echo "::warning::Smoke checks failed for ${TARGET_SHA}; rolling back tshop-prod automatically."
+            bun run --cwd server -- wrangler rollback \
+              --config wrangler.prod.jsonc \
+              --yes \
+              --message "Auto-rollback: failed smoke checks for ${TARGET_SHA}"
+
+            restored_health="$(curl -fsS https://tshop.dev/health || true)"
+            {
+              echo "### Automatic Rollback Executed"
+              echo ""
+              echo "Smoke checks failed for \`${TARGET_SHA}\`. Rolled back \`tshop-prod\` to the previous version."
+              echo ""
+              echo "Restored \`/health\` response:"
+              echo '```json'
+              echo "${restored_health:-<unreachable>}"
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+          else
+            {
+              echo "### Smoke Checks Failed (Initial Bootstrap — No Prior Version)"
+              echo ""
+              echo "Smoke checks failed for \`${TARGET_SHA}\`, and no prior deployment was found to roll back to."
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+          exit 1

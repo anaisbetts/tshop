@@ -1462,6 +1462,8 @@ function isCatalogRestoreResponse(
     typeof value.restoredAt === "string" &&
     typeof value.replacedExisting === "boolean" &&
     typeof value.settingsRestored === "boolean" &&
+    (value.catalogOnly === undefined ||
+      typeof value.catalogOnly === "boolean") &&
     isPlainRecord(value.tableCounts) &&
     typeof value.currentClientSynced === "boolean"
   );
