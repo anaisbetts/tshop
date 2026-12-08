@@ -675,11 +675,197 @@ describe("publish job_token and CI_CLIENT_RELEASE_TOKEN scoping", () => {
       ["GET", "/api/admin/audit-log"],
       ["GET", "/api/admin/alerts"],
       ["GET", "/api/admin/capability-tags"],
+      ["GET", "/api/admin/dump"],
+      ["POST", "/api/admin/restore"],
+      ["PUT", "/api/admin/uploads/asset?key=raw/test.png"],
     ] as const) {
       const forbidden = await worker.fetch(
         new Request(`${BASE_URL}${path}`, {
           method,
           headers: { Authorization: `Bearer ${ciToken}` },
+        }),
+        env,
+        ctx.asExecutionContext(),
+      );
+      expect(forbidden.status).toBe(403);
+      const body = await forbidden.json<{ error: string }>();
+      expect(body.error).toBe("forbidden");
+    }
+  });
+
+  it("allows CATALOG_SYNC_TOKEN only on whoami, dump, catalogOnly restore, apk/asset uploads, and publish endpoints", async () => {
+    const syncToken = "tshop_catalog_sync_super_secret_token";
+    const { env, ctx, assetsBucket } = createTestHarness({
+      CATALOG_SYNC_TOKEN: syncToken,
+    });
+    const apkBytes = new TextEncoder().encode("PK\u0003\u0004synced-app");
+    const apkSha = sha256Hex(apkBytes);
+    assetsBucket.seed(
+      `public/art/${SAMPLE_ART_SHA}.webp`,
+      new Uint8Array([1, 2, 3]),
+    );
+
+    const whoamiRes = await worker.fetch(
+      new Request(`${BASE_URL}/api/auth/whoami`, {
+        headers: { Authorization: `Bearer ${syncToken}` },
+      }),
+      env,
+      ctx.asExecutionContext(),
+    );
+    expect(whoamiRes.status).toBe(200);
+    expect(await whoamiRes.json()).toEqual({
+      actor: "sync:catalog",
+      authKind: "catalog_sync",
+      expiresAt: null,
+    });
+
+    const dumpRes = await worker.fetch(
+      new Request(`${BASE_URL}/api/admin/dump`, {
+        headers: { Authorization: `Bearer ${syncToken}` },
+      }),
+      env,
+      ctx.asExecutionContext(),
+    );
+    expect(dumpRes.status).toBe(200);
+
+    const uploadApkRes = await worker.fetch(
+      new Request(`${BASE_URL}/api/admin/uploads/apk/${apkSha}`, {
+        method: "PUT",
+        headers: {
+          Authorization: `Bearer ${syncToken}`,
+          "Content-Type": "application/vnd.android.package-archive",
+        },
+        body: apkBytes,
+      }),
+      env,
+      ctx.asExecutionContext(),
+    );
+    expect(uploadApkRes.status).toBe(200);
+
+    const uploadAssetRes = await worker.fetch(
+      new Request(`${BASE_URL}/api/admin/uploads/asset?key=raw/icon.png`, {
+        method: "PUT",
+        headers: {
+          Authorization: `Bearer ${syncToken}`,
+          "Content-Type": "image/png",
+        },
+        body: new Uint8Array([0x89, 0x50, 0x4e, 0x47]),
+      }),
+      env,
+      ctx.asExecutionContext(),
+    );
+    expect(uploadAssetRes.status).toBe(200);
+
+    const checkBlobsRes = await worker.fetch(
+      new Request(`${BASE_URL}/api/admin/restore/check-blobs`, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${syncToken}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          blobs: [
+            {
+              kind: "apk",
+              r2Key: `${apkSha}.apk`,
+              expectedSizeBytes: apkBytes.byteLength,
+            },
+          ],
+        }),
+      }),
+      env,
+      ctx.asExecutionContext(),
+    );
+    expect(checkBlobsRes.status).toBe(200);
+
+    // Full restore (catalogOnly omitted or false) MUST be rejected with 403 forbidden.
+    for (const payload of [
+      { formatVersion: 1, force: true, catalogTables: {}, analyticsTables: {} },
+      {
+        formatVersion: 1,
+        force: true,
+        catalogOnly: false,
+        catalogTables: {},
+        analyticsTables: {},
+      },
+    ]) {
+      const forbiddenRestore = await worker.fetch(
+        new Request(`${BASE_URL}/api/admin/restore`, {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${syncToken}`,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify(payload),
+        }),
+        env,
+        ctx.asExecutionContext(),
+      );
+      expect(forbiddenRestore.status).toBe(403);
+      const body = await forbiddenRestore.json<{ error: string }>();
+      expect(body.error).toBe("forbidden");
+    }
+
+    // catalogOnly: true restore succeeds.
+    const catalogOnlyRestore = await worker.fetch(
+      new Request(`${BASE_URL}/api/admin/restore`, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${syncToken}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          formatVersion: 1,
+          force: true,
+          catalogOnly: true,
+          catalogTables: {},
+        }),
+      }),
+      env,
+      ctx.asExecutionContext(),
+    );
+    expect(catalogOnlyRestore.status).toBe(200);
+
+    // Publish endpoints succeed.
+    const bundleRes = await worker.fetch(
+      new Request(`${BASE_URL}/api/admin/publish/bundle`, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${syncToken}`,
+          "Content-Type": "application/json",
+        },
+        body: "{}",
+      }),
+      env,
+      ctx.asExecutionContext(),
+    );
+    expect(bundleRes.status).toBe(200);
+
+    const artRes = await worker.fetch(
+      new Request(`${BASE_URL}/api/admin/assets/art/${SAMPLE_ART_SHA}.webp`, {
+        headers: { Authorization: `Bearer ${syncToken}` },
+      }),
+      env,
+      ctx.asExecutionContext(),
+    );
+    expect(artRes.status).toBe(200);
+
+    // Client releases and general admin endpoints MUST return 403 forbidden.
+    for (const [method, path] of [
+      ["GET", "/api/admin/client-releases"],
+      ["POST", "/api/admin/client-releases"],
+      ["POST", "/api/admin/client-releases/1/set-current"],
+      ["GET", "/api/admin/apps"],
+      ["POST", "/api/admin/gc"],
+      ["GET", "/api/admin/settings/degrade"],
+      ["GET", "/api/admin/audit-log"],
+      ["GET", "/api/admin/alerts"],
+      ["GET", "/api/admin/crash-reports"],
+    ] as const) {
+      const forbidden = await worker.fetch(
+        new Request(`${BASE_URL}${path}`, {
+          method,
+          headers: { Authorization: `Bearer ${syncToken}` },
         }),
         env,
         ctx.asExecutionContext(),

@@ -224,6 +224,7 @@ interface ReferencedBlobRef {
 interface ParsedRestorePayload {
   force: boolean;
   includeSettings: boolean;
+  catalogOnly: boolean;
   reason: string | null;
   catalogTables: Record<DumpCatalogTableName, Array<JsonObject>>;
   analyticsTables: Record<DumpAnalyticsTableName, Array<JsonObject>>;
@@ -428,7 +429,18 @@ export async function handleCatalogRestore(
   }
   const restore = parsedResult.value;
 
-  const hasExistingData = await targetHasExistingCatalogData(env);
+  if (auth.authKind === "catalog_sync" && !restore.catalogOnly) {
+    return adminError(
+      "forbidden",
+      'Catalog sync tokens require "catalogOnly": true on restore.',
+      403,
+    );
+  }
+
+  const hasExistingData = await targetHasExistingCatalogData(
+    env,
+    restore.catalogOnly,
+  );
   if (hasExistingData && !restore.force) {
     return adminError(
       "conflict",
@@ -441,15 +453,18 @@ export async function handleCatalogRestore(
     env.CATALOG_DB,
     restore.catalogTables,
     restore.includeSettings,
-  );
-  const analyticsStatements = buildAnalyticsRestoreStatements(
-    env.ANALYTICS_DB,
-    restore.analyticsTables,
+    restore.catalogOnly,
   );
 
   try {
     await env.CATALOG_DB.batch(catalogStatements);
-    await env.ANALYTICS_DB.batch(analyticsStatements);
+    if (!restore.catalogOnly) {
+      const analyticsStatements = buildAnalyticsRestoreStatements(
+        env.ANALYTICS_DB,
+        restore.analyticsTables,
+      );
+      await env.ANALYTICS_DB.batch(analyticsStatements);
+    }
   } catch (error) {
     const message =
       error instanceof Error ? error.message : "Database restore failed.";
@@ -460,20 +475,27 @@ export async function handleCatalogRestore(
     );
   }
 
-  const currentClientSynced = await syncCurrentClientPointer(
-    env.APKS_BUCKET,
-    restore.catalogTables.client_releases,
-  );
+  const currentClientSynced = restore.catalogOnly
+    ? false
+    : await syncCurrentClientPointer(
+        env.APKS_BUCKET,
+        restore.catalogTables.client_releases,
+      );
 
   const tableCounts: Record<string, number> = {};
   for (const table of DUMP_CATALOG_TABLES) {
     if (table === "store_settings" && !restore.includeSettings) {
       continue;
     }
+    if (table === "client_releases" && restore.catalogOnly) {
+      continue;
+    }
     tableCounts[table] = restore.catalogTables[table].length;
   }
-  for (const table of DUMP_ANALYTICS_TABLES) {
-    tableCounts[table] = restore.analyticsTables[table].length;
+  if (!restore.catalogOnly) {
+    for (const table of DUMP_ANALYTICS_TABLES) {
+      tableCounts[table] = restore.analyticsTables[table].length;
+    }
   }
 
   const restoredAt = nowIso();
@@ -481,11 +503,12 @@ export async function handleCatalogRestore(
     actor: auth.actor,
     action: "store.restore",
     targetType: "catalog",
-    targetId: "full",
+    targetId: restore.catalogOnly ? "catalog-only" : "full",
     reason: restore.reason,
     diff: {
       replacedExisting: hasExistingData,
       settingsRestored: restore.includeSettings,
+      catalogOnly: restore.catalogOnly,
       currentClientSynced,
       tableCounts,
     },
@@ -497,6 +520,7 @@ export async function handleCatalogRestore(
     restoredAt,
     replacedExisting: hasExistingData,
     settingsRestored: restore.includeSettings,
+    catalogOnly: restore.catalogOnly,
     tableCounts,
     currentClientSynced,
   };
@@ -614,33 +638,16 @@ async function inspectBlobsInR2(
   return results;
 }
 
-async function targetHasExistingCatalogData(env: AdminEnv): Promise<boolean> {
-  const [
-    appsCount,
-    releasesCount,
-    clientCount,
-    tagsCount,
-    completionsCount,
-    installFailuresCount,
-    categories,
-  ] = await Promise.all([
+async function targetHasExistingCatalogData(
+  env: AdminEnv,
+  catalogOnly: boolean,
+): Promise<boolean> {
+  const [appsCount, releasesCount, tagsCount, categories] = await Promise.all([
     queryOne<CountRow>(env.CATALOG_DB, "SELECT COUNT(*) AS n FROM apps"),
     queryOne<CountRow>(env.CATALOG_DB, "SELECT COUNT(*) AS n FROM releases"),
     queryOne<CountRow>(
       env.CATALOG_DB,
-      "SELECT COUNT(*) AS n FROM client_releases",
-    ),
-    queryOne<CountRow>(
-      env.CATALOG_DB,
       "SELECT COUNT(*) AS n FROM capability_tags",
-    ),
-    queryOne<CountRow>(
-      env.ANALYTICS_DB,
-      "SELECT COUNT(*) AS n FROM completions",
-    ),
-    queryOne<CountRow>(
-      env.ANALYTICS_DB,
-      "SELECT COUNT(*) AS n FROM install_failures",
     ),
     queryAll<CategoryIdRow>(env.CATALOG_DB, "SELECT id FROM categories"),
   ]);
@@ -648,21 +655,44 @@ async function targetHasExistingCatalogData(env: AdminEnv): Promise<boolean> {
   if (
     Number(appsCount?.n ?? 0) > 0 ||
     Number(releasesCount?.n ?? 0) > 0 ||
-    Number(clientCount?.n ?? 0) > 0 ||
     Number(tagsCount?.n ?? 0) > 0 ||
-    Number(completionsCount?.n ?? 0) > 0 ||
-    Number(installFailuresCount?.n ?? 0) > 0
+    categories.some((row) => !DEFAULT_SEEDED_CATEGORY_IDS.has(row.id))
   ) {
     return true;
   }
 
-  return categories.some((row) => !DEFAULT_SEEDED_CATEGORY_IDS.has(row.id));
+  if (catalogOnly) {
+    return false;
+  }
+
+  const [clientCount, completionsCount, installFailuresCount] =
+    await Promise.all([
+      queryOne<CountRow>(
+        env.CATALOG_DB,
+        "SELECT COUNT(*) AS n FROM client_releases",
+      ),
+      queryOne<CountRow>(
+        env.ANALYTICS_DB,
+        "SELECT COUNT(*) AS n FROM completions",
+      ),
+      queryOne<CountRow>(
+        env.ANALYTICS_DB,
+        "SELECT COUNT(*) AS n FROM install_failures",
+      ),
+    ]);
+
+  return (
+    Number(clientCount?.n ?? 0) > 0 ||
+    Number(completionsCount?.n ?? 0) > 0 ||
+    Number(installFailuresCount?.n ?? 0) > 0
+  );
 }
 
 function buildCatalogRestoreStatements(
   db: D1Database,
   tables: Record<DumpCatalogTableName, Array<JsonObject>>,
   includeSettings: boolean,
+  catalogOnly: boolean,
 ): Array<D1PreparedStatement> {
   const statements: Array<D1PreparedStatement> = [
     db.prepare(
@@ -682,10 +712,13 @@ function buildCatalogRestoreStatements(
     db.prepare("DELETE FROM apps"),
     db.prepare("DELETE FROM categories"),
     db.prepare("DELETE FROM capability_tags"),
-    db.prepare("DELETE FROM client_releases"),
   ];
 
-  if (includeSettings) {
+  if (!catalogOnly) {
+    statements.push(db.prepare("DELETE FROM client_releases"));
+  }
+
+  if (includeSettings && !catalogOnly) {
     statements.push(db.prepare("DELETE FROM store_settings"));
   }
 
@@ -798,27 +831,29 @@ function buildCatalogRestoreStatements(
     );
   }
 
-  for (const row of tables.client_releases) {
-    statements.push(
-      buildInsertStatement(
-        db,
-        "client_releases",
-        CATALOG_TABLE_COLUMNS.client_releases,
-        row,
-      ),
-    );
-  }
-
-  if (includeSettings) {
-    for (const row of tables.store_settings) {
+  if (!catalogOnly) {
+    for (const row of tables.client_releases) {
       statements.push(
         buildInsertStatement(
           db,
-          "store_settings",
-          CATALOG_TABLE_COLUMNS.store_settings,
+          "client_releases",
+          CATALOG_TABLE_COLUMNS.client_releases,
           row,
         ),
       );
+    }
+
+    if (includeSettings) {
+      for (const row of tables.store_settings) {
+        statements.push(
+          buildInsertStatement(
+            db,
+            "store_settings",
+            CATALOG_TABLE_COLUMNS.store_settings,
+            row,
+          ),
+        );
+      }
     }
   }
 
@@ -927,6 +962,24 @@ function parseRestorePayload(
     return includeSettingsResult;
   }
 
+  const catalogOnlyResult = readOptionalBoolean(body, "catalogOnly");
+  if (!catalogOnlyResult.ok) {
+    return catalogOnlyResult;
+  }
+  const catalogOnly = catalogOnlyResult.value === true;
+  const includeSettings = includeSettingsResult.value === true;
+
+  if (catalogOnly && includeSettings) {
+    return {
+      ok: false,
+      response: adminError(
+        "validation_failed",
+        'Field "catalogOnly" cannot be combined with "includeSettings": true.',
+        400,
+      ),
+    };
+  }
+
   const reasonResult = readOptionalString(body, "reason");
   if (!reasonResult.ok) {
     return reasonResult;
@@ -943,7 +996,22 @@ function parseRestorePayload(
     };
   }
 
-  if (!isPlainObject(body.analyticsTables)) {
+  const rawAnalytics = body.analyticsTables;
+  if (!catalogOnly && !isPlainObject(rawAnalytics)) {
+    return {
+      ok: false,
+      response: adminError(
+        "bad_request",
+        'Field "analyticsTables" must be a JSON object.',
+        400,
+      ),
+    };
+  }
+  if (
+    catalogOnly &&
+    rawAnalytics !== undefined &&
+    !isPlainObject(rawAnalytics)
+  ) {
     return {
       ok: false,
       response: adminError(
@@ -968,16 +1036,18 @@ function parseRestorePayload(
   }
 
   const analyticsTables = createEmptyAnalyticsTables();
-  for (const table of DUMP_ANALYTICS_TABLES) {
-    const rawRows = body.analyticsTables[table];
-    if (rawRows === undefined) {
-      continue;
+  if (isPlainObject(rawAnalytics)) {
+    for (const table of DUMP_ANALYTICS_TABLES) {
+      const rawRows = rawAnalytics[table];
+      if (rawRows === undefined) {
+        continue;
+      }
+      const parsedRows = parseRowArray(rawRows, `analyticsTables.${table}`);
+      if (!parsedRows.ok) {
+        return parsedRows;
+      }
+      analyticsTables[table] = parsedRows.value;
     }
-    const parsedRows = parseRowArray(rawRows, `analyticsTables.${table}`);
-    if (!parsedRows.ok) {
-      return parsedRows;
-    }
-    analyticsTables[table] = parsedRows.value;
   }
 
   const trimmedReason = reasonResult.value?.trim();
@@ -985,7 +1055,8 @@ function parseRestorePayload(
     ok: true,
     value: {
       force: forceResult.value === true,
-      includeSettings: includeSettingsResult.value === true,
+      includeSettings,
+      catalogOnly,
       reason:
         trimmedReason !== undefined && trimmedReason.length > 0
           ? trimmedReason

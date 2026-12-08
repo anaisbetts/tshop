@@ -18,7 +18,7 @@ const SAMPLE_APK_BYTES = new TextEncoder().encode(
 );
 
 describe("worker routing and /health", () => {
-  it("returns 200 JSON on GET /health with CORS", async () => {
+  it("returns 200 JSON on GET /health with CORS and local provenance defaults", async () => {
     const { env, ctx } = createTestHarness();
     const res = await worker.fetch(
       new Request(`${BASE_URL}/health`),
@@ -31,7 +31,55 @@ describe("worker routing and /health", () => {
     expect(res.headers.get("Content-Type")).toBe(
       "application/json; charset=utf-8",
     );
-    expect(await res.json()).toEqual({ ok: true, service: "tshop-dev-server" });
+    expect(await res.json()).toEqual({
+      ok: true,
+      service: "tshop-dev-server",
+      env: "dev",
+      commit: "local",
+      deployedAt: null,
+    });
+  });
+
+  it("reports runtime provenance from TSHOP_ENV, TSHOP_COMMIT, and TSHOP_DEPLOYED_AT bindings", async () => {
+    const prodSha = "a".repeat(40);
+    const deployedAt = "2026-12-08T10:30:00Z";
+    const prodHarness = createTestHarness({
+      TSHOP_ENV: "production",
+      TSHOP_COMMIT: prodSha,
+      TSHOP_DEPLOYED_AT: deployedAt,
+    });
+    const prodRes = await worker.fetch(
+      new Request(`${BASE_URL}/health`),
+      prodHarness.env,
+      prodHarness.ctx.asExecutionContext(),
+    );
+    expect(prodRes.status).toBe(200);
+    expect(await prodRes.json()).toEqual({
+      ok: true,
+      service: "tshop-prod",
+      env: "production",
+      commit: prodSha,
+      deployedAt,
+    });
+
+    const stagingHarness = createTestHarness({
+      TSHOP_ENV: "staging",
+      TSHOP_COMMIT: "b".repeat(40),
+      TSHOP_DEPLOYED_AT: deployedAt,
+    });
+    const stagingRes = await worker.fetch(
+      new Request(`${BASE_URL}/health`),
+      stagingHarness.env,
+      stagingHarness.ctx.asExecutionContext(),
+    );
+    expect(stagingRes.status).toBe(200);
+    expect(await stagingRes.json()).toEqual({
+      ok: true,
+      service: "tshop-staging",
+      env: "staging",
+      commit: "b".repeat(40),
+      deployedAt,
+    });
   });
 
   it("handles OPTIONS CORS preflight", async () => {

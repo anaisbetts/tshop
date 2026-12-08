@@ -418,6 +418,162 @@ describe("Admin Worker catalog dump and restore API", () => {
       "org.example.emu",
     ]);
   });
+
+  it("preserves client_releases, client/current.json, store_settings, and ANALYTICS_DB when catalogOnly=true", async () => {
+    const source = createAuthedHarness();
+    seedPopulatedCatalog(source);
+
+    const dumpRes = await apiJson<CatalogDumpResponse>(
+      source,
+      "GET",
+      "/api/admin/dump",
+    );
+    expect(dumpRes.status).toBe(200);
+    const dump = dumpRes.body;
+
+    // Seed target production environment with its own client_releases, pointer, settings, and analytics.
+    const target = createAuthedHarness();
+    target.catalogDb.exec("PRAGMA foreign_keys = ON;");
+    const prodClientSha = "e".repeat(64);
+    target.catalogDb.exec(`
+      INSERT INTO client_releases (
+        id, version_code, version_name, released_at, changelog_i18n,
+        sha256, size_bytes, min_sdk, upstream_url, r2_key,
+        is_current, min_supported_version_code
+      ) VALUES (
+        99, 500, '0.4.0', '2026-12-08T00:00:00.000Z', '{"en":["Prod release"]}',
+        '${prodClientSha}', 4096, 28, 'https://github.com/anaisbetts/tshop/releases/download/v0.4.0/tshop-v0.4.0.apk',
+        '${prodClientSha}.apk', 1, 400
+      );
+      INSERT INTO store_settings (key, value_json, updated_by, updated_at)
+      VALUES ('runtime', '{"mode":"normal","normalApkBaseUrl":"https://tshop.dev/apk","degradeApkBaseUrl":"https://cdn.tshop.dev","statsUrl":"/stats","pagesProject":null}', 'prod@tshop.dev', '2026-12-08T00:00:00.000Z');
+    `);
+    target.apksBucket.seed(
+      CURRENT_CLIENT_APK_POINTER_KEY,
+      JSON.stringify({
+        sha256: prodClientSha,
+        versionCode: 500,
+        versionName: "0.4.0",
+      }),
+    );
+    target.analyticsDb.exec(`
+      INSERT INTO completions (sha256, utc_day, intent, n)
+      VALUES ('${prodClientSha}', '2026-12-08', 'install', 999);
+      INSERT INTO install_failures (
+        package_name, sha256, utc_day, intent, reason,
+        android_release, sdk_int, build_info, n
+      ) VALUES (
+        'dev.anais.tshop', '${prodClientSha}', '2026-12-08', 'install',
+        'storage', '14', 34, 'Prod Device', 3
+      );
+    `);
+
+    // Reject catalogOnly=true + includeSettings=true with 400 validation_failed.
+    const badCombo = await apiJson<{ error: string }>(
+      target,
+      "POST",
+      "/api/admin/restore",
+      {
+        formatVersion: 1,
+        force: true,
+        catalogOnly: true,
+        includeSettings: true,
+        catalogTables: dump.catalogTables,
+      },
+    );
+    expect(badCombo.status).toBe(400);
+    expect(badCombo.body.error).toBe("validation_failed");
+
+    // Apply catalogOnly=true (even with analyticsTables omitted and source client_releases present in payload).
+    const restoreRes = await apiJson<CatalogRestoreResponse>(
+      target,
+      "POST",
+      "/api/admin/restore",
+      {
+        formatVersion: 1,
+        force: true,
+        catalogOnly: true,
+        reason: "Hourly sync from staging",
+        catalogTables: dump.catalogTables,
+      },
+    );
+    expect(restoreRes.status).toBe(200);
+    expect(restoreRes.body.ok).toBe(true);
+    expect(restoreRes.body.catalogOnly).toBe(true);
+    expect(restoreRes.body.settingsRestored).toBe(false);
+    expect(restoreRes.body.currentClientSynced).toBe(false);
+    expect(restoreRes.body.tableCounts.apps).toBe(1);
+    expect(restoreRes.body.tableCounts.client_releases).toBeUndefined();
+    expect(restoreRes.body.tableCounts.completions).toBeUndefined();
+
+    // Catalog apps were restored from source.
+    const apps = target.catalogDb.queryRows<{
+      package_name: string;
+      approved_release_id: number | null;
+    }>("SELECT package_name, approved_release_id FROM apps");
+    expect(apps).toEqual([
+      { package_name: "org.example.emu", approved_release_id: 20 },
+    ]);
+
+    // Production client_releases and client/current.json were preserved untouched.
+    const clientReleases = target.catalogDb.queryRows<{
+      version_code: number;
+      sha256: string;
+    }>("SELECT version_code, sha256 FROM client_releases");
+    expect(clientReleases).toEqual([
+      { version_code: 500, sha256: prodClientSha },
+    ]);
+    const pointerRaw = target.apksBucket.getRaw(CURRENT_CLIENT_APK_POINTER_KEY);
+    expect(JSON.parse(new TextDecoder().decode(pointerRaw))).toEqual({
+      sha256: prodClientSha,
+      versionCode: 500,
+      versionName: "0.4.0",
+    });
+
+    // Production store_settings preserved untouched.
+    const settingsRows = target.catalogDb.queryRows<{ value_json: string }>(
+      "SELECT value_json FROM store_settings WHERE key = 'runtime'",
+    );
+    expect(settingsRows[0]?.value_json).toContain("https://tshop.dev/apk");
+
+    // Production ANALYTICS_DB (completions + install_failures) preserved untouched.
+    expect(target.analyticsDb.queryCompletions()).toEqual([
+      {
+        sha256: prodClientSha,
+        utc_day: "2026-12-08",
+        intent: "install",
+        n: 999,
+      },
+    ]);
+    expect(target.analyticsDb.queryInstallFailures()).toEqual([
+      {
+        package_name: "dev.anais.tshop",
+        sha256: prodClientSha,
+        utc_day: "2026-12-08",
+        intent: "install",
+        reason: "storage",
+        android_release: "14",
+        sdk_int: 34,
+        build_info: "Prod Device",
+        n: 3,
+      },
+    ]);
+
+    // Audit log recorded catalogOnly: true.
+    const auditRows = target.catalogDb.queryRows<{
+      target_id: string;
+      diff_json: string;
+    }>(
+      "SELECT target_id, diff_json FROM audit_log WHERE action = 'store.restore'",
+    );
+    expect(auditRows).toHaveLength(1);
+    expect(auditRows[0]?.target_id).toBe("catalog-only");
+    expect(JSON.parse(auditRows[0]?.diff_json ?? "{}")).toMatchObject({
+      catalogOnly: true,
+      settingsRestored: false,
+      currentClientSynced: false,
+    });
+  });
 });
 
 function createAuthedHarness(): TestHarness {

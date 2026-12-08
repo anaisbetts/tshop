@@ -970,7 +970,8 @@ DESCRIPTION:
 
 OPTIONS:
   --force                Overwrite a non-empty target catalog (required if target has data)
-  --include-settings     Also restore store_settings (skipped by default so target URLs stay intact)
+  --catalog-only         Replace only catalog tables & app blobs (preserves client_releases, client/current.json, store_settings, and analytics)
+  --include-settings     Also restore store_settings (skipped by default; cannot combine with --catalog-only)
   --verify               Re-hash every local blob with SHA-256 before uploading
   --concurrency <n>      Parallel blob uploads (1-32, default: 4)
   --reason <text>        Optional audit log reason recorded for store.restore
@@ -979,6 +980,7 @@ OPTIONS:
 EXAMPLES:
   tshop store restore ./backups/latest
   tshop --url http://127.0.0.1:8787 store restore ./backups/latest --force
+  tshop --url https://tshop.dev store restore ./staging-cache --force --catalog-only
   tshop store restore ./backups/latest --force --include-settings --verify`;
 
 const APPS_FULL_HELP = [
