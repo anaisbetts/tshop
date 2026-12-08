@@ -22,6 +22,9 @@ jobs:
       - name: Generate Void and Fate types
         run: bun run --cwd server prepare:void
 
+      - name: Generate OSS licenses
+        run: bun run --cwd server generate:licenses
+
       - name: Format, lint, and check
         run: bun run check
 

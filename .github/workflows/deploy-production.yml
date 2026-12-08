@@ -293,6 +293,9 @@ jobs:
       - name: Generate Void types
         run: bun run --cwd server prepare:void
 
+      - name: Generate OSS licenses
+        run: bun run --cwd server generate:licenses
+
       - name: Check, typecheck, and test
         run: bun run check && bun run typecheck && bun run test
 
@@ -372,6 +375,9 @@ jobs:
 
       - name: Generate Void types
         run: bun run --cwd server prepare:void
+
+      - name: Generate OSS licenses
+        run: bun run --cwd server generate:licenses
 
       - name: Build production server and assemble assets
         run: |
@@ -472,6 +478,20 @@ jobs:
                 return 1
               fi
               echo "Root attempt $attempt failed; retrying..."
+              sleep 3
+            done
+
+            for attempt in 1 2 3 4 5; do
+              licenses_html="$(curl -fsS https://tshop.dev/licenses || true)"
+              if [[ "$licenses_html" == *'tShop open-source licenses'* && "$licenses_html" == *'id="client"'* && "$licenses_html" == *'id="server"'* ]]; then
+                echo "Production /licenses page check passed"
+                break
+              fi
+              if [[ "$attempt" -eq 5 ]]; then
+                echo "::error::Production /licenses page check failed"
+                return 1
+              fi
+              echo "/licenses attempt $attempt failed; retrying..."
               sleep 3
             done
 

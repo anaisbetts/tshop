@@ -178,6 +178,9 @@ jobs:
       - name: Generate Void types
         run: bun run --cwd server prepare:void
 
+      - name: Generate OSS licenses
+        run: bun run --cwd server generate:licenses
+
       - name: Build staging server and assemble assets
         run: |
           bun run --cwd server build
@@ -220,6 +223,19 @@ jobs:
               exit 1
             fi
             echo "Root attempt $attempt failed; retrying..."
+            sleep 3
+          done
+          for attempt in 1 2 3 4 5; do
+            licenses_html="$(curl -fsS https://staging.tshop.dev/licenses || true)"
+            if [[ "$licenses_html" == *'tShop open-source licenses'* && "$licenses_html" == *'id="client"'* && "$licenses_html" == *'id="server"'* ]]; then
+              echo "Staging /licenses page check passed"
+              break
+            fi
+            if [[ "$attempt" -eq 5 ]]; then
+              echo "::error::Staging /licenses page check failed"
+              exit 1
+            fi
+            echo "/licenses attempt $attempt failed; retrying..."
             sleep 3
           done
           for attempt in 1 2 3 4 5; do

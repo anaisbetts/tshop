@@ -10,6 +10,7 @@
     "build:prod": "bun run build && bun run scripts/assemble-assets.ts --target prod",
     "deploy:staging": "bun run build:staging && wrangler deploy --config wrangler.staging.jsonc",
     "deploy:prod": "bun run build:prod && wrangler deploy --config wrangler.prod.jsonc",
+    "generate:licenses": "bun run scripts/generate-licenses.ts",
     "prepare:void": "vp exec void prepare",
     "check": "vp check",
     "fmt": "vp fmt",
