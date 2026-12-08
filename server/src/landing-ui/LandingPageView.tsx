@@ -103,7 +103,8 @@ export function LandingPageView() {
         >
           <div className="ts-sb-shelf-card__head">
             <h2>
-              Emulators, frontends, indie games, and tools — all in one shelf.
+              Emulators, PC launchers, native ports, and tools — all in one
+              shelf.
             </h2>
           </div>
 

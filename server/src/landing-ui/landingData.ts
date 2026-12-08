@@ -1,16 +1,16 @@
 import { useSyncExternalStore } from "react";
-import dolphinIcon from "../site-ui/assets/icons/dolphin.png";
-import flycastIcon from "../site-ui/assets/icons/flycast.png";
-import lemuroidIcon from "../site-ui/assets/icons/lemuroid.png";
-import melondsIcon from "../site-ui/assets/icons/melonds.png";
-import mindustryIcon from "../site-ui/assets/icons/mindustry.png";
-import moonlightIcon from "../site-ui/assets/icons/moonlight.png";
-import pixelDungeonIcon from "../site-ui/assets/icons/pixel-dungeon.png";
-import ppssppIcon from "../site-ui/assets/icons/ppsspp.png";
-import retroarchIcon from "../site-ui/assets/icons/retroarch.png";
-import supertuxkartIcon from "../site-ui/assets/icons/supertuxkart.png";
-import syncthingIcon from "../site-ui/assets/icons/syncthing.png";
-import uncivIcon from "../site-ui/assets/icons/unciv.png";
+import twoShipIcon from "../site-ui/assets/icons/2ship2harkinian.webp";
+import artemisIcon from "../site-ui/assets/icons/artemis.webp";
+import azaharIcon from "../site-ui/assets/icons/azahar.webp";
+import cemuIcon from "../site-ui/assets/icons/cemu.webp";
+import dolphinIcon from "../site-ui/assets/icons/dolphin.webp";
+import duckstationIcon from "../site-ui/assets/icons/duckstation.webp";
+import edenIcon from "../site-ui/assets/icons/eden.webp";
+import gamenativeIcon from "../site-ui/assets/icons/gamenative.webp";
+import melondsIcon from "../site-ui/assets/icons/melonds.webp";
+import ppssppIcon from "../site-ui/assets/icons/ppsspp.webp";
+import retroarchIcon from "../site-ui/assets/icons/retroarch.webp";
+import winlatorIcon from "../site-ui/assets/icons/winlator.webp";
 
 export const HANDHELD_DEVICES = [
   "AYN Thor",
@@ -38,97 +38,97 @@ export const SHOWCASE_TILES: ReadonlyArray<ShowcaseTile> = [
     id: "dolphin",
     name: "Dolphin",
     category: "Emulators",
-    backdrop: "linear-gradient(160deg, #0f3b6e 0%, #082447 100%)",
-    scale: 0.82,
+    backdrop: "linear-gradient(160deg, #1bb9ff 0%, #0a4a66 100%)",
+    scale: 1,
     icon: dolphinIcon,
   },
   {
     id: "ppsspp",
     name: "PPSSPP",
     category: "Emulators",
-    backdrop: "linear-gradient(160deg, #35505f 0%, #24363f 100%)",
-    scale: 1.14,
+    backdrop: "linear-gradient(160deg, #0a1520 0%, #1f4e75 100%)",
+    scale: 0.9,
     icon: ppssppIcon,
+  },
+  {
+    id: "duckstation",
+    name: "DuckStation",
+    category: "Emulators",
+    backdrop: "linear-gradient(160deg, #2a1608 0%, #8a5a12 100%)",
+    scale: 0.9,
+    icon: duckstationIcon,
   },
   {
     id: "melonds",
     name: "melonDS",
     category: "Emulators",
-    backdrop: "linear-gradient(160deg, #f7f3ea 0%, #e6dfcf 100%)",
-    scale: 0.86,
+    backdrop: "linear-gradient(160deg, #0e1b12 0%, #2e5c3a 100%)",
+    scale: 1.24,
     icon: melondsIcon,
   },
   {
-    id: "retroarch",
+    id: "azahar",
+    name: "Azahar",
+    category: "Emulators",
+    backdrop: "linear-gradient(160deg, #494a46 0%, #1b1c1a 100%)",
+    scale: 1,
+    icon: azaharIcon,
+  },
+  {
+    id: "eden",
+    name: "Eden",
+    category: "Emulators",
+    backdrop: "linear-gradient(135deg, #ff0080 0%, #60d1f6 100%)",
+    scale: 1,
+    icon: edenIcon,
+  },
+  {
+    id: "cemu-dual-screen",
+    name: "Cemu",
+    category: "Emulators",
+    backdrop: "linear-gradient(0deg, #0087b5 0%, #00b5ff 100%)",
+    scale: 1,
+    icon: cemuIcon,
+  },
+  {
+    id: "retroarch-aarch64",
     name: "RetroArch",
-    category: "Frontends",
-    backdrop: "#333333",
+    category: "Emulators",
+    backdrop: "linear-gradient(160deg, #1b1b1b 0%, #3d3d3d 100%)",
     scale: 1,
     icon: retroarchIcon,
   },
   {
-    id: "flycast",
-    name: "Flycast",
-    category: "Emulators",
-    backdrop: "linear-gradient(160deg, #a77cf6 0%, #7445d9 100%)",
-    scale: 1.1,
-    icon: flycastIcon,
-  },
-  {
-    id: "lemuroid",
-    name: "Lemuroid",
-    category: "Frontends",
-    backdrop: "linear-gradient(160deg, #2ccb63 0%, #18a64c 100%)",
-    scale: 1.14,
-    icon: lemuroidIcon,
-  },
-  {
-    id: "pixel-dungeon",
-    name: "Shattered Pixel Dungeon",
-    category: "Games",
-    backdrop: "#2b2b28",
-    scale: 1.08,
-    icon: pixelDungeonIcon,
-  },
-  {
-    id: "mindustry",
-    name: "Mindustry",
-    category: "Games",
-    backdrop: "#989aa4",
+    id: "gamenative",
+    name: "GameNative",
+    category: "PC Gaming",
+    backdrop: "linear-gradient(135deg, #d74ee9 0%, #49d0ee 100%)",
     scale: 1,
-    icon: mindustryIcon,
+    icon: gamenativeIcon,
   },
   {
-    id: "supertuxkart",
-    name: "SuperTuxKart",
-    category: "Games",
-    backdrop: "linear-gradient(170deg, #8fd3ff 0%, #3f93e8 100%)",
-    scale: 0.86,
-    icon: supertuxkartIcon,
-  },
-  {
-    id: "unciv",
-    name: "Unciv",
-    category: "Games",
-    backdrop: "linear-gradient(160deg, #233a7a 0%, #142453 100%)",
-    scale: 0.86,
-    icon: uncivIcon,
-  },
-  {
-    id: "moonlight",
-    name: "Moonlight",
-    category: "Utilities",
-    backdrop: "#565c64",
+    id: "winlator",
+    name: "Winlator",
+    category: "PC Gaming",
+    backdrop: "linear-gradient(160deg, #0a1220 0%, #14487a 100%)",
     scale: 1,
-    icon: moonlightIcon,
+    icon: winlatorIcon,
   },
   {
-    id: "syncthing",
-    name: "Syncthing",
-    category: "Utilities",
-    backdrop: "linear-gradient(160deg, #ffffff 0%, #e3f1f8 100%)",
-    scale: 0.84,
-    icon: syncthingIcon,
+    id: "artemis",
+    name: "Artemis",
+    category: "Cloud Gaming",
+    backdrop: "linear-gradient(160deg, #585e66 0%, #23272b 100%)",
+    scale: 1,
+    icon: artemisIcon,
+  },
+  {
+    id: "2ship2harkinian",
+    name: "2 Ship 2 Harkinian",
+    category: "Recomps",
+    backdrop: "linear-gradient(180deg, #9d6ba7 0%, #915b9b 100%)",
+    scale: 1,
+    icon: twoShipIcon,
   },
 ];
 
