@@ -1,6 +1,7 @@
 node_modules/
 .wrangler/
 .seed-cache/
+.license-cache/
 .void/
 .void-wrangler.jsonc
 .cloudflare/

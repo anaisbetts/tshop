@@ -47,6 +47,11 @@ jobs:
             workspace:
               - 'package.json'
               - 'bun.lock'
+              - 'COPYING'
+              - 'client/pubspec.yaml'
+              - 'client/pubspec.lock'
+              - 'client/.fvmrc'
+              - 'client/assets/fonts/OFL.txt'
               - 'shared/**'
               - 'server/**'
               - 'cli/**'
