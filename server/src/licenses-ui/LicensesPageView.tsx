@@ -6,6 +6,7 @@ import type {
   LicenseScope,
   LicenseTextMap,
 } from "../licenses/types";
+import { SitePageShell } from "../site-ui/SiteChrome";
 
 const MAX_LICENSE_PILLS = 7;
 
@@ -98,37 +99,23 @@ export function LicensesPageView({ document: doc }: LicensesPageViewProps) {
   const projectLicenseText = doc.licenseTexts[doc.project.licenseTextId] ?? "";
 
   return (
-    <div className="ts-root ts-lic">
+    <SitePageShell
+      activePage="licenses"
+      className="ts-lic"
+      title="tShop open-source licenses"
+      subtitle="Third-party software, SDKs, and fonts bundled in the tShop client and server, generated statically from project lockfiles."
+      headerActions={
+        <a
+          className="ts-subhero__action"
+          href={doc.project.repositoryUrl}
+          rel="noreferrer"
+          target="_blank"
+        >
+          Source code ↗
+        </a>
+      }
+    >
       <div className="ts-lic__inner">
-        <header className="ts-lic__head">
-          <a className="ts-logo" href="/" aria-label="tShop home">
-            t
-          </a>
-          <div className="ts-lic__head-copy">
-            <h1 className="ts-lic__title">tShop open-source licenses</h1>
-            <p className="ts-lic__sub">
-              Third-party software, SDKs, and fonts bundled in the tShop client
-              and server, generated statically from project lockfiles.
-            </p>
-          </div>
-          <nav className="ts-lic__nav" aria-label="Site links">
-            <a className="ts-lic__action-link" href="/">
-              Home
-            </a>
-            <a className="ts-lic__action-link" href="/stats">
-              Public stats
-            </a>
-            <a
-              className="ts-lic__action-link"
-              href={doc.project.repositoryUrl}
-              rel="noreferrer"
-              target="_blank"
-            >
-              Source code ↗
-            </a>
-          </nav>
-        </header>
-
         <section className="ts-lic__totals" aria-label="License overview">
           <button
             type="button"
@@ -326,7 +313,7 @@ export function LicensesPageView({ document: doc }: LicensesPageViewProps) {
           licenseText={projectLicenseText}
         />
       </div>
-    </div>
+    </SitePageShell>
   );
 }
 

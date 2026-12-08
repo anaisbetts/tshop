@@ -1,57 +1,10 @@
 /*
  * tShop Public Stats stylesheet.
- * Self-contained Day/Night tokens with automatic prefers-color-scheme support
- * and zero external network requests (no webfont fetches).
+ * Built on top of shared site tokens, header nav, cards, and footer
+ * defined in ../site-ui/site.css.
  */
 
-html,
-body {
-  margin: 0;
-  padding: 0;
-}
-
-.ts-root {
-  --ts-wall-top: #f3f5f9;
-  --ts-wall-bottom: #dfe4ec;
-  --ts-wall-stripe: rgba(40, 52, 80, 0.035);
-  --ts-shelf: rgba(255, 255, 255, 0.62);
-  --ts-shelf-edge: rgba(255, 255, 255, 0.9);
-  --ts-shelf-shadow:
-    0 1px 0 rgba(255, 255, 255, 0.9) inset, 0 8px 22px rgba(40, 52, 80, 0.1);
-  --ts-card: #ffffff;
-  --ts-card-shadow:
-    0 1px 0 rgba(255, 255, 255, 0.9) inset, 0 6px 18px rgba(40, 52, 80, 0.1);
-  --ts-chip: rgba(40, 52, 80, 0.07);
-  --ts-ink: #1d2230;
-  --ts-ink-2: #5a6274;
-  --ts-ink-3: #8c93a3;
-  --ts-hairline: rgba(40, 52, 80, 0.1);
-  --ts-tab-active: #ffffff;
-  --ts-focus-gap: #ffffff;
-
-  --ts-accent: #ff7a1a;
-  --ts-accent-ink: #ffffff;
-  --ts-accent-soft: rgba(255, 122, 26, 0.32);
-  --ts-good: #22b573;
-  --ts-bad: #ec4d4d;
-
-  --ts-font:
-    ui-rounded, "SF Pro Rounded", "Nunito", system-ui, -apple-system, sans-serif;
-  --ts-w-body: 500;
-  --ts-w-ui: 700;
-  --ts-w-display: 800;
-
-  --ts-size-hero: 22px;
-  --ts-size-title: 17px;
-  --ts-size-body: 12.5px;
-  --ts-size-ui: 12px;
-  --ts-size-small: 10.5px;
-
-  --ts-r-tile: 18px;
-  --ts-r-shelf: 22px;
-  --ts-r-card: 16px;
-  --ts-r-pill: 999px;
-
+.ts-root.ts-web {
   --ts-tile: 80px;
   --ts-gap: 8px;
 
@@ -64,52 +17,15 @@ body {
   --ts-stats-fail-installer: #64748b;
   --ts-stats-warn-ink: #b92c2c;
   --ts-stats-warn-bg: rgba(217, 70, 70, 0.13);
-  --ts-stats-surface-sub: rgba(40, 52, 80, 0.038);
-  --ts-stats-code-bg: rgba(40, 52, 80, 0.075);
-  --ts-stats-mono:
-    ui-monospace, "SFMono-Regular", Menlo, Monaco, Consolas, monospace;
+  --ts-stats-surface-sub: var(--ts-surface-sub);
+  --ts-stats-code-bg: var(--ts-code-bg);
+  --ts-stats-mono: var(--ts-mono);
 
-  position: relative;
-  box-sizing: border-box;
-  display: block;
-  width: 100%;
-  min-height: 100vh;
-  padding: 28px 32px 44px;
-  color: var(--ts-ink);
-  font-family: var(--ts-font);
-  font-weight: var(--ts-w-body);
   font-size: 13px;
-  -webkit-font-smoothing: antialiased;
-  background:
-    repeating-linear-gradient(
-      135deg,
-      var(--ts-wall-stripe) 0 2px,
-      transparent 2px 9px
-    ),
-    linear-gradient(180deg, var(--ts-wall-top), var(--ts-wall-bottom));
-  outline: none;
 }
 
 @media (prefers-color-scheme: dark) {
-  .ts-root {
-    --ts-wall-top: #1a1d26;
-    --ts-wall-bottom: #10121a;
-    --ts-wall-stripe: rgba(255, 255, 255, 0.025);
-    --ts-shelf: rgba(255, 255, 255, 0.05);
-    --ts-shelf-edge: rgba(255, 255, 255, 0.08);
-    --ts-shelf-shadow:
-      0 1px 0 rgba(255, 255, 255, 0.06) inset, 0 10px 26px rgba(0, 0, 0, 0.35);
-    --ts-card: #232733;
-    --ts-card-shadow:
-      0 1px 0 rgba(255, 255, 255, 0.06) inset, 0 8px 22px rgba(0, 0, 0, 0.35);
-    --ts-chip: rgba(255, 255, 255, 0.08);
-    --ts-ink: #f2f4f8;
-    --ts-ink-2: #aab1c0;
-    --ts-ink-3: #727a8c;
-    --ts-hairline: rgba(255, 255, 255, 0.08);
-    --ts-tab-active: rgba(255, 255, 255, 0.14);
-    --ts-focus-gap: #10121a;
-
+  .ts-root.ts-web {
     --ts-stats-update: #5e97ff;
     --ts-stats-unknown: #7e889e;
     --ts-stats-fail-source: #f26464;
@@ -118,23 +34,13 @@ body {
     --ts-stats-fail-installer: #94a3b8;
     --ts-stats-warn-ink: #ff8a8a;
     --ts-stats-warn-bg: rgba(242, 100, 100, 0.16);
-    --ts-stats-surface-sub: rgba(255, 255, 255, 0.035);
-    --ts-stats-code-bg: rgba(255, 255, 255, 0.085);
   }
-}
-
-.ts-root *,
-.ts-root *::before,
-.ts-root *::after {
-  box-sizing: border-box;
 }
 
 .ts-web__inner {
   display: grid;
   gap: 16px;
   width: 100%;
-  max-width: 1140px;
-  margin: 0 auto;
 }
 
 .ts-root.ts-web code {
@@ -151,68 +57,13 @@ body {
   font-size: 12px;
 }
 
-.ts-sr-only {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  padding: 0;
-  margin: -1px;
-  overflow: hidden;
-  clip: rect(0, 0, 0, 0);
-  white-space: nowrap;
-  border: 0;
-}
+/* ---------- stats primitives ---------- */
 
-/* ---------- shared primitives ---------- */
-
-.ts-logo {
-  display: grid;
-  place-items: center;
-  width: 28px;
-  height: 28px;
-  border-radius: 9px;
-  background: linear-gradient(
-    160deg,
-    #ff9a3d 0%,
-    var(--ts-accent) 60%,
-    #f05f00 100%
-  );
-  box-shadow:
-    0 1px 0 rgba(255, 255, 255, 0.45) inset,
-    0 2px 6px var(--ts-accent-soft);
-  color: #fff;
-  font-size: 17px;
-  font-weight: 900;
-  line-height: 1;
-  letter-spacing: -0.04em;
-  flex: none;
-}
-
-.ts-logo--big {
-  width: 48px;
-  height: 48px;
-  border-radius: 14px;
-  font-size: 28px;
-}
-
-.ts-card {
-  min-width: 0;
+.ts-web .ts-card {
   padding: 12px 14px;
-  border-radius: var(--ts-r-card);
-  background: var(--ts-card);
-  box-shadow: var(--ts-card-shadow);
 }
 
-.ts-card h3 {
-  margin: 0 0 6px;
-  font-size: var(--ts-size-ui);
-  font-weight: var(--ts-w-display);
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  color: var(--ts-ink-3);
-}
-
-.ts-card p {
+.ts-web .ts-card p {
   margin: 0 0 6px;
   line-height: 1.5;
 }
@@ -279,28 +130,6 @@ body {
     transparent 47%
   );
   pointer-events: none;
-}
-
-/* ---------- header ---------- */
-
-.ts-web__head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 14px;
-}
-
-.ts-web__head-copy {
-  flex: 1 1 320px;
-  min-width: 0;
-}
-
-.ts-web__title {
-  margin: 0 0 2px;
-  font-size: 26px;
-  font-weight: 900;
-  line-height: 1.12;
-  letter-spacing: -0.015em;
 }
 
 /* ---------- KPI totals strip ---------- */
@@ -1196,10 +1025,6 @@ body {
 }
 
 @media (max-width: 640px) {
-  .ts-root.ts-web {
-    padding: 18px 14px 28px;
-  }
-
   .ts-web__totals,
   .ts-stats-drawer__top,
   .ts-stats-drawer__facts {
