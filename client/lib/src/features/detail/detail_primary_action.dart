@@ -126,6 +126,7 @@ class DetailPrimaryAction extends StatelessWidget {
                   child: Align(
                     alignment: Alignment.centerLeft,
                     widthFactor: explainerFactor,
+                    heightFactor: 1,
                     child: Opacity(
                       opacity: explainerFactor,
                       child: Padding(
@@ -164,6 +165,7 @@ class DetailPrimaryAction extends StatelessWidget {
             ClipRect(
               child: Align(
                 alignment: Alignment.topRight,
+                widthFactor: 1,
                 heightFactor: explainerFactor,
                 child: Opacity(
                   opacity: explainerFactor,

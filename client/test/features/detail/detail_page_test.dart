@@ -1013,6 +1013,70 @@ void main() {
     );
 
     testWidgets(
+      'compact failed state keeps Retry button and error message below tile and metadata without shifting button',
+      (tester) async {
+        final entry = buildWayfinderEntry();
+        const errorMessage = 'Installing apps is only supported on Android devices.';
+
+        await pumpDetailApp(
+          tester,
+          entries: <CatalogEntry>[entry],
+          initialLocation: '/app/${entry.packageName}',
+          brightness: Brightness.dark,
+          surfaceSize: const Size(640, 516),
+        );
+
+        final baselineButtonRect = tester.getRect(find.byType(TshopButton));
+        final baselineTileRect = tester.getRect(find.byType(TshopTile));
+        expect(baselineButtonRect.top, greaterThanOrEqualTo(baselineTileRect.bottom + 8));
+
+        final variant = entry.release!.variants.single;
+        final queueState = InstallQueueState(
+          tasks: <String, InstallTask>{
+            entry.packageName: InstallTask(
+              packageName: entry.packageName,
+              appName: 'Wayfinder',
+              variant: variant,
+              intent: installIntentInstall,
+              stage: InstallTaskStage.failed,
+              errorMessage: errorMessage,
+            ),
+          },
+          order: <String>[entry.packageName],
+        );
+
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump();
+
+        await pumpDetailApp(
+          tester,
+          entries: <CatalogEntry>[entry],
+          initialLocation: '/app/${entry.packageName}',
+          initialQueueState: queueState,
+          brightness: Brightness.dark,
+          surfaceSize: const Size(640, 516),
+        );
+
+        final tileRect = tester.getRect(find.byType(TshopTile));
+        final publisherRect = tester.getRect(find.text('Northstar Labs'));
+        final retryButtonRect = tester.getRect(find.byType(TshopButton));
+        final errorRect = tester.getRect(find.text(errorMessage));
+
+        // Retry button stays in the same vertical & left slot as Install.
+        expect(retryButtonRect.left, closeTo(baselineButtonRect.left, 0.5));
+        expect(retryButtonRect.top, closeTo(baselineButtonRect.top, 1.0));
+        expect(retryButtonRect.bottom, closeTo(baselineButtonRect.bottom, 1.0));
+
+        // Neither the Retry button nor the error text overlaps the tile or metadata.
+        expect(retryButtonRect.top, greaterThanOrEqualTo(tileRect.bottom + 8));
+        expect(errorRect.top, greaterThanOrEqualTo(tileRect.bottom));
+        expect(errorRect.top, greaterThanOrEqualTo(publisherRect.bottom));
+        expect(errorRect.left, greaterThanOrEqualTo(retryButtonRect.right));
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
       'respects safe area insets for top bar and footer while bleeding hero banner behind status bar',
       (tester) async {
         tester.view.padding = const FakeViewPadding(
