@@ -21,6 +21,12 @@ const String stagingSigningKeyId = 'tshop-2026-11-30';
 /// Base64 raw 32-byte Ed25519 public key for [stagingSigningKeyId].
 const String stagingSigningPublicKeyBase64 = 'iG11H92PIst5XqlMPa6zhWwmS6esMtZ8yKKGE59FBOo=';
 
+/// Production Ed25519 key identifier burned into Release builds.
+const String releaseSigningKeyId = 'tshop-prod-2026-12';
+
+/// Base64 raw 32-byte Ed25519 public key for [releaseSigningKeyId].
+const String releaseSigningPublicKeyBase64 = 'zwoBRwDFgoGkECk3Fzt1+8OYX2EwYcHy3YUSag0EPhY=';
+
 const int _ed25519PublicKeyLength = 32;
 const int _ed25519SignatureLength = 64;
 
@@ -191,7 +197,7 @@ class CatalogVerifier {
 /// Channels are strictly isolated:
 /// - [TshopChannel.dev] trusts [devSigningKeyId] only.
 /// - [TshopChannel.staging] trusts [stagingSigningKeyId] only.
-/// - [TshopChannel.release] trusts production keys only (none bundled yet).
+/// - [TshopChannel.release] trusts [releaseSigningKeyId] only.
 ///
 /// Any [extraKeys] injected at build time are merged on top of the channel map.
 Map<String, String> defaultTrustedCatalogKeys({
@@ -207,7 +213,9 @@ Map<String, String> defaultTrustedCatalogKeys({
     TshopChannel.staging => const <String, String>{
       stagingSigningKeyId: stagingSigningPublicKeyBase64,
     },
-    TshopChannel.release => const <String, String>{},
+    TshopChannel.release => const <String, String>{
+      releaseSigningKeyId: releaseSigningPublicKeyBase64,
+    },
   };
   return Map<String, String>.unmodifiable(<String, String>{
     ...builtIn,
