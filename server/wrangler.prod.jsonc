@@ -1,0 +1,61 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "tshop-prod",
+  "main": ".prod-bundle/index.js",
+  "compatibility_date": "2026-11-27",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": false,
+  "routes": [
+    {
+      "pattern": "tshop.dev",
+      "custom_domain": true,
+    },
+  ],
+  "vars": {
+    "TSHOP_ENV": "production",
+    "CF_ACCESS_TEAM_DOMAIN": "anaisbetts.cloudflareaccess.com",
+    // Replace with the Cloudflare Access application AUD protecting tshop.dev/auth/cli.
+    "CF_ACCESS_AUD": "REPLACE_WITH_PROD_CF_ACCESS_AUD",
+  },
+  "observability": {
+    "enabled": true,
+    "head_sampling_rate": 0.1,
+    "traces": {
+      "enabled": true,
+      "head_sampling_rate": 0.1,
+    },
+  },
+  "d1_databases": [
+    {
+      "binding": "CATALOG_DB",
+      "database_name": "tshop-catalog-prod",
+      // Replace with the D1 database ID returned by `wrangler d1 create tshop-catalog-prod`.
+      "database_id": "REPLACE_WITH_CATALOG_PROD_D1_ID",
+      "migrations_dir": "migrations/catalog",
+    },
+    {
+      "binding": "ANALYTICS_DB",
+      "database_name": "tshop-analytics-prod",
+      // Replace with the D1 database ID returned by `wrangler d1 create tshop-analytics-prod`.
+      "database_id": "REPLACE_WITH_ANALYTICS_PROD_D1_ID",
+      "migrations_dir": "migrations/analytics",
+    },
+  ],
+  "r2_buckets": [
+    {
+      "binding": "APKS_BUCKET",
+      "bucket_name": "tshop-apks-prod",
+    },
+    {
+      "binding": "ASSETS_BUCKET",
+      "bucket_name": "tshop-assets-prod",
+    },
+  ],
+  "assets": {
+    "directory": ".prod-assets",
+    "binding": "ASSETS",
+    "html_handling": "auto-trailing-slash",
+    "not_found_handling": "none",
+    "run_worker_first": ["/*", "!/demo", "!/demo/*"],
+  },
+}

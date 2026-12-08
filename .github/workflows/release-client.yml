@@ -1,0 +1,269 @@
+name: Release Client
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag to build and publish (e.g. v0.4.0)
+        type: string
+        required: true
+
+concurrency:
+  group: publish-production-client
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+env:
+  FLUTTER_SUPPRESS_ANALYTICS: 'true'
+
+jobs:
+  release:
+    name: Build & publish Release APK to tshop.dev
+    if: github.event_name == 'workflow_dispatch' || (!github.event.release.draft && !github.event.release.prerelease)
+    runs-on: ${{ vars.BOAT_CI_SNAPSHOT && format('boat-large/from={0}', vars.BOAT_CI_SNAPSHOT) || 'boat-large' }}
+    timeout-minutes: 30
+    environment:
+      name: production
+      url: https://tshop.dev
+    steps:
+      - name: Resolve release tag
+        id: tag
+        run: |
+          tag="${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.event.release.tag_name }}"
+          if [[ -z "$tag" ]]; then
+            echo "::error::Could not determine release tag"
+            exit 1
+          fi
+          echo "tag=${tag}" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ steps.tag.outputs.tag }}
+          # versionCode is derived from git rev-list --count HEAD.
+          fetch-depth: 0
+
+      - uses: ./.github/actions/setup-bun
+
+      - name: Install workspace dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Validate tag format and package.json version
+        env:
+          RELEASE_TAG: ${{ steps.tag.outputs.tag }}
+        run: |
+          if [[ ! "$RELEASE_TAG" =~ ^v([0-9]+\.[0-9]+\.[0-9]+)$ ]]; then
+            echo "::error::Release tag '${RELEASE_TAG}' must match v<major>.<minor>.<patch> (e.g. v0.4.0)"
+            exit 1
+          fi
+          tag_version="${BASH_REMATCH[1]}"
+          pkg_version="$(bun -e 'const pkg = await Bun.file("package.json").json(); process.stdout.write(String(pkg.version || ""));')"
+          if [[ "$tag_version" != "$pkg_version" ]]; then
+            echo "::error::Tag '${RELEASE_TAG}' (${tag_version}) does not match root package.json version (${pkg_version})"
+            exit 1
+          fi
+          echo "Validated release tag ${RELEASE_TAG} == package.json version ${pkg_version}"
+
+      - name: Verify production client release secrets
+        env:
+          TSHOP_PROD_CI_TOKEN: ${{ secrets.TSHOP_PROD_CI_TOKEN }}
+          TSHOP_PROD_SIGNING_KEY_ID: ${{ secrets.TSHOP_PROD_SIGNING_KEY_ID }}
+          TSHOP_PROD_SIGNING_PRIVATE_KEY: ${{ secrets.TSHOP_PROD_SIGNING_PRIVATE_KEY }}
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          missing=0
+          for name in \
+            TSHOP_PROD_CI_TOKEN \
+            TSHOP_PROD_SIGNING_KEY_ID \
+            TSHOP_PROD_SIGNING_PRIVATE_KEY \
+            ANDROID_KEYSTORE_BASE64 \
+            ANDROID_KEYSTORE_PASSWORD \
+            ANDROID_KEY_ALIAS \
+            ANDROID_KEY_PASSWORD; do
+            if [[ -z "${!name:-}" ]]; then
+              echo "::error::${name} secret is missing in production environment"
+              missing=1
+            fi
+          done
+          if [[ "$missing" -ne 0 ]]; then
+            exit 1
+          fi
+
+      - name: Check server drift against live tshop.dev (informational)
+        run: |
+          live_sha="$(bun -e '
+            try {
+              const res = await fetch("https://tshop.dev/health", {
+                headers: { Accept: "application/json" },
+                signal: AbortSignal.timeout(10000),
+              });
+              if (res.ok) {
+                const body = await res.json();
+                if (typeof body?.commit === "string" && /^[0-9a-f]{40}$/i.test(body.commit)) {
+                  process.stdout.write(body.commit.toLowerCase());
+                }
+              }
+            } catch {
+              // Informational only; never block client releases.
+            }
+          ')"
+          if [[ -n "$live_sha" ]] && git cat-file -e "${live_sha}^{commit}" 2>/dev/null; then
+            drift="$(git log --oneline "${live_sha}..HEAD" -- server/ shared/ || true)"
+            if [[ -n "$drift" ]]; then
+              {
+                echo "> [!NOTE]"
+                echo "> **Server drift detected:** \`server/\` or \`shared/\` has commits between live \`tshop.dev\` (\`${live_sha:0:7}\`) and \`${{ steps.tag.outputs.tag }}\`:"
+                echo ""
+                echo '```'
+                echo "$drift"
+                echo '```'
+                echo "Consider promoting production server code via \`deploy-production.yml\` if this client depends on those changes."
+                echo ""
+              } >> "$GITHUB_STEP_SUMMARY"
+            fi
+          fi
+
+      - uses: ./.github/actions/setup-flutter
+
+      - uses: ./.github/actions/setup-android-build
+
+      - name: Decode signing keystore
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
+          chmod 600 "$RUNNER_TEMP/release.jks"
+          echo "ANDROID_KEYSTORE_PATH=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
+
+      - name: Build release Android APK
+        working-directory: client
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          TSHOP_TRUSTED_KEY_ID: ${{ vars.TSHOP_PROD_TRUSTED_KEY_ID }}
+          TSHOP_TRUSTED_PUBLIC_KEY: ${{ vars.TSHOP_PROD_TRUSTED_PUBLIC_KEY }}
+        run: ./scripts/build-release.sh apk --no-pub
+
+      - name: Clean up signing keystore
+        if: always()
+        run: rm -f "$RUNNER_TEMP/release.jks"
+
+      - name: Attach release APK to GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.tag.outputs.tag }}
+        run: |
+          apk_name="tshop-${TAG}.apk"
+          cp client/build/app/outputs/flutter-apk/app-release.apk "$apk_name"
+          gh release upload "$TAG" "$apk_name" --clobber
+
+      - name: Detect pre-installed Android build-tools
+        id: build-tools-detect
+        run: |
+          if [[ -x "$HOME/.android/sdk/build-tools/35.0.0/aapt2" && -x "$HOME/.android/sdk/build-tools/35.0.0/apksigner" ]]; then
+            echo "ANDROID_HOME=$HOME/.android/sdk" >> "$GITHUB_ENV"
+            echo "ANDROID_SDK_ROOT=$HOME/.android/sdk" >> "$GITHUB_ENV"
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          elif [[ -x "$HOME/.android/sdk/build-tools/36.0.0/aapt2" && -x "$HOME/.android/sdk/build-tools/36.0.0/apksigner" ]]; then
+            echo "ANDROID_HOME=$HOME/.android/sdk" >> "$GITHUB_ENV"
+            echo "ANDROID_SDK_ROOT=$HOME/.android/sdk" >> "$GITHUB_ENV"
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Cache Android build-tools 35.0.0
+        id: build-tools-cache
+        if: steps.build-tools-detect.outputs.ready != 'true'
+        uses: actions/cache@v5
+        with:
+          path: ~/.android/sdk/build-tools/35.0.0
+          key: ${{ runner.os }}-android-build-tools-35.0.0
+
+      - name: Ensure Android build-tools 35.0.0 is available
+        if: steps.build-tools-detect.outputs.ready != 'true'
+        run: |
+          bt_dir="$HOME/.android/sdk/build-tools/35.0.0"
+          if [[ ! -x "$bt_dir/aapt2" || ! -x "$bt_dir/apksigner" ]]; then
+            mkdir -p "$HOME/.android/sdk/build-tools"
+            curl -fsSL https://dl.google.com/android/repository/build-tools_r35_linux.zip -o "$RUNNER_TEMP/build-tools-35.zip"
+            unzip -q "$RUNNER_TEMP/build-tools-35.zip" -d "$RUNNER_TEMP/bt35"
+            rm -rf "$bt_dir"
+            mv "$RUNNER_TEMP/bt35/android-15" "$bt_dir"
+            rm -rf "$RUNNER_TEMP/build-tools-35.zip" "$RUNNER_TEMP/bt35"
+          fi
+          echo "ANDROID_HOME=$HOME/.android/sdk" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$HOME/.android/sdk" >> "$GITHUB_ENV"
+
+      - name: Register release client APK on tshop.dev
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.tag.outputs.tag }}
+          TSHOP_URL: https://tshop.dev
+          TSHOP_TOKEN: ${{ secrets.TSHOP_PROD_CI_TOKEN }}
+          PROD_MIN_CLIENT_VERSION_CODE: ${{ vars.PROD_MIN_CLIENT_VERSION_CODE }}
+        run: |
+          apk_name="tshop-${TAG}.apk"
+          release_notes="$(gh release view "$TAG" --json body --jq '.body' 2>/dev/null | awk 'NF {print; exit}' | cut -c1-200 || true)"
+          if [[ -z "$release_notes" ]]; then
+            release_notes="tShop ${TAG}"
+          fi
+          bun run cli/src/bin.ts store client add "$apk_name" \
+            --upstream-url "https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}/${apk_name}" \
+            --min-supported "${PROD_MIN_CLIENT_VERSION_CODE:-1}" \
+            --notes "$release_notes" \
+            --set-current
+
+      - name: Publish production catalog
+        env:
+          TSHOP_URL: https://tshop.dev
+          TSHOP_TOKEN: ${{ secrets.TSHOP_PROD_CI_TOKEN }}
+          TSHOP_SIGNING_KEY_ID: ${{ secrets.TSHOP_PROD_SIGNING_KEY_ID }}
+          TSHOP_SIGNING_PRIVATE_KEY: ${{ secrets.TSHOP_PROD_SIGNING_PRIVATE_KEY }}
+        run: |
+          bun run cli/src/bin.ts publish \
+            --key-id "$TSHOP_SIGNING_KEY_ID"
+
+      - name: Verify published production pointer and /tshop.apk
+        env:
+          TAG: ${{ steps.tag.outputs.tag }}
+          TSHOP_SIGNING_PRIVATE_KEY: ${{ secrets.TSHOP_PROD_SIGNING_PRIVATE_KEY }}
+        run: |
+          apk_name="tshop-${TAG}.apk"
+          expected_sha="$(sha256sum "$apk_name" | awk '{print tolower($1)}')"
+
+          pubkey="$(bun run cli/src/bin.ts publish keys pubkey)"
+          bun run cli/src/bin.ts publish keys verify \
+            https://tshop.dev/pointer.json \
+            --pubkey "$pubkey"
+
+          actual_sha=""
+          for attempt in 1 2 3 4 5; do
+            actual_sha="$(curl -fsSI https://tshop.dev/tshop.apk | awk 'tolower($1) == "x-tshop-client-sha256:" { gsub(/\r/, "", $2); print tolower($2) }' || true)"
+            if [[ "$actual_sha" == "$expected_sha" ]]; then
+              echo "Verified https://tshop.dev/tshop.apk X-Tshop-Client-Sha256 == ${expected_sha}"
+              break
+            fi
+            if [[ "$attempt" -eq 5 ]]; then
+              echo "::error::https://tshop.dev/tshop.apk SHA-256 mismatch (expected ${expected_sha}, got ${actual_sha:-<missing>})"
+              exit 1
+            fi
+            echo "Attempt $attempt got '${actual_sha:-<missing>}'; retrying..."
+            sleep 3
+          done
+
+          {
+            echo "## Client Release Published: \`${TAG}\`"
+            echo ""
+            echo "- APK asset: \`${apk_name}\`"
+            echo "- SHA-256: \`${expected_sha}\`"
+            echo "- Direct URL: https://tshop.dev/tshop.apk"
+            echo "- GitHub Release URL: https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}/${apk_name}"
+          } >> "$GITHUB_STEP_SUMMARY"

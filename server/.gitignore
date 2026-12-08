@@ -6,4 +6,6 @@ node_modules/
 .cloudflare/
 .staging-bundle/
 .staging-assets/
+.prod-bundle/
+.prod-assets/
 dist/
