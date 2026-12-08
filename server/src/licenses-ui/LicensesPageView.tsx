@@ -33,11 +33,6 @@ export function LicensesPageView({ document: doc }: LicensesPageViewProps) {
     [doc.client.packages, doc.server.packages],
   );
 
-  const uniqueLicenseCounts = useMemo(
-    () => computeLicenseCounts(allPackages),
-    [allPackages],
-  );
-
   const scopePackages = useMemo(() => {
     switch (scopeFilter) {
       case "all":
@@ -84,16 +79,6 @@ export function LicensesPageView({ document: doc }: LicensesPageViewProps) {
     [doc.server.packages, searchQuery, relationFilter, activeLicenseFilter],
   );
 
-  const clientDirectCount = useMemo(
-    () => countDirectOrBundled(doc.client.packages),
-    [doc.client.packages],
-  );
-
-  const serverDirectCount = useMemo(
-    () => countDirectOrBundled(doc.server.packages),
-    [doc.server.packages],
-  );
-
   const showClient = scopeFilter === "all" || scopeFilter === "client";
   const showServer = scopeFilter === "all" || scopeFilter === "server";
   const projectLicenseText = doc.licenseTexts[doc.project.licenseTextId] ?? "";
@@ -116,79 +101,6 @@ export function LicensesPageView({ document: doc }: LicensesPageViewProps) {
       }
     >
       <div className="ts-lic__inner">
-        <section className="ts-lic__totals" aria-label="License overview">
-          <button
-            type="button"
-            className={`ts-card ts-lic__total ts-lic__total--btn ts-lic__total--client${
-              scopeFilter === "client" ? " is-selected" : ""
-            }`}
-            onClick={() =>
-              setScopeFilter((prev) => (prev === "client" ? "all" : "client"))
-            }
-          >
-            <h3>
-              <span
-                className="ts-lic__dot ts-lic__dot--client"
-                aria-hidden="true"
-              />
-              Client
-            </h3>
-            <p className="ts-lic__total-num">
-              {doc.client.packages.length.toLocaleString("en-US")}
-            </p>
-            <p className="ts-lic__total-note">
-              Flutter app · {clientDirectCount} direct, SDK &amp; font
-            </p>
-          </button>
-
-          <button
-            type="button"
-            className={`ts-card ts-lic__total ts-lic__total--btn ts-lic__total--server${
-              scopeFilter === "server" ? " is-selected" : ""
-            }`}
-            onClick={() =>
-              setScopeFilter((prev) => (prev === "server" ? "all" : "server"))
-            }
-          >
-            <h3>
-              <span
-                className="ts-lic__dot ts-lic__dot--server"
-                aria-hidden="true"
-              />
-              Server
-            </h3>
-            <p className="ts-lic__total-num">
-              {doc.server.packages.length.toLocaleString("en-US")}
-            </p>
-            <p className="ts-lic__total-note">
-              Cloudflare Worker &amp; web · {serverDirectCount} direct
-            </p>
-          </button>
-
-          <article className="ts-card ts-lic__total">
-            <h3>Unique licenses</h3>
-            <p className="ts-lic__total-num">
-              {uniqueLicenseCounts.length.toLocaleString("en-US")}
-            </p>
-            <p className="ts-lic__total-note">
-              {uniqueLicenseCounts
-                .slice(0, 3)
-                .map((item) => item.license)
-                .join(", ")}
-            </p>
-          </article>
-
-          <article className="ts-card ts-lic__total">
-            <h3>tShop license</h3>
-            <p className="ts-lic__total-num ts-lic__total-num--sm">
-              {doc.project.license}
-            </p>
-            <p className="ts-lic__total-note">
-              v{doc.project.version} · GNU AGPL v3.0
-            </p>
-          </article>
-        </section>
-
         <section
           className="ts-card ts-lic__controls-card"
           aria-label="Filter open-source packages"
@@ -545,12 +457,6 @@ function computeLicenseCounts(
   return [...counts.entries()]
     .map(([license, count]) => ({ license, count }))
     .sort((a, b) => b.count - a.count || a.license.localeCompare(b.license));
-}
-
-function countDirectOrBundled(
-  packages: ReadonlyArray<LicensePackageEntry>,
-): number {
-  return packages.filter((pkg) => pkg.relation !== "transitive").length;
 }
 
 function formatRelationBadge(relation: DependencyRelation): string | null {
