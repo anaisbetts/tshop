@@ -74,7 +74,11 @@ export function RawDatasetExplorer({
         </div>
 
         <div className="ts-stats-raw__actions">
-          <div className="ts-stats-pills" role="tablist" aria-label="Dataset view">
+          <div
+            className="ts-stats-pills"
+            role="tablist"
+            aria-label="Dataset view"
+          >
             <button
               type="button"
               role="tab"

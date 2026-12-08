@@ -1,7 +1,4 @@
-import type {
-  FailureReasonFamily,
-  StatsDocument,
-} from "@tshop/shared/stats";
+import type { FailureReasonFamily, StatsDocument } from "@tshop/shared/stats";
 import {
   classifyFailureReasonFamily,
   formatFailureReasonDescription,
@@ -64,7 +61,11 @@ export function InstallFailuresCard({
           </p>
         </div>
 
-        <div className="ts-stats-pills" role="tablist" aria-label="Failure breakdown">
+        <div
+          className="ts-stats-pills"
+          role="tablist"
+          aria-label="Failure breakdown"
+        >
           <button
             type="button"
             role="tab"
@@ -143,7 +144,9 @@ export function InstallFailuresCard({
                               <span
                                 className={`ts-stats-dot ts-stats-dot--fail-${family}`}
                               />
-                              <strong>{formatFailureReasonLabel(row.reason)}</strong>
+                              <strong>
+                                {formatFailureReasonLabel(row.reason)}
+                              </strong>
                               <code className="ts-stats-reason-code">
                                 {row.reason}
                               </code>

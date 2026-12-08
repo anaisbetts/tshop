@@ -84,7 +84,11 @@ export function WeeklyActivityChart({
         </div>
 
         <div className="ts-stats-chart-controls">
-          <div className="ts-stats-pills" role="tablist" aria-label="Chart metric">
+          <div
+            className="ts-stats-pills"
+            role="tablist"
+            aria-label="Chart metric"
+          >
             <button
               type="button"
               role="tab"
@@ -112,7 +116,11 @@ export function WeeklyActivityChart({
           </div>
 
           {onCategoryFilterChange && hasCategories ? (
-            <div className="ts-stats-pills" role="group" aria-label="Filter chart by category">
+            <div
+              className="ts-stats-pills"
+              role="group"
+              aria-label="Filter chart by category"
+            >
               <button
                 type="button"
                 className={`ts-stats-pill${categoryFilter === "all" ? " is-active" : ""}`}
@@ -191,9 +199,7 @@ export function AppWeeklySparkChart({
               {active.update.toLocaleString("en-US")} upd
             </>
           ) : (
-            <>
-              Peak {maxVal.toLocaleString("en-US")}/wk
-            </>
+            <>Peak {maxVal.toLocaleString("en-US")}/wk</>
           )}
         </span>
       </div>
@@ -352,7 +358,9 @@ function DownloadsBarSvg({
 
         {activePoint ? (
           <div className="ts-stats-readout" aria-live="polite">
-            <strong>Week of {formatShortWeek(activePoint.weekStartUtcDay)}</strong>
+            <strong>
+              Week of {formatShortWeek(activePoint.weekStartUtcDay)}
+            </strong>
             <span className="ts-stats-readout__sep">·</span>
             <span>{activePoint.install.toLocaleString("en-US")} installs</span>
             <span className="ts-stats-readout__sep">·</span>
@@ -360,7 +368,9 @@ function DownloadsBarSvg({
             {activePoint.unknown > 0 ? (
               <>
                 <span className="ts-stats-readout__sep">·</span>
-                <span>{activePoint.unknown.toLocaleString("en-US")} direct</span>
+                <span>
+                  {activePoint.unknown.toLocaleString("en-US")} direct
+                </span>
               </>
             ) : null}
             {activePoint.suppressedCells > 0 ? (
@@ -374,7 +384,8 @@ function DownloadsBarSvg({
 
       {maxTotal === 0 ? (
         <div className="ts-stats-empty-chart">
-          No completed download buckets have reached the display threshold of 5 yet.
+          No completed download buckets have reached the display threshold of 5
+          yet.
         </div>
       ) : (
         <div className="ts-stats-svg-wrap">
@@ -527,7 +538,9 @@ function FailuresBarSvg({
 
         {activePoint ? (
           <div className="ts-stats-readout" aria-live="polite">
-            <strong>Week of {formatShortWeek(activePoint.weekStartUtcDay)}</strong>
+            <strong>
+              Week of {formatShortWeek(activePoint.weekStartUtcDay)}
+            </strong>
             <span className="ts-stats-readout__sep">·</span>
             <span>{activePoint.total.toLocaleString("en-US")} shown</span>
             {activePoint.source > 0 ? (
@@ -565,7 +578,8 @@ function FailuresBarSvg({
 
       {maxTotal === 0 ? (
         <div className="ts-stats-empty-chart">
-          No install-failure buckets have reached the display threshold of 5 yet.
+          No install-failure buckets have reached the display threshold of 5
+          yet.
         </div>
       ) : (
         <div className="ts-stats-svg-wrap">

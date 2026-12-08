@@ -4,12 +4,6 @@ import type { CategoryId } from "@tshop/shared/types";
 import { Fragment, useMemo, useState } from "react";
 import { RawDatasetExplorer } from "./RawDatasetExplorer";
 import {
-  AppWeeklySparkChart,
-  IntentSplitBar,
-  WeeklyActivityChart,
-} from "./StatsCharts";
-import { AppFailuresTable, InstallFailuresCard } from "./StatsFailures";
-import {
   computeTotalsBreakdown,
   computeWeightedDemand7d,
   formatBytes,
@@ -17,8 +11,20 @@ import {
   formatTileBackground,
   isSuppressedCount,
 } from "./statsAggregates";
+import {
+  AppWeeklySparkChart,
+  IntentSplitBar,
+  WeeklyActivityChart,
+} from "./StatsCharts";
+import { AppFailuresTable, InstallFailuresCard } from "./StatsFailures";
 
-type SortKey = "rank" | "name" | "installs7d" | "updates7d" | "failures7d" | "allTime";
+type SortKey =
+  | "rank"
+  | "name"
+  | "installs7d"
+  | "updates7d"
+  | "failures7d"
+  | "allTime";
 type SortDir = "asc" | "desc";
 
 export interface StatsDashboardProps {
@@ -587,7 +593,9 @@ function AppRowDetail({
                       </span>
                     </td>
                     <td>
-                      {variant.label ? <strong>{variant.label} · </strong> : null}
+                      {variant.label ? (
+                        <strong>{variant.label} · </strong>
+                      ) : null}
                       <span className="muted">
                         {variant.abis.length > 0
                           ? variant.abis.join(", ")
@@ -627,9 +635,7 @@ function AppRowDetail({
                     </td>
                     <td
                       className={`num${
-                        isSuppressedCount(variant.total)
-                          ? " is-suppressed"
-                          : ""
+                        isSuppressedCount(variant.total) ? " is-suppressed" : ""
                       }`}
                     >
                       {formatStatCount(variant.total)}

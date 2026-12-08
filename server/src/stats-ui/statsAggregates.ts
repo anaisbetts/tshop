@@ -73,7 +73,11 @@ export function aggregateWeeklySeries(
   categoryFilter: CategoryId | "all" = "all",
   packageName?: string,
 ): Array<WeeklyAggregatePoint> {
-  const allowedPackages = buildAllowedPackages(doc, categoryFilter, packageName);
+  const allowedPackages = buildAllowedPackages(
+    doc,
+    categoryFilter,
+    packageName,
+  );
   const byWeek = new Map<string, WeeklyAggregatePoint>();
 
   for (const week of doc.weeks) {
@@ -123,7 +127,11 @@ export function aggregateWeeklyFailures(
   categoryFilter: CategoryId | "all" = "all",
   packageName?: string,
 ): Array<WeeklyFailureAggregatePoint> {
-  const allowedPackages = buildAllowedPackages(doc, categoryFilter, packageName);
+  const allowedPackages = buildAllowedPackages(
+    doc,
+    categoryFilter,
+    packageName,
+  );
   const byWeek = new Map<string, WeeklyFailureAggregatePoint>();
 
   for (const week of doc.weeks) {
@@ -273,10 +281,7 @@ export function computeTotalsBreakdown(doc: StatsDocument): TotalsBreakdown {
   for (const row of doc.rows) {
     installs7d += numericStatCount(row.installs7d);
     updates7d += numericStatCount(row.updates7d);
-    if (
-      isSuppressedCount(row.installs7d) ||
-      isSuppressedCount(row.updates7d)
-    ) {
+    if (isSuppressedCount(row.installs7d) || isSuppressedCount(row.updates7d)) {
       suppressedApps7d += 1;
     }
   }
@@ -291,10 +296,7 @@ export function computeTotalsBreakdown(doc: StatsDocument): TotalsBreakdown {
 }
 
 export function computeWeightedDemand7d(row: StatsAppRow): number | null {
-  if (
-    isSuppressedCount(row.installs7d) ||
-    isSuppressedCount(row.updates7d)
-  ) {
+  if (isSuppressedCount(row.installs7d) || isSuppressedCount(row.updates7d)) {
     return null;
   }
   const weighted =

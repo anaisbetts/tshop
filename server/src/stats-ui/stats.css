@@ -17,12 +17,10 @@ body {
   --ts-shelf: rgba(255, 255, 255, 0.62);
   --ts-shelf-edge: rgba(255, 255, 255, 0.9);
   --ts-shelf-shadow:
-    0 1px 0 rgba(255, 255, 255, 0.9) inset,
-    0 8px 22px rgba(40, 52, 80, 0.1);
+    0 1px 0 rgba(255, 255, 255, 0.9) inset, 0 8px 22px rgba(40, 52, 80, 0.1);
   --ts-card: #ffffff;
   --ts-card-shadow:
-    0 1px 0 rgba(255, 255, 255, 0.9) inset,
-    0 6px 18px rgba(40, 52, 80, 0.1);
+    0 1px 0 rgba(255, 255, 255, 0.9) inset, 0 6px 18px rgba(40, 52, 80, 0.1);
   --ts-chip: rgba(40, 52, 80, 0.07);
   --ts-ink: #1d2230;
   --ts-ink-2: #5a6274;
@@ -37,7 +35,8 @@ body {
   --ts-good: #22b573;
   --ts-bad: #ec4d4d;
 
-  --ts-font: ui-rounded, 'SF Pro Rounded', 'Nunito', system-ui, -apple-system, sans-serif;
+  --ts-font:
+    ui-rounded, "SF Pro Rounded", "Nunito", system-ui, -apple-system, sans-serif;
   --ts-w-body: 500;
   --ts-w-ui: 700;
   --ts-w-display: 800;
@@ -67,7 +66,8 @@ body {
   --ts-stats-warn-bg: rgba(217, 70, 70, 0.13);
   --ts-stats-surface-sub: rgba(40, 52, 80, 0.038);
   --ts-stats-code-bg: rgba(40, 52, 80, 0.075);
-  --ts-stats-mono: ui-monospace, 'SFMono-Regular', Menlo, Monaco, Consolas, monospace;
+  --ts-stats-mono:
+    ui-monospace, "SFMono-Regular", Menlo, Monaco, Consolas, monospace;
 
   position: relative;
   box-sizing: border-box;
@@ -81,7 +81,11 @@ body {
   font-size: 13px;
   -webkit-font-smoothing: antialiased;
   background:
-    repeating-linear-gradient(135deg, var(--ts-wall-stripe) 0 2px, transparent 2px 9px),
+    repeating-linear-gradient(
+      135deg,
+      var(--ts-wall-stripe) 0 2px,
+      transparent 2px 9px
+    ),
     linear-gradient(180deg, var(--ts-wall-top), var(--ts-wall-bottom));
   outline: none;
 }
@@ -94,12 +98,10 @@ body {
     --ts-shelf: rgba(255, 255, 255, 0.05);
     --ts-shelf-edge: rgba(255, 255, 255, 0.08);
     --ts-shelf-shadow:
-      0 1px 0 rgba(255, 255, 255, 0.06) inset,
-      0 10px 26px rgba(0, 0, 0, 0.35);
+      0 1px 0 rgba(255, 255, 255, 0.06) inset, 0 10px 26px rgba(0, 0, 0, 0.35);
     --ts-card: #232733;
     --ts-card-shadow:
-      0 1px 0 rgba(255, 255, 255, 0.06) inset,
-      0 8px 22px rgba(0, 0, 0, 0.35);
+      0 1px 0 rgba(255, 255, 255, 0.06) inset, 0 8px 22px rgba(0, 0, 0, 0.35);
     --ts-chip: rgba(255, 255, 255, 0.08);
     --ts-ink: #f2f4f8;
     --ts-ink-2: #aab1c0;
@@ -169,7 +171,12 @@ body {
   width: 28px;
   height: 28px;
   border-radius: 9px;
-  background: linear-gradient(160deg, #ff9a3d 0%, var(--ts-accent) 60%, #f05f00 100%);
+  background: linear-gradient(
+    160deg,
+    #ff9a3d 0%,
+    var(--ts-accent) 60%,
+    #f05f00 100%
+  );
   box-shadow:
     0 1px 0 rgba(255, 255, 255, 0.45) inset,
     0 2px 6px var(--ts-accent-soft);
@@ -262,7 +269,7 @@ body {
 }
 
 .ts-tile__clip::after {
-  content: '';
+  content: "";
   position: absolute;
   inset: 0;
   background: linear-gradient(
@@ -334,16 +341,22 @@ body {
 .ts-web__total--link {
   color: inherit;
   text-decoration: none;
-  transition: transform 120ms ease, box-shadow 120ms ease;
+  transition:
+    transform 120ms ease,
+    box-shadow 120ms ease;
 }
 
 .ts-web__total--link:hover {
   transform: translateY(-1px);
-  box-shadow: 0 0 0 2px var(--ts-accent), var(--ts-card-shadow);
+  box-shadow:
+    0 0 0 2px var(--ts-accent),
+    var(--ts-card-shadow);
 }
 
 .ts-web__total--failures:hover {
-  box-shadow: 0 0 0 2px var(--ts-stats-fail-source), var(--ts-card-shadow);
+  box-shadow:
+    0 0 0 2px var(--ts-stats-fail-source),
+    var(--ts-card-shadow);
 }
 
 .ts-web__total-num--warn {
@@ -397,13 +410,27 @@ body {
   flex: none;
 }
 
-.ts-stats-dot--install { background: var(--ts-stats-install); }
-.ts-stats-dot--update { background: var(--ts-stats-update); }
-.ts-stats-dot--unknown { background: var(--ts-stats-unknown); }
-.ts-stats-dot--fail-source { background: var(--ts-stats-fail-source); }
-.ts-stats-dot--fail-user { background: var(--ts-stats-fail-user); }
-.ts-stats-dot--fail-compat { background: var(--ts-stats-fail-compat); }
-.ts-stats-dot--fail-installer { background: var(--ts-stats-fail-installer); }
+.ts-stats-dot--install {
+  background: var(--ts-stats-install);
+}
+.ts-stats-dot--update {
+  background: var(--ts-stats-update);
+}
+.ts-stats-dot--unknown {
+  background: var(--ts-stats-unknown);
+}
+.ts-stats-dot--fail-source {
+  background: var(--ts-stats-fail-source);
+}
+.ts-stats-dot--fail-user {
+  background: var(--ts-stats-fail-user);
+}
+.ts-stats-dot--fail-compat {
+  background: var(--ts-stats-fail-compat);
+}
+.ts-stats-dot--fail-installer {
+  background: var(--ts-stats-fail-installer);
+}
 
 .ts-stats-chart-controls {
   display: flex;
@@ -590,13 +617,27 @@ body {
   fill: var(--ts-stats-surface-sub);
 }
 
-.ts-stats-seg--install { fill: var(--ts-stats-install); }
-.ts-stats-seg--update { fill: var(--ts-stats-update); }
-.ts-stats-seg--unknown { fill: var(--ts-stats-unknown); }
-.ts-stats-seg--fail-source { fill: var(--ts-stats-fail-source); }
-.ts-stats-seg--fail-user { fill: var(--ts-stats-fail-user); }
-.ts-stats-seg--fail-compat { fill: var(--ts-stats-fail-compat); }
-.ts-stats-seg--fail-installer { fill: var(--ts-stats-fail-installer); }
+.ts-stats-seg--install {
+  fill: var(--ts-stats-install);
+}
+.ts-stats-seg--update {
+  fill: var(--ts-stats-update);
+}
+.ts-stats-seg--unknown {
+  fill: var(--ts-stats-unknown);
+}
+.ts-stats-seg--fail-source {
+  fill: var(--ts-stats-fail-source);
+}
+.ts-stats-seg--fail-user {
+  fill: var(--ts-stats-fail-user);
+}
+.ts-stats-seg--fail-compat {
+  fill: var(--ts-stats-fail-compat);
+}
+.ts-stats-seg--fail-installer {
+  fill: var(--ts-stats-fail-installer);
+}
 
 .ts-stats-bar-group.is-active .ts-stats-seg {
   filter: brightness(1.06);
@@ -788,10 +829,18 @@ body {
   background: var(--ts-stats-install);
 }
 
-.ts-web__bar-fill--fail-source { background: var(--ts-stats-fail-source); }
-.ts-web__bar-fill--fail-user { background: var(--ts-stats-fail-user); }
-.ts-web__bar-fill--fail-compat { background: var(--ts-stats-fail-compat); }
-.ts-web__bar-fill--fail-installer { background: var(--ts-stats-fail-installer); }
+.ts-web__bar-fill--fail-source {
+  background: var(--ts-stats-fail-source);
+}
+.ts-web__bar-fill--fail-user {
+  background: var(--ts-stats-fail-user);
+}
+.ts-web__bar-fill--fail-compat {
+  background: var(--ts-stats-fail-compat);
+}
+.ts-web__bar-fill--fail-installer {
+  background: var(--ts-stats-fail-installer);
+}
 
 .ts-web__table .col-toggle {
   width: 30px;
@@ -811,7 +860,10 @@ body {
   background: transparent;
   color: var(--ts-ink-3);
   cursor: pointer;
-  transition: transform 140ms ease, background 120ms ease, color 120ms ease;
+  transition:
+    transform 140ms ease,
+    background 120ms ease,
+    color 120ms ease;
 }
 
 .ts-web__chevron:hover {

@@ -19,7 +19,7 @@ export const APK_MULTIPART_CHUNK_BYTES = 25 * 1024 * 1024;
 
 export const DEFAULT_NORMAL_APK_BASE_URL = "/apk";
 export const DEFAULT_DEGRADE_APK_BASE_URL = "https://cdn.tshop.local";
-export const DEFAULT_STORE_STATS_URL = "https://stats.tshop.local/";
+export const DEFAULT_STORE_STATS_URL = "/stats";
 
 export const DUMP_FORMAT_VERSION = 1 as const;
 

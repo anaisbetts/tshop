@@ -145,11 +145,11 @@ void main() {
     await _pressKey(tester, LogicalKeyboardKey.enter);
     expect(catalogNotifier.forceRefreshCalls, <bool>[true]);
 
-    // Down -> Catalog timestamp -> Down -> Public stats -> Enter opens statsUrl.
+    // Down -> Catalog timestamp -> Down -> Public stats -> Enter opens /stats.
     await _pressKey(tester, LogicalKeyboardKey.arrowDown);
     await _pressKey(tester, LogicalKeyboardKey.arrowDown);
     await _pressKey(tester, LogicalKeyboardKey.enter);
-    expect(launchedUris, <Uri>[Uri.parse('https://stats.tshop.dev')]);
+    expect(launchedUris, <Uri>[Uri.parse('https://tshop.dev/stats')]);
 
     // Down -> Source code -> Enter opens GitHub repo.
     await _pressKey(tester, LogicalKeyboardKey.arrowDown);
