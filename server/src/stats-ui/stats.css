@@ -748,11 +748,6 @@ body {
   color: var(--ts-ink-3);
 }
 
-.ts-web__table .is-suppressed {
-  color: var(--ts-ink-3);
-  font-style: italic;
-}
-
 .ts-web__table .is-warn,
 .ts-stats-fail-table .is-warn {
   color: var(--ts-stats-warn-ink);
@@ -815,11 +810,6 @@ body {
   border-radius: var(--ts-r-pill);
   background: var(--ts-chip);
   vertical-align: middle;
-}
-
-.ts-web__bar.is-suppressed {
-  background: transparent;
-  box-shadow: 0 0 0 1px var(--ts-hairline) inset;
 }
 
 .ts-web__bar > span {
@@ -1060,12 +1050,6 @@ body {
   margin-bottom: 12px;
 }
 
-.ts-stats-failures__hint {
-  margin-left: auto;
-  color: var(--ts-ink-2);
-  font-size: 11.5px;
-}
-
 .ts-stats-fail-table {
   width: 100%;
   border-collapse: collapse;
@@ -1094,11 +1078,6 @@ body {
   text-align: right;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
-}
-
-.ts-stats-fail-table .is-suppressed {
-  color: var(--ts-ink-3);
-  font-style: italic;
 }
 
 .ts-stats-reason-cell {
@@ -1232,10 +1211,6 @@ body {
   .ts-stats-fail-table .col-family,
   .ts-web__bar {
     display: none;
-  }
-
-  .ts-stats-failures__hint {
-    margin-left: 0;
   }
 
   .ts-web__app-cat-inline {

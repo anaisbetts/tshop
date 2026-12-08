@@ -3,7 +3,6 @@ import {
   classifyFailureReasonFamily,
   formatFailureReasonDescription,
   formatFailureReasonLabel,
-  numericStatCount,
 } from "@tshop/shared/stats";
 import { useState } from "react";
 import {
@@ -11,7 +10,6 @@ import {
   formatShortWeek,
   formatStatCount,
   getAppFailures,
-  isSuppressedCount,
 } from "./statsAggregates";
 
 type FailuresTab = "reasons" | "devices";
@@ -35,10 +33,7 @@ export function InstallFailuresCard({
   const reasons = doc.failuresByReason;
   const deviceBuilds = aggregateFailuresByDeviceBuild(doc);
 
-  const maxReasonAllTime = Math.max(
-    1,
-    ...reasons.map((r) => numericStatCount(r.allTime)),
-  );
+  const maxReasonAllTime = Math.max(1, ...reasons.map((r) => r.allTime));
   const maxDeviceTotal = Math.max(1, ...deviceBuilds.map((d) => d.total));
   const hasAnyFailures =
     reasons.length > 0 ||
@@ -95,16 +90,10 @@ export function InstallFailuresCard({
         <>
           <div className="ts-stats-failures__summary">
             <span className="ts-chip ts-chip--warn">
-              {doc.totals.failuresLast7Days.toLocaleString("en-US")} shown · 7d
+              {doc.totals.failuresLast7Days.toLocaleString("en-US")} · 7d
             </span>
             <span className="ts-chip">
-              {doc.totals.failuresAllTime.toLocaleString("en-US")} shown · all
-              time
-            </span>
-            <span className="ts-stats-failures__hint">
-              Buckets under {doc.suppressionThreshold} display as{" "}
-              <code>&lt;{doc.suppressionThreshold}</code> and are excluded from
-              headline totals.
+              {doc.totals.failuresAllTime.toLocaleString("en-US")} · all time
             </span>
           </div>
 
@@ -128,13 +117,13 @@ export function InstallFailuresCard({
                 <tbody>
                   {reasons.map((row) => {
                     const family = classifyFailureReasonFamily(row.reason);
-                    const allNumeric = numericStatCount(row.allTime);
-                    const pct = isSuppressedCount(row.allTime)
-                      ? 0
-                      : Math.max(
-                          allNumeric > 0 ? 4 : 0,
-                          Math.round((allNumeric / maxReasonAllTime) * 100),
-                        );
+                    const pct =
+                      row.allTime > 0
+                        ? Math.max(
+                            4,
+                            Math.round((row.allTime / maxReasonAllTime) * 100),
+                          )
+                        : 0;
 
                     return (
                       <tr key={row.reason}>
@@ -163,31 +152,14 @@ export function InstallFailuresCard({
                         </td>
                         <td
                           className={`num${
-                            isSuppressedCount(row.last7Days)
-                              ? " is-suppressed"
-                              : numericStatCount(row.last7Days) > 0
-                                ? " is-warn"
-                                : " muted"
+                            row.last7Days > 0 ? " is-warn" : " muted"
                           }`}
                         >
                           {formatStatCount(row.last7Days)}
                         </td>
-                        <td
-                          className={`num${
-                            isSuppressedCount(row.allTime)
-                              ? " is-suppressed"
-                              : ""
-                          }`}
-                        >
-                          <span
-                            className={`ts-web__bar${
-                              isSuppressedCount(row.allTime)
-                                ? " is-suppressed"
-                                : ""
-                            }`}
-                            aria-hidden="true"
-                          >
-                            {!isSuppressedCount(row.allTime) && pct > 0 ? (
+                        <td className="num">
+                          <span className="ts-web__bar" aria-hidden="true">
+                            {pct > 0 ? (
                               <span
                                 className={`ts-web__bar-fill--fail-${family}`}
                                 style={{ width: `${pct}%` }}
@@ -213,7 +185,7 @@ export function InstallFailuresCard({
                       Top reason
                     </th>
                     <th scope="col" className="num">
-                      Shown failures
+                      Failures
                     </th>
                   </tr>
                 </thead>
@@ -245,17 +217,8 @@ export function InstallFailuresCard({
                             {formatFailureReasonLabel(row.topReason)}
                           </span>
                         </td>
-                        <td
-                          className={`num${
-                            row.total === 0 ? " is-suppressed" : ""
-                          }`}
-                        >
-                          <span
-                            className={`ts-web__bar${
-                              row.total === 0 ? " is-suppressed" : ""
-                            }`}
-                            aria-hidden="true"
-                          >
+                        <td className="num">
+                          <span className="ts-web__bar" aria-hidden="true">
                             {pct > 0 ? (
                               <span
                                 className={`ts-web__bar-fill--fail-${family}`}
@@ -263,15 +226,7 @@ export function InstallFailuresCard({
                               />
                             ) : null}
                           </span>
-                          {row.total > 0
-                            ? row.total.toLocaleString("en-US")
-                            : "<5"}
-                          {row.suppressedCells > 0 && row.total > 0 ? (
-                            <span className="muted">
-                              {" "}
-                              (+{row.suppressedCells} &lt;5)
-                            </span>
-                          ) : null}
+                          {row.total.toLocaleString("en-US")}
                         </td>
                       </tr>
                     );
@@ -349,15 +304,7 @@ export function AppFailuresTable({
                     </span>{" "}
                     <span className="muted">{row.buildInfo}</span>
                   </td>
-                  <td
-                    className={`num${
-                      isSuppressedCount(row.count)
-                        ? " is-suppressed"
-                        : " is-warn"
-                    }`}
-                  >
-                    {formatStatCount(row.count)}
-                  </td>
+                  <td className="num is-warn">{formatStatCount(row.count)}</td>
                 </tr>
               );
             })}

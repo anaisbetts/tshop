@@ -1,5 +1,4 @@
 import type { StatsAppRow, StatsDocument } from "@tshop/shared/stats";
-import { numericStatCount } from "@tshop/shared/stats";
 import type { CategoryId } from "@tshop/shared/types";
 import { Fragment, useMemo, useState } from "react";
 import { RawDatasetExplorer } from "./RawDatasetExplorer";
@@ -9,7 +8,6 @@ import {
   formatBytes,
   formatStatCount,
   formatTileBackground,
-  isSuppressedCount,
 } from "./statsAggregates";
 import {
   AppWeeklySparkChart,
@@ -65,7 +63,7 @@ export function StatsDashboard({ document: doc }: StatsDashboardProps) {
   }, [doc.rows, categoryFilter, searchQuery, sortKey, sortDir]);
 
   const maxAllTime = useMemo(
-    () => Math.max(1, ...doc.rows.map((row) => numericStatCount(row.allTime))),
+    () => Math.max(1, ...doc.rows.map((row) => row.allTime)),
     [doc.rows],
   );
 
@@ -112,7 +110,7 @@ export function StatsDashboard({ document: doc }: StatsDashboardProps) {
               {doc.totals.allTime.toLocaleString("en-US")}
             </p>
             <p className="ts-web__total-note">
-              Sum of shown completed downloads across all published releases.
+              Sum of completed downloads across all published releases.
             </p>
           </article>
 
@@ -164,9 +162,7 @@ export function StatsDashboard({ document: doc }: StatsDashboardProps) {
               <h3>Apps by popularity</h3>
               <p className="ts-stats-sub">
                 Click any app row to inspect its 12-week trend, APK variants,
-                and install-failure breakdown. Counts under{" "}
-                {doc.suppressionThreshold} display as{" "}
-                <code>&lt;{doc.suppressionThreshold}</code>.
+                and install-failure breakdown.
               </p>
             </div>
           </div>
@@ -291,13 +287,13 @@ export function StatsDashboard({ document: doc }: StatsDashboardProps) {
                 ) : (
                   filteredRows.map((row) => {
                     const isExpanded = expandedPackage === row.packageName;
-                    const allTimeNum = numericStatCount(row.allTime);
-                    const pct = isSuppressedCount(row.allTime)
-                      ? 0
-                      : Math.max(
-                          allTimeNum > 0 ? 4 : 0,
-                          Math.round((allTimeNum / maxAllTime) * 100),
-                        );
+                    const pct =
+                      row.allTime > 0
+                        ? Math.max(
+                            4,
+                            Math.round((row.allTime / maxAllTime) * 100),
+                          )
+                        : 0;
 
                     return (
                       <Fragment key={row.packageName}>
@@ -337,51 +333,22 @@ export function StatsDashboard({ document: doc }: StatsDashboardProps) {
                             </button>
                           </td>
                           <td className="col-cat muted">{row.categoryName}</td>
-                          <td
-                            className={`num${
-                              isSuppressedCount(row.installs7d)
-                                ? " is-suppressed"
-                                : ""
-                            }`}
-                          >
+                          <td className="num">
                             {formatStatCount(row.installs7d)}
                           </td>
-                          <td
-                            className={`num${
-                              isSuppressedCount(row.updates7d)
-                                ? " is-suppressed"
-                                : ""
-                            }`}
-                          >
+                          <td className="num">
                             {formatStatCount(row.updates7d)}
                           </td>
                           <td
                             className={`num col-fail${
-                              isSuppressedCount(row.failures7d)
-                                ? " is-suppressed"
-                                : numericStatCount(row.failures7d) > 0
-                                  ? " is-warn"
-                                  : " muted"
+                              row.failures7d > 0 ? " is-warn" : " muted"
                             }`}
                           >
                             {formatStatCount(row.failures7d)}
                           </td>
-                          <td
-                            className={`num${
-                              isSuppressedCount(row.allTime)
-                                ? " is-suppressed"
-                                : ""
-                            }`}
-                          >
-                            <span
-                              className={`ts-web__bar${
-                                isSuppressedCount(row.allTime)
-                                  ? " is-suppressed"
-                                  : ""
-                              }`}
-                              aria-hidden="true"
-                            >
-                              {!isSuppressedCount(row.allTime) && pct > 0 ? (
+                          <td className="num">
+                            <span className="ts-web__bar" aria-hidden="true">
+                              {pct > 0 ? (
                                 <span style={{ width: `${pct}%` }} />
                               ) : null}
                             </span>
@@ -526,9 +493,7 @@ function AppRowDetail({
           <div>
             <dt>7d weighted demand</dt>
             <dd className="mono">
-              {weightedDemand7d === null
-                ? "Suppressed (<5)"
-                : `${weightedDemand7d.toLocaleString("en-US")} (ins + 0.25×upd)`}
+              {weightedDemand7d.toLocaleString("en-US")} (ins + 0.25×upd)
             </dd>
           </div>
           <div>
@@ -606,40 +571,12 @@ function AppRowDetail({
                     <td className="mono muted" title={variant.sha256}>
                       {variant.sha256.slice(0, 12)}…
                     </td>
-                    <td
-                      className={`num${
-                        isSuppressedCount(variant.installs)
-                          ? " is-suppressed"
-                          : ""
-                      }`}
-                    >
-                      {formatStatCount(variant.installs)}
-                    </td>
-                    <td
-                      className={`num${
-                        isSuppressedCount(variant.updates)
-                          ? " is-suppressed"
-                          : ""
-                      }`}
-                    >
-                      {formatStatCount(variant.updates)}
-                    </td>
-                    <td
-                      className={`num${
-                        isSuppressedCount(variant.unknown)
-                          ? " is-suppressed"
-                          : " muted"
-                      }`}
-                    >
+                    <td className="num">{formatStatCount(variant.installs)}</td>
+                    <td className="num">{formatStatCount(variant.updates)}</td>
+                    <td className="num muted">
                       {formatStatCount(variant.unknown)}
                     </td>
-                    <td
-                      className={`num${
-                        isSuppressedCount(variant.total) ? " is-suppressed" : ""
-                      }`}
-                    >
-                      {formatStatCount(variant.total)}
-                    </td>
+                    <td className="num">{formatStatCount(variant.total)}</td>
                   </tr>
                 ))}
               </tbody>
@@ -664,13 +601,13 @@ function compareRows(a: StatsAppRow, b: StatsAppRow, key: SortKey): number {
     case "name":
       return a.name.localeCompare(b.name);
     case "installs7d":
-      return numericStatCount(a.installs7d) - numericStatCount(b.installs7d);
+      return a.installs7d - b.installs7d;
     case "updates7d":
-      return numericStatCount(a.updates7d) - numericStatCount(b.updates7d);
+      return a.updates7d - b.updates7d;
     case "failures7d":
-      return numericStatCount(a.failures7d) - numericStatCount(b.failures7d);
+      return a.failures7d - b.failures7d;
     case "allTime":
-      return numericStatCount(a.allTime) - numericStatCount(b.allTime);
+      return a.allTime - b.allTime;
     default:
       return assertNever(key);
   }

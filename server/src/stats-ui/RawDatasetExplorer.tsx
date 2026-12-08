@@ -1,7 +1,7 @@
 import type { StatsDocument } from "@tshop/shared/stats";
 import { formatFailureReasonLabel } from "@tshop/shared/stats";
 import { useMemo, useState } from "react";
-import { formatStatCount, isSuppressedCount } from "./statsAggregates";
+import { formatStatCount } from "./statsAggregates";
 
 const MAX_PREVIEW_ROWS = 40;
 const MAX_JSON_PREVIEW_LINES = 80;
@@ -162,27 +162,9 @@ export function RawDatasetExplorer({
                       <td className="mono muted" title={row.variantSha256}>
                         {row.variantSha256.slice(0, 12)}…
                       </td>
-                      <td
-                        className={`num${
-                          isSuppressedCount(row.install) ? " is-suppressed" : ""
-                        }`}
-                      >
-                        {formatStatCount(row.install)}
-                      </td>
-                      <td
-                        className={`num${
-                          isSuppressedCount(row.update) ? " is-suppressed" : ""
-                        }`}
-                      >
-                        {formatStatCount(row.update)}
-                      </td>
-                      <td
-                        className={`num${
-                          isSuppressedCount(row.unknown)
-                            ? " is-suppressed"
-                            : " muted"
-                        }`}
-                      >
+                      <td className="num">{formatStatCount(row.install)}</td>
+                      <td className="num">{formatStatCount(row.update)}</td>
+                      <td className="num muted">
                         {formatStatCount(row.unknown)}
                       </td>
                     </tr>
@@ -251,13 +233,7 @@ export function RawDatasetExplorer({
                         </span>{" "}
                         <span className="muted">{row.buildInfo}</span>
                       </td>
-                      <td
-                        className={`num${
-                          isSuppressedCount(row.count)
-                            ? " is-suppressed"
-                            : " is-warn"
-                        }`}
-                      >
+                      <td className="num is-warn">
                         {formatStatCount(row.count)}
                       </td>
                     </tr>

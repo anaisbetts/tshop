@@ -413,6 +413,9 @@ function isStatsDocument(value: unknown): value is StatsDocument {
   if (!isPlainObject(value)) {
     return false;
   }
+  if ("suppressionThreshold" in value) {
+    return false;
+  }
   if (
     typeof value.generatedAt !== "string" ||
     !isPlainObject(value.window7d) ||
@@ -433,6 +436,11 @@ function isStatsDocument(value: unknown): value is StatsDocument {
       typeof row.categoryName !== "string" ||
       !isPlainObject(row.tile) ||
       typeof row.isWarm !== "boolean" ||
+      typeof row.installs7d !== "number" ||
+      typeof row.updates7d !== "number" ||
+      typeof row.allTime !== "number" ||
+      typeof row.failures7d !== "number" ||
+      typeof row.failuresAllTime !== "number" ||
       !Array.isArray(row.variants)
     ) {
       return false;

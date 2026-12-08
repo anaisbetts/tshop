@@ -168,13 +168,15 @@ describe("public stats 6-hour R2 SWR cache and dashboard SSR", () => {
     const harness = createTestHarness();
     seedStorefrontFixture(harness);
 
-    // Legacy stats.json written before tile/categories/weeks existed.
+    // Legacy stats.json written when <5 suppression was active.
     harness.assetsBucket.seed(
       STATS_JSON_R2_KEY,
       JSON.stringify({
         generatedAt: "2026-12-08T11:30:00.000Z",
         window7d: { startUtcDay: "2026-12-01", endUtcDay: "2026-12-07" },
         suppressionThreshold: 5,
+        categories: [],
+        weeks: [],
         totals: {
           last7Days: 0,
           allTime: 0,
@@ -194,6 +196,7 @@ describe("public stats 6-hour R2 SWR cache and dashboard SSR", () => {
       nowMs: BASE_NOW_MS,
     });
     expect(upgraded.cacheState).toBe("MISS");
+    expect("suppressionThreshold" in upgraded.document).toBe(false);
     expect(upgraded.document.categories).toHaveLength(1);
     expect(upgraded.document.rows[0]?.tile.iconUrl).toBe(
       `/art/${ICON_SHA}.webp`,
@@ -235,10 +238,13 @@ describe("public stats 6-hour R2 SWR cache and dashboard SSR", () => {
     expect(html).toContain("Failed installs · 7d");
     expect(html).toContain("Installed from another source");
     expect(html).toContain("/stats/stats.json");
-    // Ensure removed sections and external font fetches are not present.
+    // Ensure removed sections, <5 suppression text, and external font fetches are not present.
     expect(html).not.toContain("fonts.googleapis.com");
     expect(html).not.toContain("The entire analytics database");
     expect(html).not.toContain("What tShop knows about you");
+    expect(html).not.toContain("&lt;5");
+    expect(html).not.toContain("<5");
+    expect("suppressionThreshold" in doc).toBe(false);
   });
 });
 

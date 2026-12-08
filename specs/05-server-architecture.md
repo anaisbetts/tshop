@@ -642,13 +642,9 @@ Generated statically once per day by the publish job onto Cloudflare Pages
   and "Apps" (row count).
 - **`stats.json`:** The same rows (`packageName`, `rank`, `installs7d`,
   `updates7d`, `allTime`) plus **weekly** per-version/variant series by intent.
-- **Low-volume suppression (k-anonymity):** Every published per-app or
-  per-version number with `1 <= n < 5` is displayed and emitted as `"<5"`. This
-  covers table cells, `stats.json` rows, and weekly series. Long-tail entries
-  therefore can't be read as near-real-time user activity
-  ([99-spec-critique.md](99-spec-critique.md) §7). Suppressed cells draw an
-  empty bar. Headline totals add up only the unsuppressed cells, so nobody can
-  recover a hidden value by subtracting. Ranking always uses raw counts.
+- **Exact counts:** Every published per-app, per-version, and failure count is
+  displayed and emitted as its actual integer value (no `<5` suppression), and
+  headline totals sum all cells directly. Ranking also uses raw counts.
 - Publishes the exact "What tShop knows about you" policy, notes that
   "completed" means piped to Cloudflare's edge, states that counts are
   approximate and exclude Landing Page + Privacy Mode downloads, and documents

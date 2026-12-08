@@ -7,30 +7,15 @@ import type {
   PublishReleaseRow,
   PublishVariantRow,
 } from "../src/index";
-import {
-  STATS_SUPPRESSED_LABEL,
-  STATS_SUPPRESSION_THRESHOLD,
-  buildStatsArtifacts,
-  buildStatsDocument,
-  suppressCount,
-} from "../src/stats";
+import { buildStatsArtifacts, buildStatsDocument } from "../src/stats";
 
 const ICON_SHA = "1".repeat(64);
 const CERT_SHA = "2".repeat(64);
 const SHA_POPULAR = "a".repeat(64);
 const SHA_SMALL = "b".repeat(64);
 
-describe("stats suppression and static page generation", () => {
-  it("suppresses counts 1..4 as '<5' while keeping 0 and >=5 numeric", () => {
-    expect(STATS_SUPPRESSION_THRESHOLD).toBe(5);
-    expect(suppressCount(0)).toBe(0);
-    expect(suppressCount(1)).toBe(STATS_SUPPRESSED_LABEL);
-    expect(suppressCount(4)).toBe(STATS_SUPPRESSED_LABEL);
-    expect(suppressCount(5)).toBe(5);
-    expect(suppressCount(100)).toBe(100);
-  });
-
-  it("builds stats.json with 7-day window, k-anonymity suppression excluded from totals, weekly series, and landing notCounted", () => {
+describe("stats document and static page generation", () => {
+  it("builds stats.json with 7-day window, actual numeric counts including low-volume cells in totals, weekly series, and landing notCounted", () => {
     const catalog = createSampleCatalog();
     const releases: Array<PublishReleaseRow> = [
       {
@@ -89,7 +74,7 @@ describe("stats suppression and static page generation", () => {
       { sha256: SHA_POPULAR, utc_day: "2026-11-25", intent: "update", n: 10 },
       // Same-day (2026-11-30): included in all-time & weekly, excluded from finished 7d window
       { sha256: SHA_POPULAR, utc_day: "2026-11-30", intent: "install", n: 5 },
-      // Small app: 3 installs + 2 updates in 7d -> both <5, allTime = 5 (shown!)
+      // Small app: 3 installs + 2 updates in 7d -> shown as actual counts (3 and 2), allTime = 5
       { sha256: SHA_SMALL, utc_day: "2026-11-28", intent: "install", n: 3 },
       { sha256: SHA_SMALL, utc_day: "2026-11-29", intent: "update", n: 2 },
     ];
@@ -165,8 +150,8 @@ describe("stats suppression and static page generation", () => {
           iconScale: 1,
         },
         isWarm: false,
-        installs7d: "<5",
-        updates7d: "<5",
+        installs7d: 3,
+        updates7d: 2,
         allTime: 5,
         failures7d: 0,
         failuresAllTime: 0,
@@ -180,8 +165,8 @@ describe("stats suppression and static page generation", () => {
             label: null,
             sizeBytes: 2000,
             current: true,
-            installs: "<5",
-            updates: "<5",
+            installs: 3,
+            updates: 2,
             unknown: 0,
             total: 5,
           },
@@ -189,9 +174,9 @@ describe("stats suppression and static page generation", () => {
       },
     ]);
 
-    // Headline totals exclude the suppressed <5 cells (3 and 2) so they cannot be recovered by subtraction!
+    // Headline totals include all counts, including low-volume cells (3 and 2).
     expect(doc.totals).toEqual({
-      last7Days: 30, // 20 + 10 (excludes "<5" installs and "<5" updates)
+      last7Days: 35, // 20 + 10 + 3 + 2
       allTime: 80, // 75 + 5
       failuresLast7Days: 0,
       failuresAllTime: 0,
@@ -235,8 +220,8 @@ describe("stats suppression and static page generation", () => {
         versionCode: 1,
         versionName: "0.1.0",
         variantSha256: SHA_SMALL,
-        install: "<5",
-        update: "<5",
+        install: 3,
+        update: 2,
         unknown: 0,
       },
       {
@@ -272,12 +257,12 @@ describe("stats suppression and static page generation", () => {
     expect(artifacts.statsHtml).toContain('<td class="muted">Emulators</td>');
     expect(artifacts.statsHtml).toContain('<td class="muted">Utilities</td>');
     expect(artifacts.statsHtml).toContain("width:100.00%");
-    expect(artifacts.statsHtml).toContain("width:0.00%");
-    expect(artifacts.statsHtml).toContain("&lt;5");
+    expect(artifacts.statsHtml).toContain("width:15.00%");
+    expect(artifacts.statsHtml).not.toContain("&lt;5");
     expect(artifacts.statsHtml).toContain("/stats/stats.json");
   });
 
-  it("aggregates install failures by app, reason, and coarse OS/build info with k-anonymity suppression", () => {
+  it("aggregates install failures by app, reason, and coarse OS/build info with exact numeric counts", () => {
     const catalog = createSampleCatalog();
     const releases: Array<PublishReleaseRow> = [
       {
@@ -351,14 +336,14 @@ describe("stats suppression and static page generation", () => {
 
     expect(doc.rows[0]?.failures7d).toBe(6);
     expect(doc.rows[0]?.failuresAllTime).toBe(8);
-    expect(doc.rows[1]?.failures7d).toBe("<5");
-    expect(doc.rows[1]?.failuresAllTime).toBe("<5");
-    expect(doc.totals.failuresLast7Days).toBe(6);
-    expect(doc.totals.failuresAllTime).toBe(8);
+    expect(doc.rows[1]?.failures7d).toBe(3);
+    expect(doc.rows[1]?.failuresAllTime).toBe(3);
+    expect(doc.totals.failuresLast7Days).toBe(9);
+    expect(doc.totals.failuresAllTime).toBe(11);
 
     expect(doc.failuresByReason).toEqual([
       { reason: "other_source", last7Days: 9, allTime: 9 },
-      { reason: "storage", last7Days: 0, allTime: "<5" },
+      { reason: "storage", last7Days: 0, allTime: 2 },
     ]);
 
     expect(doc.failureWeeklySeries).toEqual([
@@ -386,7 +371,7 @@ describe("stats suppression and static page generation", () => {
         androidRelease: "13",
         sdkInt: 33,
         buildInfo: "AYN Thor (Thor_V1.0.3)",
-        count: "<5",
+        count: 3,
       },
       {
         weekStartUtcDay: "2026-11-09",
@@ -399,7 +384,7 @@ describe("stats suppression and static page generation", () => {
         androidRelease: "14",
         sdkInt: 34,
         buildInfo: "Retroid Pocket 5 (RP5_1.0)",
-        count: "<5",
+        count: 2,
       },
     ]);
 

@@ -1,16 +1,11 @@
 import { UPDATE_WEIGHT } from "@tshop/shared/ranking";
 import type {
   FailureReasonFamily,
-  StatCount,
   StatsAppRow,
   StatsDocument,
   StatsFailureWeeklySeriesRow,
 } from "@tshop/shared/stats";
-import {
-  STATS_SUPPRESSED_LABEL,
-  classifyFailureReasonFamily,
-  numericStatCount,
-} from "@tshop/shared/stats";
+import { classifyFailureReasonFamily } from "@tshop/shared/stats";
 import type {
   CategoryId,
   InstallFailureReason,
@@ -38,7 +33,6 @@ export interface WeeklyAggregatePoint {
   update: number;
   unknown: number;
   total: number;
-  suppressedCells: number;
 }
 
 export interface WeeklyFailureAggregatePoint {
@@ -48,7 +42,6 @@ export interface WeeklyFailureAggregatePoint {
   compat: number;
   installer: number;
   total: number;
-  suppressedCells: number;
 }
 
 export interface FailureDeviceBuildRow {
@@ -56,7 +49,6 @@ export interface FailureDeviceBuildRow {
   sdkInt: number;
   buildInfo: string;
   total: number;
-  suppressedCells: number;
   topReason: InstallFailureReason;
 }
 
@@ -65,7 +57,6 @@ export interface TotalsBreakdown {
   updates7d: number;
   failures7d: number;
   failuresAllTime: number;
-  suppressedApps7d: number;
 }
 
 export function aggregateWeeklySeries(
@@ -87,7 +78,6 @@ export function aggregateWeeklySeries(
       update: 0,
       unknown: 0,
       total: 0,
-      suppressedCells: 0,
     });
   }
 
@@ -99,22 +89,10 @@ export function aggregateWeeklySeries(
     if (!point) {
       continue;
     }
-    const install = numericStatCount(row.install);
-    const update = numericStatCount(row.update);
-    const unknown = numericStatCount(row.unknown);
-    point.install += install;
-    point.update += update;
-    point.unknown += unknown;
-    point.total += install + update + unknown;
-    if (isSuppressedCount(row.install)) {
-      point.suppressedCells += 1;
-    }
-    if (isSuppressedCount(row.update)) {
-      point.suppressedCells += 1;
-    }
-    if (isSuppressedCount(row.unknown)) {
-      point.suppressedCells += 1;
-    }
+    point.install += row.install;
+    point.update += row.update;
+    point.unknown += row.unknown;
+    point.total += row.install + row.update + row.unknown;
   }
 
   return doc.weeks
@@ -142,7 +120,6 @@ export function aggregateWeeklyFailures(
       compat: 0,
       installer: 0,
       total: 0,
-      suppressedCells: 0,
     });
   }
 
@@ -154,29 +131,24 @@ export function aggregateWeeklyFailures(
     if (!point) {
       continue;
     }
-    if (isSuppressedCount(row.count)) {
-      point.suppressedCells += 1;
-      continue;
-    }
-    const count = numericStatCount(row.count);
     const family: FailureReasonFamily = classifyFailureReasonFamily(row.reason);
     switch (family) {
       case "source":
-        point.source += count;
+        point.source += row.count;
         break;
       case "user":
-        point.user += count;
+        point.user += row.count;
         break;
       case "compat":
-        point.compat += count;
+        point.compat += row.count;
         break;
       case "installer":
-        point.installer += count;
+        point.installer += row.count;
         break;
       default:
         assertNever(family);
     }
-    point.total += count;
+    point.total += row.count;
   }
 
   return doc.weeks
@@ -194,7 +166,6 @@ export function aggregateFailuresByDeviceBuild(
       sdkInt: number;
       buildInfo: string;
       total: number;
-      suppressedCells: number;
       reasonCounts: Map<InstallFailureReason, number>;
     }
   >();
@@ -208,26 +179,16 @@ export function aggregateFailuresByDeviceBuild(
         sdkInt: row.sdkInt,
         buildInfo: row.buildInfo,
         total: 0,
-        suppressedCells: 0,
         reasonCounts: new Map<InstallFailureReason, number>(),
       };
       map.set(key, entry);
     }
 
-    if (isSuppressedCount(row.count)) {
-      entry.suppressedCells += 1;
-      entry.reasonCounts.set(
-        row.reason,
-        (entry.reasonCounts.get(row.reason) ?? 0) + 1,
-      );
-    } else {
-      const n = numericStatCount(row.count);
-      entry.total += n;
-      entry.reasonCounts.set(
-        row.reason,
-        (entry.reasonCounts.get(row.reason) ?? 0) + n,
-      );
-    }
+    entry.total += row.count;
+    entry.reasonCounts.set(
+      row.reason,
+      (entry.reasonCounts.get(row.reason) ?? 0) + row.count,
+    );
   }
 
   const out: Array<FailureDeviceBuildRow> = [];
@@ -245,7 +206,6 @@ export function aggregateFailuresByDeviceBuild(
       sdkInt: entry.sdkInt,
       buildInfo: entry.buildInfo,
       total: entry.total,
-      suppressedCells: entry.suppressedCells,
       topReason,
     });
   }
@@ -253,7 +213,6 @@ export function aggregateFailuresByDeviceBuild(
   return out.sort(
     (a, b) =>
       b.total - a.total ||
-      b.suppressedCells - a.suppressedCells ||
       b.sdkInt - a.sdkInt ||
       a.buildInfo.localeCompare(b.buildInfo),
   );
@@ -268,7 +227,7 @@ export function getAppFailures(
     .sort(
       (a, b) =>
         b.weekStartUtcDay.localeCompare(a.weekStartUtcDay) ||
-        numericStatCount(b.count) - numericStatCount(a.count) ||
+        b.count - a.count ||
         a.reason.localeCompare(b.reason),
     );
 }
@@ -276,14 +235,10 @@ export function getAppFailures(
 export function computeTotalsBreakdown(doc: StatsDocument): TotalsBreakdown {
   let installs7d = 0;
   let updates7d = 0;
-  let suppressedApps7d = 0;
 
   for (const row of doc.rows) {
-    installs7d += numericStatCount(row.installs7d);
-    updates7d += numericStatCount(row.updates7d);
-    if (isSuppressedCount(row.installs7d) || isSuppressedCount(row.updates7d)) {
-      suppressedApps7d += 1;
-    }
+    installs7d += row.installs7d;
+    updates7d += row.updates7d;
   }
 
   return {
@@ -291,17 +246,11 @@ export function computeTotalsBreakdown(doc: StatsDocument): TotalsBreakdown {
     updates7d,
     failures7d: doc.totals.failuresLast7Days,
     failuresAllTime: doc.totals.failuresAllTime,
-    suppressedApps7d,
   };
 }
 
-export function computeWeightedDemand7d(row: StatsAppRow): number | null {
-  if (isSuppressedCount(row.installs7d) || isSuppressedCount(row.updates7d)) {
-    return null;
-  }
-  const weighted =
-    numericStatCount(row.installs7d) +
-    UPDATE_WEIGHT * numericStatCount(row.updates7d);
+export function computeWeightedDemand7d(row: StatsAppRow): number {
+  const weighted = row.installs7d + UPDATE_WEIGHT * row.updates7d;
   return Math.round(weighted * 10) / 10;
 }
 
@@ -319,12 +268,8 @@ export function formatShortWeek(utcDay: string): string {
   return `${monthName} ${day}`;
 }
 
-export function formatStatCount(value: StatCount): string {
-  return typeof value === "number" ? value.toLocaleString("en-US") : value;
-}
-
-export function isSuppressedCount(value: StatCount): boolean {
-  return value === STATS_SUPPRESSED_LABEL;
+export function formatStatCount(value: number): string {
+  return value.toLocaleString("en-US");
 }
 
 export function formatBytes(bytes: number): string {

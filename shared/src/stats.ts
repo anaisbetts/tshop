@@ -14,8 +14,6 @@ import type {
   Tile,
 } from "./types";
 
-export const STATS_SUPPRESSION_THRESHOLD = 5;
-export const STATS_SUPPRESSED_LABEL = "<5" as const;
 export const STATS_CHART_WEEKS = 12;
 
 const MS_PER_DAY = 86_400_000;
@@ -316,7 +314,6 @@ a { color: var(--ts-accent); }
 }
 `.trim();
 
-export type StatCount = number | typeof STATS_SUPPRESSED_LABEL;
 export type FailureReasonFamily = "source" | "user" | "compat" | "installer";
 
 export interface StatsWindow {
@@ -346,10 +343,10 @@ export interface StatsAppVariantSummary {
   label: string | null;
   sizeBytes: number;
   current: boolean;
-  installs: StatCount;
-  updates: StatCount;
-  unknown: StatCount;
-  total: StatCount;
+  installs: number;
+  updates: number;
+  unknown: number;
+  total: number;
 }
 
 export interface StatsAppRow {
@@ -361,11 +358,11 @@ export interface StatsAppRow {
   rank: number;
   tile: Tile;
   isWarm: boolean;
-  installs7d: StatCount;
-  updates7d: StatCount;
-  allTime: StatCount;
-  failures7d: StatCount;
-  failuresAllTime: StatCount;
+  installs7d: number;
+  updates7d: number;
+  allTime: number;
+  failures7d: number;
+  failuresAllTime: number;
   variants: Array<StatsAppVariantSummary>;
 }
 
@@ -382,15 +379,15 @@ export interface StatsWeeklySeriesRow {
   versionCode: number | null;
   versionName: string;
   variantSha256: string;
-  install: StatCount;
-  update: StatCount;
-  unknown: StatCount;
+  install: number;
+  update: number;
+  unknown: number;
 }
 
 export interface StatsFailureReasonRow {
   reason: InstallFailureReason;
-  last7Days: StatCount;
-  allTime: StatCount;
+  last7Days: number;
+  allTime: number;
 }
 
 export interface StatsFailureWeeklySeriesRow {
@@ -404,13 +401,12 @@ export interface StatsFailureWeeklySeriesRow {
   androidRelease: string;
   sdkInt: number;
   buildInfo: string;
-  count: StatCount;
+  count: number;
 }
 
 export interface StatsDocument {
   generatedAt: string;
   window7d: StatsWindow;
-  suppressionThreshold: typeof STATS_SUPPRESSION_THRESHOLD;
   categories: Array<StatsCategoryMeta>;
   weeks: Array<string>;
   totals: StatsTotals;
@@ -753,17 +749,17 @@ export function buildStatsDocument(input: BuildStatsInput): StatsDocument {
           failures7d: 0,
           failuresAllTime: 0,
         };
-        const installs7d = suppressCount(raw.installs7d);
-        const updates7d = suppressCount(raw.updates7d);
-        const allTime = suppressCount(raw.allTime);
-        const failures7d = suppressCount(raw.failures7d);
-        const failuresAllTime = suppressCount(raw.failuresAllTime);
+        const installs7d = raw.installs7d;
+        const updates7d = raw.updates7d;
+        const allTime = raw.allTime;
+        const failures7d = raw.failures7d;
+        const failuresAllTime = raw.failuresAllTime;
 
-        totalLast7Days += shownNumericValue(installs7d);
-        totalLast7Days += shownNumericValue(updates7d);
-        totalAllTime += shownNumericValue(allTime);
-        totalFailuresLast7Days += shownNumericValue(failures7d);
-        totalFailuresAllTime += shownNumericValue(failuresAllTime);
+        totalLast7Days += installs7d;
+        totalLast7Days += updates7d;
+        totalAllTime += allTime;
+        totalFailuresLast7Days += failures7d;
+        totalFailuresAllTime += failuresAllTime;
 
         const packageVariants = (variantsByPackage.get(entry.packageName) ?? [])
           .slice()
@@ -784,10 +780,10 @@ export function buildStatsDocument(input: BuildStatsInput): StatsDocument {
               label: meta.label,
               sizeBytes: meta.sizeBytes,
               current: meta.current,
-              installs: suppressCount(vc.install),
-              updates: suppressCount(vc.update),
-              unknown: suppressCount(vc.unknown),
-              total: suppressCount(totalRaw),
+              installs: vc.install,
+              updates: vc.update,
+              unknown: vc.unknown,
+              total: totalRaw,
             };
           });
 
@@ -826,9 +822,9 @@ export function buildStatsDocument(input: BuildStatsInput): StatsDocument {
       versionCode: bucket.versionCode,
       versionName: bucket.versionName,
       variantSha256: bucket.variantSha256,
-      install: suppressCount(bucket.install),
-      update: suppressCount(bucket.update),
-      unknown: suppressCount(bucket.unknown),
+      install: bucket.install,
+      update: bucket.update,
+      unknown: bucket.unknown,
     }));
 
   const failuresByReason: Array<StatsFailureReasonRow> = [
@@ -836,8 +832,8 @@ export function buildStatsDocument(input: BuildStatsInput): StatsDocument {
   ]
     .map(([reason, counts]) => ({
       reason,
-      last7Days: suppressCount(counts.last7Days),
-      allTime: suppressCount(counts.allTime),
+      last7Days: counts.last7Days,
+      allTime: counts.allTime,
     }))
     .sort(compareFailureReasonRows);
 
@@ -856,7 +852,7 @@ export function buildStatsDocument(input: BuildStatsInput): StatsDocument {
       androidRelease: bucket.androidRelease,
       sdkInt: bucket.sdkInt,
       buildInfo: bucket.buildInfo,
-      count: suppressCount(bucket.count),
+      count: bucket.count,
     }));
 
   return {
@@ -865,7 +861,6 @@ export function buildStatsDocument(input: BuildStatsInput): StatsDocument {
       startUtcDay: formatUtcDayFromIndex(windowStartIndex),
       endUtcDay: formatUtcDayFromIndex(windowEndIndex),
     },
-    suppressionThreshold: STATS_SUPPRESSION_THRESHOLD,
     categories,
     weeks,
     totals: {
@@ -895,9 +890,8 @@ export function renderStatsHtml(doc: StatsDocument, catalog: Catalog): string {
 
   let peakInstalls = 0;
   for (const row of doc.rows) {
-    const shown = shownNumericValue(row.installs7d);
-    if (shown > peakInstalls) {
-      peakInstalls = shown;
+    if (row.installs7d > peakInstalls) {
+      peakInstalls = row.installs7d;
     }
   }
 
@@ -911,18 +905,17 @@ export function renderStatsHtml(doc: StatsDocument, catalog: Catalog): string {
             const entry = entryByPackage.get(row.packageName);
             const categoryLabel =
               categoryNameById.get(row.category) ?? row.category;
-            const shownInstalls = shownNumericValue(row.installs7d);
             const barWidthPct =
-              peakInstalls > 0 ? (shownInstalls / peakInstalls) * 100 : 0;
+              peakInstalls > 0 ? (row.installs7d / peakInstalls) * 100 : 0;
             const tileHtml = entry ? renderMiniTile(entry.tile) : "";
             return `<tr>
   <td class="rank">${row.rank}</td>
   <td><span class="ts-web__app">${tileHtml}${escapeHtml(row.name)}</span></td>
   <td class="muted">${escapeHtml(categoryLabel)}</td>
-  <td class="num"><span class="ts-web__bar"><span style="width:${barWidthPct.toFixed(2)}%"></span></span>${formatStatCountHtml(row.installs7d)}</td>
-  <td class="num muted">${formatStatCountHtml(row.updates7d)}</td>
-  <td class="num muted">${formatStatCountHtml(row.failures7d)}</td>
-  <td class="num">${formatStatCountHtml(row.allTime)}</td>
+  <td class="num"><span class="ts-web__bar"><span style="width:${barWidthPct.toFixed(2)}%"></span></span>${formatNumber(row.installs7d)}</td>
+  <td class="num muted">${formatNumber(row.updates7d)}</td>
+  <td class="num muted">${formatNumber(row.failures7d)}</td>
+  <td class="num">${formatNumber(row.allTime)}</td>
 </tr>`;
           })
           .join("\n");
@@ -945,8 +938,8 @@ ${doc.failuresByReason
   .map(
     (item) => `<tr>
   <td>${escapeHtml(formatFailureReasonLabel(item.reason))}</td>
-  <td class="num muted">${formatStatCountHtml(item.last7Days)}</td>
-  <td class="num">${formatStatCountHtml(item.allTime)}</td>
+  <td class="num muted">${formatNumber(item.last7Days)}</td>
+  <td class="num">${formatNumber(item.allTime)}</td>
 </tr>`,
   )
   .join("\n")}
@@ -1055,7 +1048,7 @@ ${tableRowsHtml}
 
         <section class="ts-card">
           <h3>How the order works</h3>
-          <p>Installs count fully and updates count a quarter, smoothed over about a week, so frequent releases don’t push an app up. New apps start at a position the curators pick until they have two weeks of downloads. Counts from 1 to 4 show as “&lt;5” and are left out of the totals.</p>
+          <p>Installs count fully and updates count a quarter, smoothed over about a week, so frequent releases don’t push an app up. New apps start at a position the curators pick until they have two weeks of downloads.</p>
         </section>
 
         <section class="ts-card">
@@ -1069,24 +1062,6 @@ ${tableRowsHtml}
 </body>
 </html>
 `;
-}
-
-export function suppressCount(value: number): StatCount {
-  if (value >= 1 && value < STATS_SUPPRESSION_THRESHOLD) {
-    return STATS_SUPPRESSED_LABEL;
-  }
-  return value;
-}
-
-function shownNumericValue(value: StatCount): number {
-  return typeof value === "number" ? value : 0;
-}
-
-function formatStatCountHtml(value: StatCount): string {
-  if (value === STATS_SUPPRESSED_LABEL) {
-    return "&lt;5";
-  }
-  return formatNumber(value);
 }
 
 function formatNumber(value: number): string {
@@ -1154,12 +1129,11 @@ function compareFailureReasonRows(
   a: StatsFailureReasonRow,
   b: StatsFailureReasonRow,
 ): number {
-  const diff7d =
-    shownNumericValue(b.last7Days) - shownNumericValue(a.last7Days);
+  const diff7d = b.last7Days - a.last7Days;
   if (diff7d !== 0) {
     return diff7d;
   }
-  const diffAll = shownNumericValue(b.allTime) - shownNumericValue(a.allTime);
+  const diffAll = b.allTime - a.allTime;
   if (diffAll !== 0) {
     return diffAll;
   }
@@ -1189,10 +1163,6 @@ function compareFailureWeeklyBuckets(
     return a.variantSha256 < b.variantSha256 ? -1 : 1;
   }
   return a.intent.localeCompare(b.intent);
-}
-
-export function numericStatCount(value: StatCount): number {
-  return shownNumericValue(value);
 }
 
 export function formatFailureReasonLabel(reason: InstallFailureReason): string {

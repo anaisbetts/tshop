@@ -78,8 +78,8 @@ export function WeeklyActivityChart({
           </h3>
           <p className="ts-stats-sub">
             {chartMode === "downloads"
-              ? "Stacked by download intent across published releases. Buckets under 5 are omitted."
-              : "Stacked by failure reason family from anonymized install-failure pings. Buckets under 5 are omitted."}
+              ? "Stacked by download intent across published releases."
+              : "Stacked by failure reason family from anonymized install-failure pings."}
           </p>
         </div>
 
@@ -177,7 +177,7 @@ export function AppWeeklySparkChart({
           <span className="ts-stats-spark__title">12-week trend</span>
         </div>
         <div className="ts-stats-spark__empty">
-          All weekly buckets are currently below the &lt;5 display threshold.
+          No weekly downloads recorded yet.
         </div>
       </div>
     );
@@ -373,19 +373,13 @@ function DownloadsBarSvg({
                 </span>
               </>
             ) : null}
-            {activePoint.suppressedCells > 0 ? (
-              <span className="ts-stats-readout__muted">
-                (+{activePoint.suppressedCells} suppressed)
-              </span>
-            ) : null}
           </div>
         ) : null}
       </div>
 
       {maxTotal === 0 ? (
         <div className="ts-stats-empty-chart">
-          No completed download buckets have reached the display threshold of 5
-          yet.
+          No completed downloads recorded yet.
         </div>
       ) : (
         <div className="ts-stats-svg-wrap">
@@ -542,7 +536,7 @@ function FailuresBarSvg({
               Week of {formatShortWeek(activePoint.weekStartUtcDay)}
             </strong>
             <span className="ts-stats-readout__sep">·</span>
-            <span>{activePoint.total.toLocaleString("en-US")} shown</span>
+            <span>{activePoint.total.toLocaleString("en-US")} failures</span>
             {activePoint.source > 0 ? (
               <>
                 <span className="ts-stats-readout__sep">·</span>
@@ -567,19 +561,13 @@ function FailuresBarSvg({
                 <span>{activePoint.installer} installer</span>
               </>
             ) : null}
-            {activePoint.suppressedCells > 0 ? (
-              <span className="ts-stats-readout__muted">
-                (+{activePoint.suppressedCells} suppressed)
-              </span>
-            ) : null}
           </div>
         ) : null}
       </div>
 
       {maxTotal === 0 ? (
         <div className="ts-stats-empty-chart">
-          No install-failure buckets have reached the display threshold of 5
-          yet.
+          No install failures recorded yet.
         </div>
       ) : (
         <div className="ts-stats-svg-wrap">
@@ -634,7 +622,7 @@ function FailuresBarSvg({
                   className={`ts-stats-bar-group${isActive ? " is-active" : ""}`}
                   tabIndex={0}
                   role="button"
-                  aria-label={`Week of ${pt.weekStartUtcDay}: ${pt.total} shown install failures`}
+                  aria-label={`Week of ${pt.weekStartUtcDay}: ${pt.total} install failures`}
                   onMouseEnter={() => onActiveIndexChange(idx)}
                   onFocus={() => onActiveIndexChange(idx)}
                   onMouseLeave={() => onActiveIndexChange(null)}
