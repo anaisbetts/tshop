@@ -14,8 +14,7 @@
   "vars": {
     "TSHOP_ENV": "production",
     "CF_ACCESS_TEAM_DOMAIN": "anaisbetts.cloudflareaccess.com",
-    // Replace with the Cloudflare Access application AUD protecting tshop.dev/auth/cli.
-    "CF_ACCESS_AUD": "REPLACE_WITH_PROD_CF_ACCESS_AUD",
+    "CF_ACCESS_AUD": "9084a9016d527f990537b320a350cacb045565a0e84e4bceae8d9512f07038f9",
   },
   "observability": {
     "enabled": true,
@@ -29,15 +28,13 @@
     {
       "binding": "CATALOG_DB",
       "database_name": "tshop-catalog-prod",
-      // Replace with the D1 database ID returned by `wrangler d1 create tshop-catalog-prod`.
-      "database_id": "REPLACE_WITH_CATALOG_PROD_D1_ID",
+      "database_id": "ed7ccca7-9eaa-4c2b-8d3c-cb3f0ee0951f",
       "migrations_dir": "migrations/catalog",
     },
     {
       "binding": "ANALYTICS_DB",
       "database_name": "tshop-analytics-prod",
-      // Replace with the D1 database ID returned by `wrangler d1 create tshop-analytics-prod`.
-      "database_id": "REPLACE_WITH_ANALYTICS_PROD_D1_ID",
+      "database_id": "5511da23-3c79-4b31-88d9-46e535601f75",
       "migrations_dir": "migrations/analytics",
     },
   ],
