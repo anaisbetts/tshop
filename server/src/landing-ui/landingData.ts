@@ -1,10 +1,10 @@
 import { useSyncExternalStore } from "react";
-import twoShipIcon from "../site-ui/assets/icons/2ship2harkinian.webp";
 import artemisIcon from "../site-ui/assets/icons/artemis.webp";
 import azaharIcon from "../site-ui/assets/icons/azahar.webp";
 import cemuIcon from "../site-ui/assets/icons/cemu.webp";
 import dolphinIcon from "../site-ui/assets/icons/dolphin.webp";
 import duckstationIcon from "../site-ui/assets/icons/duckstation.webp";
+import dusklightIcon from "../site-ui/assets/icons/dusklight.webp";
 import edenIcon from "../site-ui/assets/icons/eden.webp";
 import gamenativeIcon from "../site-ui/assets/icons/gamenative.webp";
 import melondsIcon from "../site-ui/assets/icons/melonds.webp";
@@ -125,12 +125,12 @@ export const SHOWCASE_TILES: ReadonlyArray<ShowcaseTile> = [
     icon: artemisIcon,
   },
   {
-    id: "2ship2harkinian",
-    name: "2 Ship 2 Harkinian",
+    id: "dusklight",
+    name: "Dusklight",
     category: "Recomps",
-    backdrop: "linear-gradient(180deg, #9d6ba7 0%, #915b9b 100%)",
+    backdrop: "linear-gradient(160deg, #150f27 0%, #6a4c8c 100%)",
     scale: 1,
-    icon: twoShipIcon,
+    icon: dusklightIcon,
   },
 ];
 
