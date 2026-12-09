@@ -382,6 +382,16 @@ final class AndroidAppServices implements AppServices {
       );
     }
   }
+
+  @override
+  Future<void> exitApp() async {
+    try {
+      await _methodChannel.invokeMethod<void>('exitApp');
+    } on PlatformException catch (error, stackTrace) {
+      talker.warning('android: exitApp failed, falling back to SystemNavigator.pop', error, stackTrace);
+      await SystemNavigator.pop();
+    }
+  }
 }
 
 DeviceInfo _parseDeviceInfo(Map<String, Object?> raw) {
@@ -511,9 +521,13 @@ ControllerLayoutInfo? _parseControllerLayout(Object? raw, Talker talker) {
   }
   final source = raw['source'] is String && (raw['source']! as String).isNotEmpty ? raw['source']! as String : 'default';
   final builtInDisconnected = raw['builtInDisconnected'] == true;
+  final hasAttachedController = raw['hasAttachedController'] != false;
+  final requiresController = raw['requiresController'] == true;
   return ControllerLayoutInfo(
     glyphMode: glyphMode,
     source: source,
     builtInDisconnected: builtInDisconnected,
+    hasAttachedController: hasAttachedController,
+    requiresController: requiresController,
   );
 }

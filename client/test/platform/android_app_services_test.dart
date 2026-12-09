@@ -400,6 +400,8 @@ void main() {
       'glyphMode': 'direct',
       'source': 'default',
       'builtInDisconnected': true,
+      'hasAttachedController': false,
+      'requiresController': true,
     });
     await _emitPlatformEvent(controllerLayoutChannelName, <String, Object?>{
       'glyphMode': 'unknown',
@@ -420,8 +422,22 @@ void main() {
         glyphMode: PadFaceGlyphMode.direct,
         source: 'default',
         builtInDisconnected: true,
+        hasAttachedController: false,
+        requiresController: true,
       ),
     ]);
+  });
+
+  test('exitApp invokes native exitApp method', () async {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(_methodChannel, (
+      call,
+    ) async {
+      recordedCalls.add(call);
+      return null;
+    });
+
+    await services.exitApp();
+    expect(recordedCalls.map((c) => c.method), ['exitApp']);
   });
 
   test('crash reporter channel methods configure, capture root logcat, read, and clear pending crash', () async {

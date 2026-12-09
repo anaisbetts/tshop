@@ -253,6 +253,9 @@ final class FakeAppServices implements AppServices {
 
   @override
   Future<void> clearPendingCrashReport() async {}
+
+  @override
+  Future<void> exitApp() async {}
 }
 
 /// Fake [ApkDownloader] whose completion can be controlled per test.

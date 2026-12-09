@@ -1894,6 +1894,9 @@ final class _FakeAppServices implements AppServices {
 
   @override
   Future<void> clearPendingCrashReport() async {}
+
+  @override
+  Future<void> exitApp() async {}
 }
 
 final class _FakeDownloadRequest {

@@ -224,6 +224,10 @@ class MainActivity : FlutterActivity() {
                 handleClearPendingCrashReport(result)
             }
 
+            "exitApp" -> {
+                handleExitApp(result)
+            }
+
             else -> {
                 result.notImplemented()
             }
@@ -506,6 +510,11 @@ class MainActivity : FlutterActivity() {
                 )
             }
         }
+    }
+
+    private fun handleExitApp(result: MethodChannel.Result) {
+        result.success(null)
+        finishAndRemoveTask()
     }
 
     private fun emitInstallEvent(event: Map<String, Any?>) {

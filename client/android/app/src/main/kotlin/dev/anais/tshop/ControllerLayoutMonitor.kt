@@ -1,7 +1,10 @@
 package dev.anais.tshop
 
+import android.app.UiModeManager
 import android.content.ContentResolver
 import android.content.Context
+import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.database.ContentObserver
 import android.hardware.input.InputManager
 import android.net.Uri
@@ -48,6 +51,7 @@ internal data class ControllerLayoutSignals(
     val noCreateGamepad: Boolean,
     val connectedGamepads: List<ConnectedGamepadDevice>,
     val lastActiveGamepadDeviceId: Int?,
+    val requiresController: Boolean = false,
 )
 
 /** Resolved controller button layout sent over the Flutter platform channel. */
@@ -55,12 +59,16 @@ data class ControllerLayoutSnapshot(
     val glyphMode: String,
     val source: String,
     val builtInDisconnected: Boolean,
+    val hasAttachedController: Boolean,
+    val requiresController: Boolean,
 ) {
     fun toChannelMap(): Map<String, Any> =
         mapOf(
             "glyphMode" to glyphMode,
             "source" to source,
             "builtInDisconnected" to builtInDisconnected,
+            "hasAttachedController" to hasAttachedController,
+            "requiresController" to requiresController,
         )
 }
 
@@ -227,6 +235,7 @@ class ControllerLayoutMonitor(
             noCreateGamepad = noCreateGamepad,
             connectedGamepads = gamepads,
             lastActiveGamepadDeviceId = lastActiveGamepadDeviceId,
+            requiresController = isControllerRequiredHost(context),
         )
     }
 }
@@ -242,18 +251,26 @@ internal object ControllerLayoutResolver {
             signals.noCreateGamepad ||
                 (moorechipPad != null && isMoorechipNoneController(moorechipPad))
 
+        val hasMoorechipBuiltIn =
+            !builtInDisconnected &&
+                (signals.flipButtonLayout != null || moorechipPad != null)
+        val hasExternalGamepad =
+            signals.connectedGamepads.any { it.vendorId != MOORECHIP_VENDOR_ID }
+        val hasAttachedController = hasMoorechipBuiltIn || hasExternalGamepad
+
         val lastActiveExternal =
             signals.lastActiveGamepadDeviceId
                 ?.let { activeId -> signals.connectedGamepads.firstOrNull { it.id == activeId } }
                 ?.takeIf { it.vendorId != MOORECHIP_VENDOR_ID }
 
         if (lastActiveExternal != null) {
-            return resolveExternalDevice(lastActiveExternal, builtInDisconnected)
+            return resolveExternalDevice(
+                device = lastActiveExternal,
+                builtInDisconnected = builtInDisconnected,
+                hasAttachedController = hasAttachedController,
+                requiresController = signals.requiresController,
+            )
         }
-
-        val hasMoorechipBuiltIn =
-            !builtInDisconnected &&
-                (signals.flipButtonLayout != null || moorechipPad != null)
 
         if (hasMoorechipBuiltIn) {
             val isXboxStyle =
@@ -267,12 +284,16 @@ internal object ControllerLayoutResolver {
                     glyphMode = GLYPH_MODE_SWAPPED,
                     source = SOURCE_MOORECHIP_XBOX,
                     builtInDisconnected = false,
+                    hasAttachedController = true,
+                    requiresController = signals.requiresController,
                 )
             } else {
                 ControllerLayoutSnapshot(
                     glyphMode = GLYPH_MODE_DIRECT,
                     source = SOURCE_MOORECHIP_NINTENDO,
                     builtInDisconnected = false,
+                    hasAttachedController = true,
+                    requiresController = signals.requiresController,
                 )
             }
         }
@@ -280,31 +301,44 @@ internal object ControllerLayoutResolver {
         val fallbackExternal =
             signals.connectedGamepads.firstOrNull { it.vendorId != MOORECHIP_VENDOR_ID }
         if (fallbackExternal != null) {
-            return resolveExternalDevice(fallbackExternal, builtInDisconnected)
+            return resolveExternalDevice(
+                device = fallbackExternal,
+                builtInDisconnected = builtInDisconnected,
+                hasAttachedController = hasAttachedController,
+                requiresController = signals.requiresController,
+            )
         }
 
         return ControllerLayoutSnapshot(
             glyphMode = GLYPH_MODE_DIRECT,
             source = SOURCE_DEFAULT,
             builtInDisconnected = builtInDisconnected,
+            hasAttachedController = hasAttachedController,
+            requiresController = signals.requiresController,
         )
     }
 
     private fun resolveExternalDevice(
         device: ConnectedGamepadDevice,
         builtInDisconnected: Boolean,
+        hasAttachedController: Boolean,
+        requiresController: Boolean,
     ): ControllerLayoutSnapshot =
         if (isNintendoSwitchController(device)) {
             ControllerLayoutSnapshot(
                 glyphMode = GLYPH_MODE_SWAPPED,
                 source = SOURCE_EXTERNAL_NINTENDO,
                 builtInDisconnected = builtInDisconnected,
+                hasAttachedController = hasAttachedController,
+                requiresController = requiresController,
             )
         } else {
             ControllerLayoutSnapshot(
                 glyphMode = GLYPH_MODE_DIRECT,
                 source = SOURCE_EXTERNAL_STANDARD,
                 builtInDisconnected = builtInDisconnected,
+                hasAttachedController = hasAttachedController,
+                requiresController = requiresController,
             )
         }
 }
@@ -329,4 +363,15 @@ private fun readSystemIntOrNull(
     }
 
 private fun isGamepadInputDevice(device: InputDevice): Boolean =
-    (device.sources and InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD
+    !device.isVirtual &&
+        (device.sources and InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD
+
+private fun isControllerRequiredHost(context: Context): Boolean {
+    val pm = context.packageManager
+    val hasTouchscreen = pm.hasSystemFeature(PackageManager.FEATURE_TOUCHSCREEN)
+    val uiModeManager = context.getSystemService(Context.UI_MODE_SERVICE) as? UiModeManager
+    val isTelevision =
+        uiModeManager?.currentModeType == Configuration.UI_MODE_TYPE_TELEVISION ||
+            pm.hasSystemFeature(PackageManager.FEATURE_LEANBACK)
+    return isTelevision || !hasTouchscreen
+}
