@@ -91,10 +91,13 @@ describe("/faq and /security-faq SSR pages", () => {
     const html = renderToStaticMarkup(createElement(FaqPage));
 
     expect(html).toContain("Frequently Asked Questions");
-    expect(html).toContain("Placeholder FAQ");
-    expect(html).toContain("server/content/faq.md");
+    expect(html).toContain("Quick Questions");
+    expect(html).toContain(
+      "What criteria does an app have to meet in order to be included in tShop?",
+    );
     expect(html).toContain('href="/faq" class="is-active" aria-current="page"');
     expect(html).toContain('href="/security-faq"');
+    expect(html).toContain('href="/suggest"');
     expect(html).toContain('href="/tshop.apk"');
     expect(html).toContain("On this page");
     expect(html).toContain("tShop — Free Software for Android handhelds");
