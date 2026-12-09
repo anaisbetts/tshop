@@ -1,0 +1,351 @@
+/*
+ * tShop "Suggest a new app" Page Stylesheet.
+ * Built on top of shared site tokens, header nav, cards, and footer
+ * defined in ../site-ui/site.css.
+ */
+
+.ts-suggest__layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(290px, 0.9fr);
+  align-items: start;
+  gap: 20px;
+  width: 100%;
+}
+
+/* ---------- Form Card ---------- */
+
+.ts-suggest__form-card {
+  padding: 28px 32px 30px;
+  border-radius: 22px;
+}
+
+.ts-suggest__form {
+  display: grid;
+  gap: 18px;
+}
+
+.ts-suggest__form-head {
+  display: grid;
+  gap: 4px;
+}
+
+.ts-suggest__heading {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 900;
+  line-height: 1.22;
+  letter-spacing: -0.02em;
+  color: var(--ts-ink);
+}
+
+.ts-suggest__intro {
+  margin: 4px 0 0;
+  color: var(--ts-ink-2);
+  font-size: 14.5px;
+  line-height: 1.55;
+}
+
+.ts-suggest__field {
+  display: grid;
+  gap: 6px;
+}
+
+.ts-suggest__label-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.ts-suggest__label {
+  font-size: 13.5px;
+  font-weight: 800;
+  color: var(--ts-ink);
+}
+
+.ts-suggest__req {
+  color: var(--ts-accent);
+}
+
+.ts-suggest__counter {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--ts-ink-3);
+}
+
+.ts-suggest__input,
+.ts-suggest__textarea {
+  width: 100%;
+  padding: 11px 14px;
+  border: 1.5px solid var(--ts-hairline);
+  border-radius: 14px;
+  background: var(--ts-surface-sub);
+  color: var(--ts-ink);
+  font: inherit;
+  font-size: 14.5px;
+  font-weight: 500;
+  line-height: 1.5;
+  transition:
+    border-color 120ms ease,
+    box-shadow 120ms ease,
+    background 120ms ease;
+}
+
+.ts-suggest__textarea {
+  min-height: 132px;
+  resize: vertical;
+}
+
+.ts-suggest__input::placeholder,
+.ts-suggest__textarea::placeholder {
+  color: var(--ts-ink-3);
+}
+
+.ts-suggest__input:focus,
+.ts-suggest__textarea:focus {
+  outline: none;
+  border-color: var(--ts-accent);
+  background: var(--ts-card);
+  box-shadow: 0 0 0 3px var(--ts-accent-soft);
+}
+
+.ts-suggest__input:disabled,
+.ts-suggest__textarea:disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
+}
+
+.ts-suggest__hint {
+  margin: 0;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--ts-ink-3);
+}
+
+.ts-suggest__hp {
+  position: absolute;
+  left: -9999px;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.ts-suggest__alert {
+  padding: 11px 14px;
+  border-radius: 14px;
+  border: 1px solid rgba(236, 77, 77, 0.32);
+  background: rgba(236, 77, 77, 0.1);
+  color: var(--ts-bad);
+  font-size: 13.5px;
+  font-weight: 800;
+  line-height: 1.45;
+}
+
+.ts-suggest__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 16px;
+  padding-top: 4px;
+}
+
+.ts-suggest__submit {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 46px;
+  padding: 0 24px;
+  border: 0;
+  border-radius: var(--ts-r-pill);
+  background: linear-gradient(160deg, #ff9234 0%, #ff7a1a 55%, #e55800 100%);
+  color: var(--ts-accent-ink);
+  font: inherit;
+  font-size: 14.5px;
+  font-weight: 900;
+  cursor: pointer;
+  box-shadow: 0 8px 20px rgba(226, 82, 0, 0.28);
+  transition:
+    transform 130ms ease,
+    box-shadow 130ms ease,
+    opacity 130ms ease;
+}
+
+.ts-suggest__submit:hover:not(:disabled) {
+  transform: translateY(-1px);
+  box-shadow: 0 12px 24px rgba(226, 82, 0, 0.34);
+}
+
+.ts-suggest__submit:focus-visible {
+  outline: none;
+  box-shadow:
+    0 0 0 3px var(--ts-focus-gap),
+    0 0 0 6px var(--ts-accent);
+}
+
+.ts-suggest__submit:disabled {
+  opacity: 0.65;
+  cursor: wait;
+}
+
+.ts-suggest__footnote {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--ts-ink-3);
+}
+
+/* ---------- Success State ---------- */
+
+.ts-suggest__success {
+  display: grid;
+  justify-items: start;
+  gap: 12px;
+  padding: 8px 0;
+}
+
+.ts-suggest__success-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 46px;
+  height: 46px;
+  border-radius: 15px;
+  background: rgba(34, 181, 115, 0.14);
+  color: var(--ts-good);
+}
+
+.ts-suggest__success-copy {
+  margin: 0;
+  color: var(--ts-ink-2);
+  font-size: 15px;
+  line-height: 1.6;
+}
+
+.ts-suggest__success-copy strong {
+  color: var(--ts-ink);
+}
+
+.ts-suggest__success-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 18px;
+  padding-top: 6px;
+}
+
+.ts-suggest__secondary-link {
+  color: var(--ts-accent);
+  font-size: 14px;
+  font-weight: 800;
+  text-decoration: none;
+}
+
+.ts-suggest__secondary-link:hover {
+  text-decoration: underline;
+}
+
+/* ---------- Eligibility Requirements Aside ---------- */
+
+.ts-suggest__aside {
+  position: sticky;
+  top: 20px;
+}
+
+.ts-suggest__criteria {
+  display: grid;
+  gap: 12px;
+  padding: 24px 24px 22px;
+  border-radius: 22px;
+}
+
+.ts-suggest__criteria-h {
+  margin: 0;
+  font-size: 19px;
+  font-weight: 900;
+  line-height: 1.24;
+  letter-spacing: -0.02em;
+  color: var(--ts-ink);
+}
+
+.ts-suggest__criteria-intro {
+  margin: 0;
+  color: var(--ts-ink-2);
+  font-size: 13.5px;
+  line-height: 1.55;
+}
+
+.ts-suggest__criteria-list {
+  display: grid;
+  gap: 10px;
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ts-suggest__criteria-item {
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: var(--ts-surface-sub);
+  border: 1px solid var(--ts-hairline);
+}
+
+.ts-suggest__criteria-title {
+  display: block;
+  margin-bottom: 3px;
+  font-size: 13.5px;
+  font-weight: 800;
+  color: var(--ts-ink);
+}
+
+.ts-suggest__criteria-detail {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--ts-ink-2);
+}
+
+.ts-suggest__criteria-footer {
+  display: grid;
+  gap: 10px;
+  padding-top: 8px;
+  border-top: 1px solid var(--ts-hairline);
+}
+
+.ts-suggest__author-note {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--ts-ink-3);
+}
+
+.ts-suggest__mail-link {
+  color: var(--ts-accent);
+  font-weight: 800;
+  text-decoration: none;
+}
+
+.ts-suggest__mail-link:hover {
+  text-decoration: underline;
+}
+
+/* ---------- Responsive ---------- */
+
+@media (max-width: 860px) {
+  .ts-suggest__layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .ts-suggest__aside {
+    position: static;
+  }
+}
+
+@media (max-width: 640px) {
+  .ts-suggest__form-card,
+  .ts-suggest__criteria {
+    padding: 20px 18px 22px;
+    border-radius: 18px;
+  }
+}

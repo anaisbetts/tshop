@@ -106,6 +106,7 @@ export function SiteFooter() {
         <a href={SITE_LINKS.download}>Download APK</a>
         <a href={SITE_LINKS.faq}>FAQ</a>
         <a href={SITE_LINKS.securityFaq}>Security FAQ</a>
+        <a href={SITE_LINKS.suggest}>Suggest an app</a>
         <a href={SITE_LINKS.stats}>Public Stats</a>
         <a href={SITE_LINKS.licenses}>Licenses</a>
         <a href={SITE_LINKS.github} target="_blank" rel="noreferrer">

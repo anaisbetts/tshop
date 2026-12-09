@@ -15,6 +15,9 @@ export interface AdminEnv {
   ANALYTICS_DB: D1Database;
   APKS_BUCKET: R2Bucket;
   ASSETS_BUCKET: R2Bucket;
+  EMAIL?: SendEmail;
+  SUGGESTION_TO_EMAIL?: string;
+  SUGGESTION_FROM_EMAIL?: string;
   CF_ACCESS_TEAM_DOMAIN?: string;
   CF_ACCESS_AUD?: string;
   CI_CLIENT_RELEASE_TOKEN?: string;

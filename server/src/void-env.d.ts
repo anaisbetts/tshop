@@ -2,6 +2,9 @@ export {};
 
 declare global {
   interface VoidGeneratedEnvBindings {
+    EMAIL?: SendEmail;
+    SUGGESTION_TO_EMAIL?: string;
+    SUGGESTION_FROM_EMAIL?: string;
     CF_ACCESS_TEAM_DOMAIN?: string;
     CF_ACCESS_AUD?: string;
     CI_CLIENT_RELEASE_TOKEN?: string;
