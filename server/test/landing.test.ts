@@ -1,6 +1,7 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vite-plus/test";
+import { DemoPlayer } from "../src/landing-ui/DemoPlayer";
 import { isSafariUserAgent } from "../src/landing-ui/landingData";
 import { LandingPageView } from "../src/landing-ui/LandingPageView";
 
@@ -32,7 +33,7 @@ describe("landing page SSR and Safari detection", () => {
     const html = renderToStaticMarkup(createElement(LandingPageView));
 
     expect(html).toContain("The app store for");
-    expect(html).toContain("Android handhelds.");
+    expect(html).toContain("Android handhelds");
     expect(html).toContain("Download the App");
     expect(html).toContain('href="/tshop.apk"');
     expect(html).toContain('href="/stats"');
@@ -47,5 +48,30 @@ describe("landing page SSR and Safari detection", () => {
     expect(html).not.toContain("SuperTuxKart");
     expect(html).not.toContain("Obtainium");
     expect(html).not.toContain("fonts.googleapis.com");
+  });
+
+  it("renders inline demo buttons on large screens and direct /demo links on small screens", () => {
+    const desktopHtml = renderToStaticMarkup(
+      createElement(DemoPlayer, { forceSmallScreen: false }),
+    );
+    expect(desktopHtml).toContain(
+      '<button type="button" class="ts-lp-player__play-btn">',
+    );
+    expect(desktopHtml).toContain(
+      '<button type="button" class="ts-lp-player__bar-link">',
+    );
+    expect(desktopHtml).not.toContain('href="/demo"');
+
+    const smallScreenHtml = renderToStaticMarkup(
+      createElement(DemoPlayer, { forceSmallScreen: true }),
+    );
+    expect(smallScreenHtml).toContain(
+      '<a class="ts-lp-player__play-btn" href="/demo">',
+    );
+    expect(smallScreenHtml).toContain(
+      '<a class="ts-lp-player__bar-link" href="/demo">',
+    );
+    expect(smallScreenHtml).not.toContain("<button");
+    expect(smallScreenHtml).not.toContain("<iframe");
   });
 });

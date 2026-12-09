@@ -23,6 +23,8 @@ export const HANDHELD_DEVICES = [
 const SAFARI_PATTERN = /safari/i;
 const NON_SAFARI_ENGINE_PATTERN =
   /(chrome|chromium|crios|fxios|edg|edgios|edga|opr|opera|firefox|android|vivaldi|duckduckgo)/i;
+export const SMALL_SCREEN_MEDIA_QUERY =
+  "(max-width: 768px), (max-height: 500px)";
 
 export interface ShowcaseTile {
   id: string;
@@ -151,6 +153,19 @@ export function useIsSafari(): boolean {
   );
 }
 
+/**
+ * SSR-safe hook that returns true when the viewport is too small (phones in
+ * portrait or landscape, or narrow panes) to embed the `/demo` iframe inline.
+ */
+export function useIsSmallScreen(forceSmallScreen?: boolean): boolean {
+  const detected = useSyncExternalStore(
+    subscribeSmallScreen,
+    getClientIsSmallScreen,
+    getServerIsSmallScreen,
+  );
+  return forceSmallScreen ?? detected;
+}
+
 function subscribeNoop(): () => void {
   return () => {};
 }
@@ -163,5 +178,33 @@ function getClientIsSafari(): boolean {
 }
 
 function getServerIsSafari(): boolean {
+  return false;
+}
+
+function subscribeSmallScreen(onChange: () => void): () => void {
+  if (
+    typeof window === "undefined" ||
+    typeof window.matchMedia !== "function"
+  ) {
+    return () => {};
+  }
+  const mql = window.matchMedia(SMALL_SCREEN_MEDIA_QUERY);
+  mql.addEventListener("change", onChange);
+  return () => {
+    mql.removeEventListener("change", onChange);
+  };
+}
+
+function getClientIsSmallScreen(): boolean {
+  if (
+    typeof window === "undefined" ||
+    typeof window.matchMedia !== "function"
+  ) {
+    return false;
+  }
+  return window.matchMedia(SMALL_SCREEN_MEDIA_QUERY).matches;
+}
+
+function getServerIsSmallScreen(): boolean {
   return false;
 }

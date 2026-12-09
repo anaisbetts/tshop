@@ -56,7 +56,7 @@ export function LandingPageView() {
             <h1 className="ts-sb-title">
               The app store for
               <br />
-              Android handhelds.
+              Android handhelds
             </h1>
 
             <p className="ts-sb-lead">

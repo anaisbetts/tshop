@@ -167,6 +167,7 @@
   color: #ffffff;
   font: inherit;
   text-align: left;
+  text-decoration: none;
   cursor: pointer;
   box-shadow:
     0 14px 36px rgba(10, 14, 26, 0.42),
@@ -300,6 +301,7 @@
   font: inherit;
   font-size: 12.5px;
   font-weight: 800;
+  text-decoration: none;
   cursor: pointer;
   white-space: nowrap;
 }

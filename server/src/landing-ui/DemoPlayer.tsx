@@ -4,22 +4,45 @@ import {
   DEMO_PREVIEW_NIGHT_URL,
   SITE_LINKS,
 } from "../site-ui/siteConfig";
-import { useIsSafari } from "./landingData";
+import { useIsSafari, useIsSmallScreen } from "./landingData";
 
 export interface DemoPlayerProps {
   demoSrc?: string;
+  forceSmallScreen?: boolean;
 }
 
 /**
  * Media-player style interactive `/demo` showcase.
  * Renders a theme-matched screenshot via `<picture>` (auto Day/Night with zero
- * SSR flash) and swaps in an interactive `<iframe src="/demo">` when launched.
- * On Safari, the interactive launch button is omitted entirely.
+ * SSR flash) and swaps in an interactive `<iframe src="/demo">` when launched
+ * on large screens. On phones and small screens, launches `/demo` directly
+ * full-screen instead of embedding an iframe. On Safari, the interactive launch
+ * button is omitted entirely.
  */
-export function DemoPlayer({ demoSrc = SITE_LINKS.demo }: DemoPlayerProps) {
+export function DemoPlayer({
+  demoSrc = SITE_LINKS.demo,
+  forceSmallScreen,
+}: DemoPlayerProps) {
   const isSafari = useIsSafari();
+  const isSmallScreen = useIsSmallScreen(forceSmallScreen);
   const [isPlaying, setIsPlaying] = useState(false);
-  const activePlaying = isPlaying && !isSafari;
+  const activePlaying = isPlaying && !isSafari && !isSmallScreen;
+
+  const playButtonContent = (
+    <>
+      <span className="ts-lp-player__play-badge" aria-hidden="true">
+        <PlayIcon />
+      </span>
+      <span className="ts-lp-player__play-copy">
+        <span className="ts-lp-player__play-label">Try it out</span>
+        <span className="ts-lp-player__play-hint">
+          {isSmallScreen
+            ? "Opens full-screen interactive Flutter demo"
+            : "Interactive Flutter demo · D-pad, arrows, or click"}
+        </span>
+      </span>
+    </>
+  );
 
   return (
     <div className={`ts-lp-player${activePlaying ? " is-playing" : ""}`}>
@@ -46,21 +69,19 @@ export function DemoPlayer({ demoSrc = SITE_LINKS.demo }: DemoPlayerProps) {
             </picture>
             {!isSafari ? (
               <div className="ts-lp-player__overlay">
-                <button
-                  type="button"
-                  className="ts-lp-player__play-btn"
-                  onClick={() => setIsPlaying(true)}
-                >
-                  <span className="ts-lp-player__play-badge" aria-hidden="true">
-                    <PlayIcon />
-                  </span>
-                  <span className="ts-lp-player__play-copy">
-                    <span className="ts-lp-player__play-label">Try it out</span>
-                    <span className="ts-lp-player__play-hint">
-                      Interactive Flutter demo · D-pad, arrows, or click
-                    </span>
-                  </span>
-                </button>
+                {isSmallScreen ? (
+                  <a className="ts-lp-player__play-btn" href={demoSrc}>
+                    {playButtonContent}
+                  </a>
+                ) : (
+                  <button
+                    type="button"
+                    className="ts-lp-player__play-btn"
+                    onClick={() => setIsPlaying(true)}
+                  >
+                    {playButtonContent}
+                  </button>
+                )}
               </div>
             ) : null}
           </div>
@@ -103,6 +124,10 @@ export function DemoPlayer({ demoSrc = SITE_LINKS.demo }: DemoPlayerProps) {
                   Close demo
                 </button>
               </>
+            ) : isSmallScreen ? (
+              <a className="ts-lp-player__bar-link" href={demoSrc}>
+                Launch /demo →
+              </a>
             ) : (
               <button
                 type="button"
