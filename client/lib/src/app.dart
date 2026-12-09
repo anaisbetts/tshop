@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:tshop/src/catalog/catalog_provider.dart';
 import 'package:tshop/src/crash/crash_report_dialog.dart';
 import 'package:tshop/src/crash/crash_reporter.dart';
+import 'package:tshop/src/input/controller_required_gate.dart';
 import 'package:tshop/src/input/input_providers.dart';
 import 'package:tshop/src/routing/app_router.dart';
 import 'package:tshop/src/theme/tshop_theme.dart';
@@ -94,7 +95,9 @@ class TshopApp extends HookConsumerWidget {
           return AnnotatedRegion<SystemUiOverlayStyle>(
             value: overlayStyle,
             child: CrashReportOverlay(
-              child: child ?? const SizedBox.shrink(),
+              child: ControllerRequiredGate(
+                child: child ?? const SizedBox.shrink(),
+              ),
             ),
           );
         },

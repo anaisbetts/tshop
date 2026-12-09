@@ -98,7 +98,9 @@ object PackageScanner {
 
     /** Launches [packageName]'s main activity, returning `false` if none exists. */
     fun openInstalled(activity: Activity, packageName: String): Boolean {
-        val launchIntent = activity.packageManager.getLaunchIntentForPackage(packageName)
+        val pm = activity.packageManager
+        val launchIntent = pm.getLaunchIntentForPackage(packageName)
+            ?: pm.getLeanbackLaunchIntentForPackage(packageName)
             ?: return false
         launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         activity.startActivity(launchIntent)

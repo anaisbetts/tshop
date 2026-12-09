@@ -96,6 +96,11 @@ final padFaceGlyphModeProvider = Provider<PadFaceGlyphMode>((ref) {
   };
 });
 
+/// Whether the host requires an attached game controller and none is connected.
+final controllerRequiredMissingProvider = Provider<bool>((ref) {
+  return ref.watch(controllerLayoutInfoProvider).isControllerMissing;
+});
+
 /// Human-readable description of a [ControllerLayoutInfo] for Settings.
 String describeControllerLayout(ControllerLayoutInfo info) {
   final sourceLabel = switch (info.source) {

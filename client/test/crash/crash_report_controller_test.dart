@@ -88,6 +88,9 @@ final class _CrashTestAppServices implements AppServices {
   }
 
   @override
+  Future<void> exitApp() => _delegate.exitApp();
+
+  @override
   Future<List<InstalledPackage>> scanInstalled() => _delegate.scanInstalled();
 
   @override

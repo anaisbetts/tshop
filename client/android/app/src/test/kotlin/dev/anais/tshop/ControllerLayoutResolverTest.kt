@@ -253,5 +253,50 @@ class ControllerLayoutResolverTest {
         assertEquals(GLYPH_MODE_DIRECT, snapshot.glyphMode)
         assertEquals(SOURCE_DEFAULT, snapshot.source)
         assertFalse(snapshot.builtInDisconnected)
+        assertFalse(snapshot.hasAttachedController)
+        assertFalse(snapshot.requiresController)
+    }
+
+    @Test
+    fun tvWithoutControllerMarksControllerRequiredAndMissing() {
+        val snapshot = ControllerLayoutResolver.resolve(
+            ControllerLayoutSignals(
+                flipButtonLayout = null,
+                noCreateGamepad = false,
+                connectedGamepads = emptyList(),
+                lastActiveGamepadDeviceId = null,
+                requiresController = true,
+            ),
+        )
+
+        assertEquals(GLYPH_MODE_DIRECT, snapshot.glyphMode)
+        assertEquals(SOURCE_DEFAULT, snapshot.source)
+        assertFalse(snapshot.hasAttachedController)
+        assertTrue(snapshot.requiresController)
+    }
+
+    @Test
+    fun tvWithExternalControllerSatisfiesControllerRequirement() {
+        val snapshot = ControllerLayoutResolver.resolve(
+            ControllerLayoutSignals(
+                flipButtonLayout = null,
+                noCreateGamepad = false,
+                connectedGamepads = listOf(
+                    ConnectedGamepadDevice(
+                        id = 55,
+                        vendorId = 0x045E,
+                        productId = 0x0B13,
+                        name = "Xbox Wireless Controller",
+                    ),
+                ),
+                lastActiveGamepadDeviceId = null,
+                requiresController = true,
+            ),
+        )
+
+        assertEquals(GLYPH_MODE_DIRECT, snapshot.glyphMode)
+        assertEquals(SOURCE_EXTERNAL_STANDARD, snapshot.source)
+        assertTrue(snapshot.hasAttachedController)
+        assertTrue(snapshot.requiresController)
     }
 }

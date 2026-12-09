@@ -347,6 +347,8 @@ final class ControllerLayoutInfo {
     required this.glyphMode,
     required this.source,
     this.builtInDisconnected = false,
+    this.hasAttachedController = true,
+    this.requiresController = false,
   });
 
   /// Default layout when no platform-specific remapping is active.
@@ -365,22 +367,42 @@ final class ControllerLayoutInfo {
   /// Whether a built-in Moorechip gamepad is currently in Disconnect mode.
   final bool builtInDisconnected;
 
+  /// Whether at least one game controller is currently attached to the host.
+  final bool hasAttachedController;
+
+  /// Whether the host requires an attached game controller (for example,
+  /// Android TV or another touchless device with only a remote).
+  final bool requiresController;
+
+  /// Whether the host requires a game controller and none is attached.
+  bool get isControllerMissing => requiresController && !hasAttachedController;
+
   @override
   bool operator ==(Object other) {
     return identical(this, other) ||
         (other is ControllerLayoutInfo &&
             glyphMode == other.glyphMode &&
             source == other.source &&
-            builtInDisconnected == other.builtInDisconnected);
+            builtInDisconnected == other.builtInDisconnected &&
+            hasAttachedController == other.hasAttachedController &&
+            requiresController == other.requiresController);
   }
 
   @override
-  int get hashCode => Object.hash(glyphMode, source, builtInDisconnected);
+  int get hashCode => Object.hash(
+    glyphMode,
+    source,
+    builtInDisconnected,
+    hasAttachedController,
+    requiresController,
+  );
 
   @override
   String toString() =>
       'ControllerLayoutInfo(glyphMode: $glyphMode, source: $source, '
-      'builtInDisconnected: $builtInDisconnected)';
+      'builtInDisconnected: $builtInDisconnected, '
+      'hasAttachedController: $hasAttachedController, '
+      'requiresController: $requiresController)';
 }
 
 /// Quantized directional hat (`AXIS_HAT_X` / `AXIS_HAT_Y`) event from a
@@ -495,6 +517,9 @@ abstract interface class AppServices {
 
   /// Deletes any persisted pending native crash report from disk.
   Future<void> clearPendingCrashReport();
+
+  /// Exits the application cleanly on platforms that support it.
+  Future<void> exitApp();
 }
 
 /// Binds device services for this process.
@@ -628,6 +653,11 @@ final class StubAppServices implements AppServices {
 
   @override
   Future<void> clearPendingCrashReport() async {}
+
+  @override
+  Future<void> exitApp() async {
+    talker.info('demo: skipped exitApp');
+  }
 
   Never _refuse(String action, String detail) {
     talker.warning('demo: refused $action ($detail)');

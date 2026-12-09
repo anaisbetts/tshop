@@ -702,6 +702,9 @@ final class _FakeLayoutAppServices implements AppServices {
 
   @override
   Future<void> clearPendingCrashReport() => _delegate.clearPendingCrashReport();
+
+  @override
+  Future<void> exitApp() => _delegate.exitApp();
 }
 
 KeyDownEvent _down(PhysicalKeyboardKey physical, LogicalKeyboardKey logical) {

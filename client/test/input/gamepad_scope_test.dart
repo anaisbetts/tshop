@@ -290,4 +290,7 @@ final class _FakeHatAppServices implements AppServices {
 
   @override
   Future<void> clearPendingCrashReport() => _delegate.clearPendingCrashReport();
+
+  @override
+  Future<void> exitApp() => _delegate.exitApp();
 }
