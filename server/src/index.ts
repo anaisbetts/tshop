@@ -1,4 +1,4 @@
-import { CRASH_REPORT_PATH } from "@tshop/shared";
+import { APP_SUGGESTION_PATH, CRASH_REPORT_PATH } from "@tshop/shared";
 import { handleAdminRequest } from "./admin/router";
 import {
   adminCorsPreflightResponse,
@@ -8,6 +8,7 @@ import {
 } from "./http";
 import { handleInstallFailureRequest } from "./routes/analytics";
 import { handleApkRequest } from "./routes/apk";
+import { handlePublicAppSuggestion } from "./routes/app-suggestions";
 import { handlePublicCrashReport } from "./routes/crash-reports";
 import { handleHealthRequest } from "./routes/health";
 import { handleStaticRequest } from "./routes/static";
@@ -34,6 +35,7 @@ type RouteKind =
   | "stats_json"
   | "static"
   | "crash_reports"
+  | "app_suggestions"
   | "admin"
   | "not_found";
 
@@ -52,6 +54,7 @@ export default {
         case "crash_reports":
           return adminCorsPreflightResponse();
         case "analytics":
+        case "app_suggestions":
           return analyticsCorsPreflightResponse();
         case "health":
         case "apk":
@@ -77,6 +80,8 @@ export default {
         return handleStaticRequest(request, env);
       case "crash_reports":
         return handlePublicCrashReport(request, env);
+      case "app_suggestions":
+        return handlePublicAppSuggestion(request, env);
       case "admin":
         return handleAdminRequest(request, env, ctx);
       case "not_found":
@@ -111,6 +116,9 @@ function classifyRoute(pathname: string): RouteKind {
   }
   if (pathname === CRASH_REPORT_PATH) {
     return "crash_reports";
+  }
+  if (pathname === APP_SUGGESTION_PATH) {
+    return "app_suggestions";
   }
   if (pathname === AUTH_CLI_PATH || pathname.startsWith(API_PREFIX)) {
     return "admin";

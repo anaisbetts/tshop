@@ -48,6 +48,12 @@ export const CRASH_REPORT_MAX_STACK_CHARS = 64 * 1024;
 export const CRASH_REPORT_MAX_LOGCAT_CHARS = 200 * 1024;
 export const CRASH_REPORT_RETENTION_DAYS = 30;
 
+export const APP_SUGGESTION_PATH = "/api/app-suggestions";
+export const APP_SUGGESTION_MAX_BODY_BYTES = 16 * 1024;
+export const APP_SUGGESTION_MAX_NAME_CHARS = 120;
+export const APP_SUGGESTION_MAX_URL_CHARS = 500;
+export const APP_SUGGESTION_MAX_DESCRIPTION_CHARS = 2000;
+
 export const ADMIN_PATHS = {
   AUTH_CLI: "/auth/cli",
   AUTH_EXCHANGE: "/api/auth/exchange",
@@ -958,6 +964,20 @@ export interface SubmitCrashReportRequest {
 }
 
 export interface SubmitCrashReportResponse {
+  id: number;
+  createdAt: string;
+}
+
+export type AppSuggestionEmailStatus = "sent" | "skipped" | "failed";
+
+export interface SubmitAppSuggestionRequest {
+  appName: string;
+  homepageUrl: string;
+  whatsCool: string;
+  website?: string;
+}
+
+export interface SubmitAppSuggestionResponse {
   id: number;
   createdAt: string;
 }

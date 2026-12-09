@@ -40,11 +40,14 @@ describe("landing page SSR and Safari detection", () => {
     expect(html).toContain('href="/licenses"');
     expect(html).toContain('href="/faq"');
     expect(html).toContain('href="/security-faq"');
+    expect(html).toContain('href="/suggest"');
     expect(html).toContain("Try it out");
     expect(html).toContain("other Android handhelds or devices");
     expect(html).toContain("GameNative");
     expect(html).toContain("DuckStation");
     expect(html).toContain("Winlator");
+    expect(html).toContain("Dusklight");
+    expect(html).not.toContain("2 Ship 2 Harkinian");
     expect(html).not.toContain("SuperTuxKart");
     expect(html).not.toContain("Obtainium");
     expect(html).not.toContain("fonts.googleapis.com");
