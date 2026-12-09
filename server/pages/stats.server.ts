@@ -1,5 +1,6 @@
 import { defineHandler, defineHead } from "void";
 import type { InferProps } from "void";
+import { buildPageHead } from "../src/seo";
 import { loadStatsDocument } from "../src/stats-cache";
 
 const STATS_PAGE_CACHE_CONTROL = "public, max-age=300";
@@ -15,13 +16,9 @@ export const loader = defineHandler(async (c) => {
   };
 });
 
-export const head = defineHead<Props>(() => ({
-  title: "tShop public stats",
-  meta: [
-    {
-      name: "description",
-      content:
-        "Completed APK downloads and anonymized install failures across published tShop apps.",
-    },
-  ],
-}));
+export const head = defineHead<Props>((c) =>
+  buildPageHead("/stats", {
+    requestUrl: c.req.url,
+    tshopEnv: c.env.TSHOP_ENV,
+  }),
+);

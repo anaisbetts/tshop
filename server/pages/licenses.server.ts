@@ -1,5 +1,6 @@
 import { defineHandler, defineHead } from "void";
 import type { InferProps } from "void";
+import { buildPageHead } from "../src/seo";
 
 const LICENSES_PAGE_CACHE_CONTROL = "public, max-age=3600";
 
@@ -10,13 +11,9 @@ export const loader = defineHandler((c) => {
   return {};
 });
 
-export const head = defineHead<Props>(() => ({
-  title: "tShop open-source licenses",
-  meta: [
-    {
-      name: "description",
-      content:
-        "Open-source licenses for the tShop Flutter client and Cloudflare Worker server.",
-    },
-  ],
-}));
+export const head = defineHead<Props>((c) =>
+  buildPageHead("/licenses", {
+    requestUrl: c.req.url,
+    tshopEnv: c.env.TSHOP_ENV,
+  }),
+);

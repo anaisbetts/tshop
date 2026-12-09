@@ -1,5 +1,6 @@
 import { defineHandler, defineHead } from "void";
 import type { InferProps } from "void";
+import { buildPageHead } from "../src/seo";
 
 const SUGGEST_PAGE_CACHE_CONTROL = "public, max-age=300";
 
@@ -14,13 +15,9 @@ export const loader = defineHandler((c) => {
   return { submitted };
 });
 
-export const head = defineHead<Props>(() => ({
-  title: "Suggest a new app — tShop",
-  meta: [
-    {
-      name: "description",
-      content:
-        "Suggest a free and open-source Android app, emulator, launcher, or handheld utility for tShop.",
-    },
-  ],
-}));
+export const head = defineHead<Props>((c) =>
+  buildPageHead("/suggest", {
+    requestUrl: c.req.url,
+    tshopEnv: c.env.TSHOP_ENV,
+  }),
+);
