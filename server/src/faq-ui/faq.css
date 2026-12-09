@@ -1,0 +1,314 @@
+/*
+ * tShop FAQ & Security FAQ Markdown Page Stylesheet.
+ * Built on top of shared site tokens, header nav, cards, and footer
+ * defined in ../site-ui/site.css.
+ */
+
+.ts-doc__layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+  gap: 20px;
+  width: 100%;
+}
+
+.ts-doc__layout--with-toc {
+  grid-template-columns: 240px minmax(0, 1fr);
+}
+
+/* ---------- On-this-page Outline ---------- */
+
+.ts-doc__aside {
+  position: sticky;
+  top: 20px;
+}
+
+.ts-doc__toc {
+  display: grid;
+  gap: 10px;
+  padding: 18px 18px 16px;
+  border-radius: 20px;
+}
+
+.ts-doc__toc-title {
+  padding: 0 4px;
+}
+
+.ts-doc__toc-list {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ts-doc__toc-link {
+  display: block;
+  padding: 6px 10px;
+  border-radius: 10px;
+  color: var(--ts-ink-2);
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.35;
+  text-decoration: none;
+  transition:
+    background 120ms ease,
+    color 120ms ease;
+}
+
+.ts-doc__toc-link:hover {
+  background: var(--ts-surface-sub);
+  color: var(--ts-accent);
+}
+
+/* ---------- Article Card ---------- */
+
+.ts-doc__article {
+  padding: 28px 34px 32px;
+  border-radius: 22px;
+}
+
+/* Override the generic uppercase .ts-card h3 rule inside Markdown prose. */
+.ts-doc__article .ts-md h3 {
+  letter-spacing: -0.015em;
+  text-transform: none;
+  color: var(--ts-ink);
+}
+
+/* ---------- Markdown Prose Typography ---------- */
+
+.ts-md {
+  color: var(--ts-ink);
+  font-size: 15px;
+  line-height: 1.68;
+  word-wrap: break-word;
+}
+
+.ts-md > :first-child {
+  margin-top: 0;
+}
+
+.ts-md > :last-child {
+  margin-bottom: 0;
+}
+
+.ts-md__h {
+  position: relative;
+  scroll-margin-top: 24px;
+  font-weight: 900;
+  line-height: 1.24;
+  letter-spacing: -0.02em;
+  color: var(--ts-ink);
+}
+
+.ts-md__h2 {
+  margin: 30px 0 12px;
+  padding-top: 22px;
+  border-top: 1px solid var(--ts-hairline);
+  font-size: 22px;
+}
+
+.ts-md > .ts-md__h2:first-child {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: 0;
+}
+
+.ts-md__h3 {
+  margin: 24px 0 10px;
+  font-size: 17.5px;
+}
+
+.ts-md__h4 {
+  margin: 20px 0 8px;
+  font-size: 15.5px;
+}
+
+.ts-md__h5,
+.ts-md__h6 {
+  margin: 16px 0 6px;
+  font-size: 14px;
+  color: var(--ts-ink-2);
+}
+
+.ts-md__anchor {
+  margin-left: 8px;
+  color: var(--ts-accent);
+  font-weight: 800;
+  text-decoration: none;
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+
+.ts-md__h:hover .ts-md__anchor,
+.ts-md__anchor:focus-visible {
+  opacity: 0.9;
+}
+
+.ts-md__p {
+  margin: 0 0 14px;
+  color: var(--ts-ink);
+}
+
+.ts-md__link {
+  color: var(--ts-accent);
+  font-weight: 800;
+  text-decoration: none;
+}
+
+.ts-md__link:hover {
+  text-decoration: underline;
+}
+
+.ts-md__inline-code {
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: var(--ts-code-bg);
+  font-family: var(--ts-mono);
+  font-size: 0.88em;
+  font-weight: 600;
+  color: var(--ts-ink);
+}
+
+.ts-md__list {
+  margin: 0 0 16px;
+  padding-left: 24px;
+}
+
+.ts-md__li {
+  margin: 6px 0;
+}
+
+.ts-md__li::marker {
+  color: var(--ts-accent);
+  font-weight: 800;
+}
+
+.ts-md__li > .ts-md__p:last-child,
+.ts-md__li > .ts-md__list:last-child {
+  margin-bottom: 0;
+}
+
+.ts-md__blockquote {
+  margin: 16px 0;
+  padding: 12px 16px;
+  border-left: 4px solid var(--ts-accent);
+  border-radius: 0 14px 14px 0;
+  background: var(--ts-surface-sub);
+  color: var(--ts-ink-2);
+}
+
+.ts-md__blockquote > :first-child {
+  margin-top: 0;
+}
+
+.ts-md__blockquote > :last-child {
+  margin-bottom: 0;
+}
+
+.ts-md__codeblock {
+  position: relative;
+  margin: 16px 0;
+}
+
+.ts-md__code-lang {
+  position: absolute;
+  top: 8px;
+  right: 10px;
+  padding: 2px 8px;
+  border-radius: var(--ts-r-pill);
+  background: var(--ts-chip);
+  color: var(--ts-ink-3);
+  font-family: var(--ts-mono);
+  font-size: 10.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  pointer-events: none;
+}
+
+.ts-md__pre {
+  margin: 0;
+  padding: 14px 16px;
+  overflow-x: auto;
+  border-radius: 14px;
+  background: var(--ts-surface-sub);
+  box-shadow: 0 0 0 1px var(--ts-hairline) inset;
+  font-family: var(--ts-mono);
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: var(--ts-ink);
+}
+
+.ts-md__table-wrap {
+  margin: 16px 0;
+  overflow-x: auto;
+  border-radius: 14px;
+  box-shadow: 0 0 0 1px var(--ts-hairline) inset;
+}
+
+.ts-md__table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13.5px;
+  line-height: 1.45;
+}
+
+.ts-md__table th,
+.ts-md__table td {
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--ts-hairline);
+  text-align: left;
+}
+
+.ts-md__table thead th {
+  background: var(--ts-surface-sub);
+  color: var(--ts-ink);
+  font-weight: 800;
+}
+
+.ts-md__table tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.ts-md__hr {
+  height: 1px;
+  margin: 24px 0;
+  border: 0;
+  background: var(--ts-hairline);
+}
+
+/* ---------- Responsive ---------- */
+
+@media (max-width: 860px) {
+  .ts-doc__layout--with-toc {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .ts-doc__aside {
+    position: static;
+  }
+
+  .ts-doc__toc-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .ts-doc__toc-link {
+    padding: 5px 11px;
+    border-radius: var(--ts-r-pill);
+    background: var(--ts-surface-sub);
+    font-size: 12.5px;
+  }
+}
+
+@media (max-width: 640px) {
+  .ts-doc__article {
+    padding: 20px 18px 24px;
+    border-radius: 18px;
+  }
+
+  .ts-md__h2 {
+    font-size: 19px;
+  }
+}
