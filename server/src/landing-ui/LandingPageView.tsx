@@ -121,6 +121,8 @@ export function LandingPageView() {
                       className="ts-lp-tile__art"
                       src={entry.icon}
                       alt={entry.name}
+                      loading="lazy"
+                      decoding="async"
                       style={{ transform: `scale(${entry.scale})` }}
                     />
                   </span>

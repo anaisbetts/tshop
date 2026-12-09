@@ -13,6 +13,27 @@ export default defineConfig({
       { charset: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1" },
     ],
+    link: [
+      { rel: "icon", href: "/favicon.ico", sizes: "any" },
+      {
+        rel: "icon",
+        type: "image/png",
+        href: "/favicon-48.png",
+        sizes: "48x48",
+      },
+      {
+        rel: "icon",
+        type: "image/png",
+        href: "/icon-192.png",
+        sizes: "192x192",
+      },
+      {
+        rel: "apple-touch-icon",
+        href: "/apple-touch-icon.png",
+        sizes: "180x180",
+      },
+      { rel: "manifest", href: "/site.webmanifest" },
+    ],
     title: "tShop",
   },
   routing: {

@@ -65,6 +65,10 @@ export function DemoPlayer({
                 className="ts-lp-player__img"
                 src={DEMO_PREVIEW_DAY_URL}
                 alt="tShop storefront screenshot showing curated emulator and companion app tiles"
+                width={1440}
+                height={810}
+                decoding="async"
+                fetchPriority="high"
               />
             </picture>
             {!isSafari ? (

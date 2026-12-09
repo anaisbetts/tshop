@@ -1,5 +1,6 @@
 import { defineHandler, defineHead } from "void";
 import type { InferProps } from "void";
+import { buildPageHead } from "../src/seo";
 
 const FAQ_PAGE_CACHE_CONTROL = "public, max-age=300";
 
@@ -10,13 +11,9 @@ export const loader = defineHandler((c) => {
   return {};
 });
 
-export const head = defineHead<Props>(() => ({
-  title: "tShop FAQ",
-  meta: [
-    {
-      name: "description",
-      content:
-        "Frequently asked questions about tShop, the app store for Android handhelds.",
-    },
-  ],
-}));
+export const head = defineHead<Props>((c) =>
+  buildPageHead("/faq", {
+    requestUrl: c.req.url,
+    tshopEnv: c.env.TSHOP_ENV,
+  }),
+);
