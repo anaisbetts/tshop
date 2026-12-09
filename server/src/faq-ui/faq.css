@@ -68,13 +68,6 @@
   border-radius: 22px;
 }
 
-/* Override the generic uppercase .ts-card h3 rule inside Markdown prose. */
-.ts-doc__article .ts-md h3 {
-  letter-spacing: -0.015em;
-  text-transform: none;
-  color: var(--ts-ink);
-}
-
 /* ---------- Markdown Prose Typography ---------- */
 
 .ts-md {
@@ -92,42 +85,62 @@
   margin-bottom: 0;
 }
 
-.ts-md__h {
+.ts-doc__article .ts-md .ts-md__h {
   position: relative;
   scroll-margin-top: 24px;
   font-weight: 900;
   line-height: 1.24;
   letter-spacing: -0.02em;
+  text-transform: none;
   color: var(--ts-ink);
 }
 
-.ts-md__h2 {
-  margin: 30px 0 12px;
-  padding-top: 22px;
+.ts-doc__article .ts-md .ts-md__h2 {
+  margin: 34px 0 14px;
+  padding-top: 24px;
   border-top: 1px solid var(--ts-hairline);
-  font-size: 22px;
+  font-size: 24px;
+  line-height: 1.22;
+  letter-spacing: -0.025em;
 }
 
-.ts-md > .ts-md__h2:first-child {
+.ts-doc__article .ts-md > .ts-md__h2:first-child {
   margin-top: 0;
   padding-top: 0;
   border-top: 0;
 }
 
-.ts-md__h3 {
-  margin: 24px 0 10px;
-  font-size: 17.5px;
+.ts-doc__article .ts-md .ts-md__h3 {
+  margin: 26px 0 8px;
+  font-size: 18px;
+  font-weight: 800;
+  line-height: 1.3;
+  letter-spacing: -0.015em;
 }
 
-.ts-md__h4 {
-  margin: 20px 0 8px;
-  font-size: 15.5px;
+.ts-doc__article .ts-md .ts-md__h2 + .ts-md__h3 {
+  margin-top: 16px;
 }
 
-.ts-md__h5,
-.ts-md__h6 {
+.ts-doc__article .ts-md .ts-md__h4 {
+  margin: 20px 0 6px;
+  font-size: 16px;
+  font-weight: 800;
+  line-height: 1.35;
+}
+
+.ts-doc__article .ts-md .ts-md__h5 {
+  margin: 16px 0 6px;
+  font-size: 15px;
+  font-weight: 800;
+  line-height: 1.4;
+}
+
+.ts-doc__article .ts-md .ts-md__h6 {
   margin: 16px 0 6px;
   font-size: 14px;
+  font-weight: 800;
+  line-height: 1.4;
   color: var(--ts-ink-2);
 }
 
@@ -308,7 +321,11 @@
     border-radius: 18px;
   }
 
-  .ts-md__h2 {
-    font-size: 19px;
+  .ts-doc__article .ts-md .ts-md__h2 {
+    font-size: 21px;
+  }
+
+  .ts-doc__article .ts-md .ts-md__h3 {
+    font-size: 17px;
   }
 }

@@ -108,8 +108,8 @@ describe("/faq and /security-faq SSR pages", () => {
     const html = renderToStaticMarkup(createElement(SecurityFaqPage));
 
     expect(html).toContain("Security FAQ");
-    expect(html).toContain("Placeholder Security FAQ");
-    expect(html).toContain("server/content/security.md");
+    expect(html).toContain("APK Verification");
+    expect(html).toContain("Privacy &amp; Data Collection");
     expect(html).toContain(
       'href="/security-faq" class="is-active" aria-current="page"',
     );
