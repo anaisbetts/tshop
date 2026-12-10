@@ -1,4 +1,4 @@
-# tShop theme v2 — asset credits
+# tShop theme v2 - asset credits
 
 Visual study, not an approved catalog. Names, versions, sizes, dates,
 changelog lines, install states, and progress are illustrative.

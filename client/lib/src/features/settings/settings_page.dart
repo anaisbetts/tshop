@@ -280,7 +280,7 @@ class SettingsPage extends HookConsumerWidget {
       TshopSettingsRow(
         key: rowKeys[_SettingsRowId.publicStats],
         title: 'Public stats',
-        description: 'Every download number tShop has — opens in your browser.',
+        description: 'Every download number tShop has - opens in your browser.',
         focused: effectiveFocus == _SettingsRowId.publicStats,
         onTap: () => unawaited(openExternal(statsUri, _SettingsRowId.publicStats)),
         trailing: const TshopRowValue('Open ↗'),
@@ -450,7 +450,7 @@ class _PrivacyPolicyCard extends StatelessWidget {
             'tShop counts completed APK downloads. On failed installs, it also records '
             'the failure reason with Android OS version and coarse build info. '
             'No account, no device identifier, no automatic crash reporter, no SDK phoning home. '
-            'If tShop crashes, it asks before sending anything — crash reports are only sent when you choose Yes.',
+            'If tShop crashes, it asks before sending anything - crash reports are only sent when you choose Yes.',
             style: text.bodyMedium?.copyWith(color: tokens.ink, height: 1.35),
           ),
           LayoutBuilder(

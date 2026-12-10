@@ -133,7 +133,7 @@ export function SystemScreen() {
             <Title order={4}>APK Download Degrade Mode</Title>
             <Text size="xs" c="dimmed">
               Active APK Base URL:{" "}
-              <code>{degradeQuery.data?.activeApkBaseUrl ?? "—"}</code>
+              <code>{degradeQuery.data?.activeApkBaseUrl ?? "-"}</code>
             </Text>
           </div>
           <Badge size="lg" color={currentMode === "degrade" ? "red" : "green"}>

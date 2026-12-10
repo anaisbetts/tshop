@@ -100,7 +100,7 @@ export function SiteFooter() {
     <footer className="ts-site-footer">
       <div className="ts-site-footer__brand">
         <AppIcon size={24} decorative />
-        <span>tShop — Free Software for Android handhelds</span>
+        <span>tShop - Free Software for Android handhelds</span>
       </div>
       <nav className="ts-site-footer__links" aria-label="Footer navigation">
         <a href={SITE_LINKS.download}>Download APK</a>

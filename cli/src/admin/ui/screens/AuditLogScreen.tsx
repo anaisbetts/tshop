@@ -114,7 +114,7 @@ export function AuditLogScreen() {
                     {entry.targetType}:{entry.targetId}
                   </code>
                 </Table.Td>
-                <Table.Td>{entry.reason ?? "—"}</Table.Td>
+                <Table.Td>{entry.reason ?? "-"}</Table.Td>
               </Table.Tr>
             ))}
           </Table.Tbody>
@@ -140,7 +140,7 @@ export function AuditLogScreen() {
       <Modal
         opened={selected !== null}
         onClose={() => setSelected(null)}
-        title={`Audit Entry #${selected?.id ?? ""} — ${selected?.action ?? ""}`}
+        title={`Audit Entry #${selected?.id ?? ""} - ${selected?.action ?? ""}`}
         size="lg"
       >
         <Code block>{JSON.stringify(selected?.diff ?? {}, null, 2)}</Code>

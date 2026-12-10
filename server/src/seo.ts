@@ -94,14 +94,14 @@ interface ThumbnailDimensions {
 export const PUBLIC_PAGES: ReadonlyArray<PublicPageSeoDefinition> = [
   {
     path: "/",
-    title: "tShop — The app store for Android handhelds",
+    title: "tShop - The app store for Android handhelds",
     description:
-      "A 3DS-inspired storefront for Android handhelds. Emulators, launchers, homebrew games, and console utilities — verified releases, proper artwork, and controller-first browsing.",
+      "A 3DS-inspired storefront for Android handhelds. Emulators, launchers, homebrew games, and console utilities - verified releases, proper artwork, and controller-first browsing.",
     keywords: DEFAULT_KEYWORDS,
   },
   {
     path: "/faq",
-    title: "tShop FAQ — Android handheld app store",
+    title: "tShop FAQ - Android handheld app store",
     description:
       "Frequently asked questions about tShop, the curated open-source app store for Android gaming handhelds like AYN Odin, Retroid Pocket, and Anbernic.",
     keywords: [
@@ -113,7 +113,7 @@ export const PUBLIC_PAGES: ReadonlyArray<PublicPageSeoDefinition> = [
   },
   {
     path: "/security-faq",
-    title: "tShop Security FAQ — APK verification and privacy",
+    title: "tShop Security FAQ - APK verification and privacy",
     description:
       "How tShop verifies upstream APK signatures, tracks releases, signs its catalog, and protects your privacy with zero accounts and Privacy Mode.",
     keywords: [
@@ -125,7 +125,7 @@ export const PUBLIC_PAGES: ReadonlyArray<PublicPageSeoDefinition> = [
   },
   {
     path: "/suggest",
-    title: "Suggest an app — tShop",
+    title: "Suggest an app - tShop",
     description:
       "Suggest a free and open-source Android emulator, launcher, homebrew game, or handheld utility for the tShop catalog.",
     keywords: [
@@ -137,7 +137,7 @@ export const PUBLIC_PAGES: ReadonlyArray<PublicPageSeoDefinition> = [
   },
   {
     path: "/stats",
-    title: "tShop public stats — Download totals and install telemetry",
+    title: "tShop public stats - Download totals and install telemetry",
     description:
       "Public, anonymized APK download totals and install failure telemetry across every published app in the tShop catalog.",
     keywords: [

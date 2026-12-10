@@ -41,7 +41,7 @@ describe("SEO head metadata, Open Graph, Twitter Cards, oEmbed, and JSON-LD", ()
       tshopEnv: "production",
     });
 
-    expect(head.title).toBe("tShop — The app store for Android handhelds");
+    expect(head.title).toBe("tShop - The app store for Android handhelds");
 
     const meta = head.meta ?? [];
     const byName = (name: string) =>
@@ -179,7 +179,7 @@ describe("oEmbed endpoint resolution", () => {
     expect(rootRes.body).toEqual({
       version: "1.0",
       type: "link",
-      title: "tShop — The app store for Android handhelds",
+      title: "tShop - The app store for Android handhelds",
       author_name: "tShop",
       author_url: "https://tshop.dev/",
       provider_name: "tShop",

@@ -356,7 +356,7 @@ export async function handleStoreDump(
       `Source:      ${res.sourceUrl}`,
       `Dumped at:   ${res.dumpedAt}`,
       `Catalog:     ${res.tableCounts.apps ?? 0} app(s), ${res.tableCounts.releases ?? 0} release(s), ${res.tableCounts.app_assets ?? 0} asset(s), ${res.tableCounts.completions ?? 0} completion row(s)`,
-      `Blobs:       ${res.blobs.total} total — ${res.blobs.downloaded} ${res.dryRun ? "to download" : "downloaded"} (${formatBytes(res.blobs.bytesDownloaded)}), ${res.blobs.reusedInPlace + res.blobs.reusedFromPrev} reused (${formatBytes(res.blobs.bytesReused)})`,
+      `Blobs:       ${res.blobs.total} total - ${res.blobs.downloaded} ${res.dryRun ? "to download" : "downloaded"} (${formatBytes(res.blobs.bytesDownloaded)}), ${res.blobs.reusedInPlace + res.blobs.reusedFromPrev} reused (${formatBytes(res.blobs.bytesReused)})`,
     ];
     if (res.blobs.reusedFromPrev > 0) {
       lines.push(

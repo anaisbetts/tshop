@@ -376,8 +376,8 @@ function CrashDetailModal({
                 report.appVersionCode,
               )}
             />
-            <MetaItem label="Channel" value={report.channel ?? "—"} />
-            <MetaItem label="Package" value={report.appPackageName ?? "—"} />
+            <MetaItem label="Channel" value={report.channel ?? "-"} />
+            <MetaItem label="Package" value={report.appPackageName ?? "-"} />
             <MetaItem label="Device" value={formatDeviceLabel(report)} />
             <MetaItem
               label="Platform / SDK"
@@ -523,7 +523,7 @@ function CrashDetailModal({
               ABIs:{" "}
               {report.supportedAbis.length > 0
                 ? report.supportedAbis.join(", ")
-                : "—"}
+                : "-"}
               {report.deviceBoard ? ` · Board: ${report.deviceBoard}` : ""}
             </Text>
             <Button
@@ -632,7 +632,7 @@ function formatAppVersion(
   if (versionCode !== null) {
     return `build ${versionCode}`;
   }
-  return "—";
+  return "-";
 }
 
 function formatDeviceLabel(report: CrashReportSummary): string {

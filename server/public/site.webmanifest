@@ -1,7 +1,7 @@
 {
-  "name": "tShop — The app store for Android handhelds",
+  "name": "tShop - The app store for Android handhelds",
   "short_name": "tShop",
-  "description": "A 3DS-inspired storefront for Android handhelds. Emulators, launchers, homebrew games, and console utilities — verified releases, proper artwork, and controller-first browsing.",
+  "description": "A 3DS-inspired storefront for Android handhelds. Emulators, launchers, homebrew games, and console utilities - verified releases, proper artwork, and controller-first browsing.",
   "start_url": "/",
   "display": "browser",
   "theme_color": "#ff7a1a",

@@ -43,7 +43,7 @@ const WAYFINDER_REHOST_MODE = "rehost";
 const WAYFINDER_CERT_SHA256 =
   "21d1272b5116449056206037600171702c6d4ad5897cf4e9be192a4cd1a2913b";
 const WAYFINDER_SUMMARY =
-  "Two screens, one controller — move apps, per-game controls, and quick panel for the AYN Thor.";
+  "Two screens, one controller - move apps, per-game controls, and quick panel for the AYN Thor.";
 const WAYFINDER_DESCRIPTION = [
   "Wayfinder brings seamless dual-screen workflow tools to the AYN Thor without requiring root or Shizuku. Move or swap apps between the top and bottom displays directly from your controller using quick Hold Home shortcuts.",
   "Configure per-game control profiles, screen dimming, and hardware overlays so every emulator and Android title launches with the layout and input behaviour you expect.",

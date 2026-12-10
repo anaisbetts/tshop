@@ -612,19 +612,19 @@ function BulkKeywordsModal({
                         <Text size="xs" c="green">
                           {row.added.length > 0
                             ? `+${row.added.join(", +")}`
-                            : "—"}
+                            : "-"}
                         </Text>
                       </Table.Td>
                       <Table.Td>
                         <Text size="xs" c="red">
                           {row.removed.length > 0
                             ? `-${row.removed.join(", -")}`
-                            : "—"}
+                            : "-"}
                         </Text>
                       </Table.Td>
                       <Table.Td>
                         <Text size="xs" c="dimmed">
-                          {row.after.length > 0 ? row.after.join(", ") : "—"}
+                          {row.after.length > 0 ? row.after.join(", ") : "-"}
                         </Text>
                       </Table.Td>
                     </Table.Tr>

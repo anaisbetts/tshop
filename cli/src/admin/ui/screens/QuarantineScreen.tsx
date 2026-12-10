@@ -116,7 +116,7 @@ export function QuarantineScreen() {
                     <Badge variant="light">{item.release.packageName}</Badge>
                     <Badge color="teal" variant="outline">
                       v{item.release.versionName} (code{" "}
-                      {item.release.versionCode ?? "—"})
+                      {item.release.versionCode ?? "-"})
                     </Badge>
                     <Badge color="red">quarantined</Badge>
                   </Group>
@@ -187,7 +187,7 @@ export function QuarantineScreen() {
       <Modal
         opened={inspectItem !== null}
         onClose={() => setInspectItem(null)}
-        title={`Validation Report — Release #${inspectItem?.release.id ?? ""}`}
+        title={`Validation Report - Release #${inspectItem?.release.id ?? ""}`}
         size="lg"
       >
         <Code block>

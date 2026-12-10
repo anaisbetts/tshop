@@ -62,7 +62,7 @@ export function LandingPageView() {
             <p className="ts-sb-lead">
               A 3DS-inspired storefront for emulators, launchers, homebrew
               games, and console utilities. Verified releases, proper artwork,
-              and controller-first browsing — all in one place.
+              and controller-first browsing - all in one place.
             </p>
 
             <div className="ts-sb-actions">
@@ -103,7 +103,7 @@ export function LandingPageView() {
         >
           <div className="ts-sb-shelf-card__head">
             <h2>
-              Emulators, PC launchers, native ports, and tools — all in one
+              Emulators, PC launchers, native ports, and tools - all in one
               shelf.
             </h2>
           </div>
@@ -114,7 +114,7 @@ export function LandingPageView() {
                 <span
                   className="ts-lp-tile"
                   style={{ background: entry.backdrop }}
-                  title={`${entry.name} — ${entry.category}`}
+                  title={`${entry.name} - ${entry.category}`}
                 >
                   <span className="ts-lp-tile__clip">
                     <img

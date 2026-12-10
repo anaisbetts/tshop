@@ -18,7 +18,7 @@ const ELIGIBILITY_REQUIREMENTS: ReadonlyArray<EligibilityRequirement> = [
     id: "license",
     title: "Must have an open LICENSE file",
     detail:
-      'The repository needs a LICENSE file (or similar terms) allowing binaries to be redistributed. A GitHub repo without a license is legally "All Rights Reserved" — though if an author asks us not to rehost binaries, we can still create a landing-page listing that links to their site.',
+      'The repository needs a LICENSE file (or similar terms) allowing binaries to be redistributed. A GitHub repo without a license is legally "All Rights Reserved" - though if an author asks us not to rehost binaries, we can still create a landing-page listing that links to their site.',
   },
   {
     id: "no-patched-commercial",

@@ -88,10 +88,10 @@ export function DemoPlayer({
             <span className={`ts-lp-player__status-dot${activePlaying ? ' is-live' : ''}`} aria-hidden="true" />
             <span>
               {activePlaying
-                ? 'Live Flutter web demo — Android installs are stubbed in browser.'
+                ? 'Live Flutter web demo - Android installs are stubbed in browser.'
                 : isSafari
-                  ? 'tShop on Android handhelds — Browse, Library, and Settings.'
-                  : 'Real Flutter web build of tShop — browse tiles right in your browser.'}
+                  ? 'tShop on Android handhelds - Browse, Library, and Settings.'
+                  : 'Real Flutter web build of tShop - browse tiles right in your browser.'}
             </span>
           </div>
           {!isSafari ? (
@@ -183,7 +183,7 @@ export function ShowcaseTileGrid({
               background: entry.backdrop,
               ['--ts-tile-scale' as string]: entry.scale,
             }}
-            title={`${entry.name} — ${entry.category}`}
+            title={`${entry.name} - ${entry.category}`}
           >
             <span className="ts-lp-tile__clip">
               <img className="ts-lp-tile__art" src={entry.icon} alt={entry.name} />

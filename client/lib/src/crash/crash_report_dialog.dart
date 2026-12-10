@@ -485,7 +485,7 @@ String _bodyMessage(CrashReportState state) {
     CrashPromptPhase.sending => 'Sending your crash report and captured logs to the tShop server…',
     CrashPromptPhase.failed => 'Sending is completely voluntary. You can retry sending this report or discard it.',
     CrashPromptPhase.prompt || CrashPromptPhase.idle =>
-      'Sending is completely voluntary — nothing is sent unless you choose Yes. '
+      'Sending is completely voluntary - nothing is sent unless you choose Yes. '
           'If you agree, this error trace, device model, and captured logcat output will be sent to the tShop server.',
   };
 }

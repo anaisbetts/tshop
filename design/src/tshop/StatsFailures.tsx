@@ -51,7 +51,7 @@ export function InstallFailuresCard({
         <div>
           <h3>Failed installs · anonymized diagnostics</h3>
           <p className="ts-stats-sub">
-            Reported only when an Android install fails — never on successful installs and never in Privacy Mode.
+            Reported only when an Android install fails - never on successful installs and never in Privacy Mode.
             Classified on-device into 14 fixed reason codes with coarse OS and build info.
           </p>
         </div>
@@ -315,7 +315,7 @@ function renderBreakdownTab(
           </div>
           <p className="ts-stats-raw__foot">
             Aggregated strictly from <code>failureWeeklySeries</code>. Only OS release, API level, and coarse model/ROM
-            build string are sent — never serial numbers, Android IDs, or IP addresses.
+            build string are sent - never serial numbers, Android IDs, or IP addresses.
           </p>
         </>
       )

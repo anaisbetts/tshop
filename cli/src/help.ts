@@ -4,7 +4,7 @@ import { DEFAULT_LOCAL_ADMIN_URL } from "./config";
 
 export const CLI_VERSION = "0.1.0";
 
-const ADMIN_HELP = `tshop admin — Launch the local tShop Admin Console web app and Bun BFF
+const ADMIN_HELP = `tshop admin - Launch the local tShop Admin Console web app and Bun BFF
 
 USAGE:
   tshop [--url <url>] admin [options]
@@ -32,7 +32,7 @@ EXAMPLES:
   tshop --url https://staging.tshop.dev admin
   tshop --url https://tshop.dev admin --port 4322 --no-open`;
 
-const LOGIN_HELP = `tshop login — Authenticate CLI against the tShop Admin Worker
+const LOGIN_HELP = `tshop login - Authenticate CLI against the tShop Admin Worker
 
 USAGE:
   tshop login [--no-open] [--manual | --loopback] [--timeout <seconds>]
@@ -70,7 +70,7 @@ EXAMPLES:
   tshop --url http://127.0.0.1:8787 login --no-open
   tshop --url https://admin.tshop.example --token "$TSHOP_TOKEN" login`;
 
-const LOGOUT_HELP = `tshop logout — Revoke CLI bearer token and remove local credentials
+const LOGOUT_HELP = `tshop logout - Revoke CLI bearer token and remove local credentials
 
 USAGE:
   tshop logout
@@ -84,7 +84,7 @@ EXAMPLES:
   tshop logout
   tshop --json logout`;
 
-const WHOAMI_HELP = `tshop whoami — Show authenticated identity and target Admin Worker URL
+const WHOAMI_HELP = `tshop whoami - Show authenticated identity and target Admin Worker URL
 
 USAGE:
   tshop whoami
@@ -99,7 +99,7 @@ EXAMPLES:
   tshop whoami
   tshop --url http://127.0.0.1:8787 --json whoami`;
 
-const APPS_LIFECYCLE_HELP = `tshop apps — Manage catalog apps, artwork assets, signing certs, and releases
+const APPS_LIFECYCLE_HELP = `tshop apps - Manage catalog apps, artwork assets, signing certs, and releases
 
 USAGE:
   tshop apps <subcommand> [arguments] [options]
@@ -251,7 +251,7 @@ EXAMPLES:
   tshop apps publish org.example.app --reason "Ready for launch"
   tshop apps delist org.example.app --reason "DMCA takedown" --immediate-gc`;
 
-const APPS_ASSETS_HELP = `tshop apps assets — Process and manage app artwork (icons, feature graphics, screenshots)
+const APPS_ASSETS_HELP = `tshop apps assets - Process and manage app artwork (icons, feature graphics, screenshots)
 
 USAGE:
   tshop apps assets list    <package>
@@ -300,7 +300,7 @@ EXAMPLES:
     --source-url https://example.org/shot1.png --rights official-presskit
   tshop apps assets remove org.example.app 12`;
 
-const APPS_CERTS_HELP = `tshop apps certs — Manage trusted APK signing certificate fingerprints
+const APPS_CERTS_HELP = `tshop apps certs - Manage trusted APK signing certificate fingerprints
 
 USAGE:
   tshop apps certs list   <package>
@@ -331,7 +331,7 @@ EXAMPLES:
     --label "Official release key" --reason "Initial onboarding"
   tshop apps certs revoke org.example.app 3 --reason "Key rotated by upstream"`;
 
-const APPS_KEYWORDS_HELP = `tshop apps keywords — Manage and backfill hidden search alias keywords
+const APPS_KEYWORDS_HELP = `tshop apps keywords - Manage and backfill hidden search alias keywords
 
 USAGE:
   tshop apps keywords list     [--status <status>] [--category <cat>] [--missing]
@@ -343,7 +343,7 @@ USAGE:
 
 DESCRIPTION:
   Hidden alias keywords (stored in searchTags) let on-device search match terms
-  that may not appear in an app's title or summary — such as console names
+  that may not appear in an app's title or summary - such as console names
   ("gamecube", "wii", "ps2", "3ds"), abbreviations ("gcn", "gba"), or upstream
   and fork names. Keywords are never displayed visually on the storefront.
 
@@ -384,7 +384,7 @@ EXAMPLES:
   tshop apps keywords backfill -f keywords.json --dry-run
   tshop apps keywords backfill -f keywords.json --reason "Backfill console aliases"`;
 
-const APPS_RELEASES_HELP = `tshop apps releases — Inspect, validate, upload, promote, and roll back app releases
+const APPS_RELEASES_HELP = `tshop apps releases - Inspect, validate, upload, promote, and roll back app releases
 
 USAGE:
   tshop apps releases list     <package>
@@ -505,7 +505,7 @@ EXAMPLES:
   tshop apps releases promote org.example.app 7 --override-quarantine --reason "Verified safe"
   tshop apps releases rollback org.example.app --reason "Crash on Android 14"`;
 
-const PUBLISH_RUN_HELP = `tshop publish — Compile, verify invariants, sign, and deploy the tShop catalog
+const PUBLISH_RUN_HELP = `tshop publish - Compile, verify invariants, sign, and deploy the tShop catalog
 
 USAGE:
   tshop publish [options]
@@ -596,7 +596,7 @@ EXAMPLES:
   TSHOP_JOB_TOKEN=... tshop --url https://staging.tshop.dev publish \\
     --job job_123 --backup`;
 
-const PUBLISH_HISTORY_HELP = `tshop publish history — List recorded catalog publish receipts
+const PUBLISH_HISTORY_HELP = `tshop publish history - List recorded catalog publish receipts
 
 USAGE:
   tshop publish history [--limit <n>]
@@ -608,7 +608,7 @@ EXAMPLES:
   tshop publish history
   tshop publish history --limit 10 --json`;
 
-const PUBLISH_KEYS_HELP = `tshop publish keys — Generate, store in 1Password, and verify Ed25519 signing keys
+const PUBLISH_KEYS_HELP = `tshop publish keys - Generate, store in 1Password, and verify Ed25519 signing keys
 
 USAGE:
   tshop publish keys create   [<url>] [--key-id <id>] [--vault <vault>]
@@ -660,7 +660,7 @@ EXAMPLES:
   tshop publish keys verify https://catalog.tshop.example/pointer.json --pubkey "$PUBKEY"
   tshop publish keys verify ./dist/pointer.json`;
 
-const STORE_CATEGORIES_HELP = `tshop store categories — Manage store catalog categories
+const STORE_CATEGORIES_HELP = `tshop store categories - Manage store catalog categories
 
 USAGE:
   tshop store categories list
@@ -688,7 +688,7 @@ EXAMPLES:
   tshop store categories set pc-emulation --name '{"en":"PC & Windows"}' --order 12
   tshop store categories remove pc-emulation`;
 
-const STORE_STATUS_HELP = `tshop store status — Show store overview metrics and unpublished status
+const STORE_STATUS_HELP = `tshop store status - Show store overview metrics and unpublished status
 
 USAGE:
   tshop store status
@@ -702,7 +702,7 @@ EXAMPLES:
   tshop store status
   tshop store status --json`;
 
-const STORE_TAGS_HELP = `tshop store tags — Manage capability tag definitions
+const STORE_TAGS_HELP = `tshop store tags - Manage capability tag definitions
 
 USAGE:
   tshop store tags list
@@ -726,7 +726,7 @@ EXAMPLES:
   tshop store tags set gamepad --label "Controller Support" --min-client 2
   tshop store tags remove gamepad`;
 
-const STORE_CLIENT_HELP = `tshop store client — Manage tShop Android client self-update releases
+const STORE_CLIENT_HELP = `tshop store client - Manage tShop Android client self-update releases
 
 USAGE:
   tshop store client list
@@ -758,7 +758,7 @@ EXAMPLES:
     --min-supported 10 --notes "Faster downloads" --set-current
   tshop store client set-current 12`;
 
-const STORE_DEGRADE_HELP = `tshop store degrade — View or toggle APK download degrade mode
+const STORE_DEGRADE_HELP = `tshop store degrade - View or toggle APK download degrade mode
 
 USAGE:
   tshop store degrade status
@@ -780,7 +780,7 @@ EXAMPLES:
   tshop store degrade on --reason "R2 egress incident"
   tshop store degrade off --reason "Incident resolved"`;
 
-const STORE_GC_HELP = `tshop gc / tshop store gc — Garbage-collect expired releases, crash reports, client builds, and stale R2 objects
+const STORE_GC_HELP = `tshop gc / tshop store gc - Garbage-collect expired releases, crash reports, client builds, and stale R2 objects
 
 USAGE:
   tshop gc [--dry-run]
@@ -808,7 +808,7 @@ EXAMPLES:
   tshop gc
   tshop store gc --dry-run`;
 
-const CRASHES_HELP = `tshop crashes / tshop store crashes — Dump, inspect, and manage voluntary crash reports
+const CRASHES_HELP = `tshop crashes / tshop store crashes - Dump, inspect, and manage voluntary crash reports
 
 USAGE:
   tshop crashes dump   [<out-path>] [options]
@@ -869,7 +869,7 @@ EXAMPLES:
   tshop crashes get 42
   tshop crashes delete 42`;
 
-const STORE_AUDIT_HELP = `tshop store audit — Query the Admin Worker audit log
+const STORE_AUDIT_HELP = `tshop store audit - Query the Admin Worker audit log
 
 USAGE:
   tshop store audit [--package <package>] [--limit <n>]
@@ -882,7 +882,7 @@ EXAMPLES:
   tshop store audit --limit 25
   tshop store audit --package org.example.app --json`;
 
-const STORE_ALERTS_HELP = `tshop store alerts — List, acknowledge, and resolve store operational alerts
+const STORE_ALERTS_HELP = `tshop store alerts - List, acknowledge, and resolve store operational alerts
 
 USAGE:
   tshop store alerts list    [--status <status>] [--severity <severity>] [--limit <n>]
@@ -899,7 +899,7 @@ EXAMPLES:
   tshop store alerts ack 42
   tshop store alerts resolve 42`;
 
-const STORE_TOKENS_HELP = `tshop store tokens — List and revoke active CLI bearer tokens
+const STORE_TOKENS_HELP = `tshop store tokens - List and revoke active CLI bearer tokens
 
 USAGE:
   tshop store tokens list   [--include-revoked]
@@ -912,7 +912,7 @@ EXAMPLES:
   tshop store tokens list
   tshop store tokens revoke tok_abc123`;
 
-const STORE_DUMP_HELP = `tshop store dump — Incrementally dump the full catalog, analytics, images, and APKs
+const STORE_DUMP_HELP = `tshop store dump - Incrementally dump the full catalog, analytics, images, and APKs
 
 USAGE:
   tshop store dump <dir> [options]
@@ -952,7 +952,7 @@ EXAMPLES:
   tshop store dump ./backups/2026-12-03 --from ./backups/2026-12-02
   tshop store dump ./backups/latest --verify --prune`;
 
-const STORE_RESTORE_HELP = `tshop store restore — Restore a catalog dump (images, APKs, catalog DB, and analytics)
+const STORE_RESTORE_HELP = `tshop store restore - Restore a catalog dump (images, APKs, catalog DB, and analytics)
 
 USAGE:
   tshop store restore <dir> [options]
@@ -1003,7 +1003,7 @@ const PUBLISH_FULL_HELP = [
   PUBLISH_KEYS_HELP,
 ].join("\n\n");
 
-const STORE_FULL_HELP = `tshop store — Manage store-wide settings, categories, client releases, GC, audit log, alerts, crashes, tokens, and dump/restore
+const STORE_FULL_HELP = `tshop store - Manage store-wide settings, categories, client releases, GC, audit log, alerts, crashes, tokens, and dump/restore
 
 USAGE:
   tshop store <status|categories|tags|client|degrade|gc|audit|alerts|crashes|tokens|dump|restore> [subcommand] [options]
@@ -1070,7 +1070,7 @@ ${STORE_DUMP_HELP}
 
 ${STORE_RESTORE_HELP}`;
 
-const TOP_LEVEL_HELP = `tshop ${CLI_VERSION} — tShop Admin CLI and Production Catalog Signer
+const TOP_LEVEL_HELP = `tshop ${CLI_VERSION} - tShop Admin CLI and Production Catalog Signer
 
 USAGE:
   tshop [global-options] <command> [subcommand] [arguments] [options]

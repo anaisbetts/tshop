@@ -113,7 +113,7 @@ export function PolicyCard() {
       </div>
       <p>
         Everyone sees the same public page. Privacy Mode fetches from the publisher and sends no analytics at all. If
-        tShop crashes, it asks before sending anything — crash reports are only sent when you choose Yes.
+        tShop crashes, it asks before sending anything - crash reports are only sent when you choose Yes.
       </p>
     </section>
   )

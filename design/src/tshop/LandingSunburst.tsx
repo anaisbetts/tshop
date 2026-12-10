@@ -42,7 +42,7 @@ const FEATURE_CARDS = [
 type FeatureIconKind = (typeof FEATURE_CARDS)[number]['kind']
 
 /**
- * Concept 1 — "eShop Sunburst".
+ * Concept 1 - "eShop Sunburst".
  * Full-bleed signature tShop Orange hero above the fold featuring the glossy
  * app icon front-and-center, with the interactive Media-Player Demo bridging
  * the orange hero and the pinstriped Day/Night canvas below.
@@ -94,7 +94,7 @@ export function LandingSunburst({
 
             <p className="ts-sb-lead">
               A 3DS-inspired storefront for emulators, launchers, homebrew games, and console utilities.
-              Verified releases, proper artwork, and controller-first browsing — all in one place.
+              Verified releases, proper artwork, and controller-first browsing - all in one place.
             </p>
 
             <div className="ts-sb-actions">
@@ -136,7 +136,7 @@ export function LandingSunburst({
 
         <section className="ts-sb-shelf-card" aria-label="Curated catalog preview">
           <div className="ts-sb-shelf-card__head">
-            <h2>Emulators, frontends, indie games, and tools — all in one shelf.</h2>
+            <h2>Emulators, frontends, indie games, and tools - all in one shelf.</h2>
           </div>
           <ShowcaseTileGrid ids={SHOWCASE_TILE_IDS} tileSize={68} showLabels />
         </section>
@@ -186,7 +186,7 @@ export function LandingSunburst({
         <footer className="ts-lp-footer">
           <div className="ts-lp-footer__brand">
             <AppIcon size={24} decorative />
-            <span>tShop — Free Software for Android handhelds</span>
+            <span>tShop - Free Software for Android handhelds</span>
           </div>
           <nav className="ts-lp-footer__links" aria-label="Footer navigation">
             <a href={SITE_LINKS.download}>Download APK</a>

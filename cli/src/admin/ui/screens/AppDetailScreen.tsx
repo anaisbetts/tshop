@@ -621,14 +621,14 @@ function MetadataTab({
         />
 
         <Textarea
-          label="Description Paragraphs (en — separate paragraphs with blank lines)"
+          label="Description Paragraphs (en - separate paragraphs with blank lines)"
           minRows={4}
           value={descriptionText}
           onChange={(e) => setDescriptionText(e.currentTarget.value)}
         />
 
         <Textarea
-          label="Handheld Compatibility Notes (en — one bullet per line)"
+          label="Handheld Compatibility Notes (en - one bullet per line)"
           minRows={2}
           value={compatText}
           onChange={(e) => setCompatText(e.currentTarget.value)}
@@ -637,7 +637,7 @@ function MetadataTab({
         <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="sm">
           <TagsInput
             label="Search Alias Keywords"
-            description="Hidden search terms (not shown in the storefront UI) — e.g. console names like gamecube, wii, ps2, gcn, or upstream/fork names."
+            description="Hidden search terms (not shown in the storefront UI) - e.g. console names like gamecube, wii, ps2, gcn, or upstream/fork names."
             placeholder="Type keyword and press Enter or comma"
             splitChars={[","]}
             value={searchTags}
@@ -1495,7 +1495,7 @@ function ReleasesTab({
                       v{rel.versionName}
                     </Text>
                     <Text size="xs" c="dimmed">
-                      code {rel.versionCode ?? "—"}
+                      code {rel.versionCode ?? "-"}
                     </Text>
                   </Table.Td>
                   <Table.Td>
@@ -1639,7 +1639,7 @@ function ReleasesTab({
                 <Badge color="blue">{inspectResult.packageName}</Badge>
                 <Badge variant="outline">
                   v{inspectResult.versionName} (code{" "}
-                  {inspectResult.versionCode ?? "—"})
+                  {inspectResult.versionCode ?? "-"})
                 </Badge>
                 <Badge variant="light">
                   {formatBytesUi(inspectResult.sizeBytes)}
@@ -1682,7 +1682,7 @@ function ReleasesTab({
       <Modal
         opened={rehostOpen}
         onClose={() => setRehostOpen(false)}
-        title={`Rehost APK Release — ${app.name.en}`}
+        title={`Rehost APK Release - ${app.name.en}`}
         size="lg"
       >
         <Stack gap="sm">
@@ -1820,7 +1820,7 @@ function ReleasesTab({
       <Modal
         opened={reportRelease !== null}
         onClose={() => setReportRelease(null)}
-        title={`Validation Report — Release #${reportRelease?.id ?? ""}`}
+        title={`Validation Report - Release #${reportRelease?.id ?? ""}`}
         size="lg"
       >
         <Code block>
@@ -2222,7 +2222,7 @@ function SourceAndAuditTab({
                 <Table.Td>
                   <Badge variant="light">{entry.action}</Badge>
                 </Table.Td>
-                <Table.Td>{entry.reason ?? "—"}</Table.Td>
+                <Table.Td>{entry.reason ?? "-"}</Table.Td>
               </Table.Tr>
             ))}
           </Table.Tbody>

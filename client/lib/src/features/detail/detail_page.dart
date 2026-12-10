@@ -1389,10 +1389,10 @@ class _DetailCardsGrid extends StatelessWidget {
           : const Text('Release notes from upstream.'),
     );
 
-    final releasedText = release == null ? '—' : formatReleaseDate(release.releasedAt);
+    final releasedText = release == null ? '-' : formatReleaseDate(release.releasedAt);
     final sizeText = entry.rehostMode == RehostMode.landing
         ? 'From the publisher'
-        : (appState.selectedVariant == null ? '—' : formatByteSize(appState.selectedVariant!.sizeBytes));
+        : (appState.selectedVariant == null ? '-' : formatByteSize(appState.selectedVariant!.sizeBytes));
     final installed = appState.installedPackage;
     final installedText = installed == null ? null : formatInstalledVersion(installed.versionCode, entry.changelogs);
 

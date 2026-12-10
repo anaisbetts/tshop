@@ -266,7 +266,7 @@ export function NewAppScreen() {
             <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="sm">
               <TagsInput
                 label="Search Alias Keywords"
-                description="Hidden search terms (not shown in the storefront UI) — e.g. gamecube, wii, gcn, ps2, gba."
+                description="Hidden search terms (not shown in the storefront UI) - e.g. gamecube, wii, gcn, ps2, gba."
                 placeholder="Type keyword and press Enter or comma"
                 splitChars={[","]}
                 value={searchTags}
@@ -277,7 +277,7 @@ export function NewAppScreen() {
                 value={capabilities}
                 onChange={setCapabilities}
                 data={(tagsQuery.data?.capabilityTags ?? []).map((t) => ({
-                  label: `${t.tag} — ${t.label.en}`,
+                  label: `${t.tag} - ${t.label.en}`,
                   value: t.tag,
                 }))}
               />

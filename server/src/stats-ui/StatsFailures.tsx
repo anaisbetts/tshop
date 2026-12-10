@@ -288,7 +288,7 @@ export function AppFailuresTable({
                   <td className="mono">
                     {formatShortWeek(row.weekStartUtcDay)}
                   </td>
-                  <td className="mono">{row.versionName || "—"}</td>
+                  <td className="mono">{row.versionName || "-"}</td>
                   <td>{row.intent}</td>
                   <td>
                     <span className="ts-stats-reason-inline">

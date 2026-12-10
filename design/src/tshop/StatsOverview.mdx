@@ -17,25 +17,25 @@ prioritize catalog upkeep.
 
 ## How every section maps to `StatsDocument`
 
-- **Headline KPI strip** — `totals.last7Days` (with an inline Installs vs
+- **Headline KPI strip** - `totals.last7Days` (with an inline Installs vs
   Updates split), `totals.allTime`, `totals.failuresLast7Days` (with
   `totals.failuresAllTime` and top failure reason, linking to
   `#stats-failed-installs`), and `totals.apps`.
-- **Weekly activity chart** — toggles between **Downloads** (`weeklySeries`)
+- **Weekly activity chart** - toggles between **Downloads** (`weeklySeries`)
   and **Failed installs** (`failureWeeklySeries`, grouped into 4 failure
   families), both bucketed by Monday-anchored UTC weeks and filterable by
   category.
-- **Popularity order table** — renders `rows` in the exact `catalog.entries`
+- **Popularity order table** - renders `rows` in the exact `catalog.entries`
   global rank order, including `failures7d`. Expanding any app reveals its
   `packageName`, Warm vs `Seeded` ranking state, 7-day weighted demand
   (`installs + 0.25 × updates`), 7d/all-time failed installs, 12-week sparkline,
   per-version / per-APK-variant breakdown, and per-app failure reasons with
   Android OS & coarse build info.
-- **Failed installs diagnostics** — dedicated section displaying
+- **Failed installs diagnostics** - dedicated section displaying
   `failuresByReason` (with proportional bars, canonical wire codes, and
   plain-language descriptions) and a **By Android & build** breakdown derived
   directly from `failureWeeklySeries`.
-- **Inspect the raw published dataset** — tabbed **Completions**, **Failed
+- **Inspect the raw published dataset** - tabbed **Completions**, **Failed
   installs**, and **`stats.json`** inspector with copy and download buttons.
 
 ## Privacy invariants shown in the stories

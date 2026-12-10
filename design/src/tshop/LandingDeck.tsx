@@ -22,7 +22,7 @@ const OLD_WAY_ITEMS = [
 
 const TSHOP_WAY_ITEMS = [
   'One curated, human-approved catalog with real artwork and changelogs',
-  'Automatic ABI and Android version matching — almost never asks',
+  'Automatic ABI and Android version matching - almost never asks',
   '3DS-inspired square tile grid built from day one for D-pad and buttons',
   'Server-side signature & integrity checks keep updates boring and safe',
 ] as const
@@ -73,7 +73,7 @@ const TRUST_PILLARS = [
 ] as const
 
 /**
- * Concept 2 — "Handheld Deck" (AYN Thor Clamshell).
+ * Concept 2 - "Handheld Deck" (AYN Thor Clamshell).
  * Frames the interactive `/demo` media player inside the top screen of an
  * AYN Thor dual-screen clamshell right above the fold, with the bottom screen
  * showing controller hints and a "Why not Obtainium?" comparison below.
@@ -125,7 +125,7 @@ export function LandingDeck({
                 Update without a browser.
               </h1>
               <p className="ts-dk-lead">
-                Curated emulators, frontends, indie games, and utilities — built for{' '}
+                Curated emulators, frontends, indie games, and utilities - built for{' '}
                 {HANDHELD_DEVICES.slice(0, 3).join(', ')}, and any Android gaming handheld.
               </p>
             </div>
@@ -319,7 +319,7 @@ export function LandingDeck({
         <footer className="ts-lp-footer">
           <div className="ts-lp-footer__brand">
             <AppIcon size={24} decorative />
-            <span>tShop — Curated app store for Android handhelds</span>
+            <span>tShop - Curated app store for Android handhelds</span>
           </div>
           <nav className="ts-lp-footer__links" aria-label="Footer navigation">
             <a href={SITE_LINKS.download}>Download APK</a>

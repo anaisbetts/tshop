@@ -370,7 +370,7 @@ export function formatBytesUi(bytes: number): string {
 
 export function formatShortDate(iso: string | null | undefined): string {
   if (!iso) {
-    return "—";
+    return "-";
   }
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) {

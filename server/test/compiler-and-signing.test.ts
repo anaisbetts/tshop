@@ -168,7 +168,7 @@ describe("compiler.ts", () => {
       category: "utilities",
       searchTags: ["thor", "ayn", "dual-screen"],
       summary: {
-        en: "Two screens, one controller — move apps, per-game controls, and quick panel for the AYN Thor.",
+        en: "Two screens, one controller - move apps, per-game controls, and quick panel for the AYN Thor.",
       },
       description: {
         en: ["Paragraph one.", "Paragraph two."],
@@ -381,7 +381,7 @@ function seedWayfinder(
   ).run(
     JSON.stringify({ en: "Wayfinder" }),
     JSON.stringify({
-      en: "Two screens, one controller — move apps, per-game controls, and quick panel for the AYN Thor.",
+      en: "Two screens, one controller - move apps, per-game controls, and quick panel for the AYN Thor.",
     }),
     JSON.stringify({ en: ["Paragraph one.", "Paragraph two."] }),
     JSON.stringify(["thor", "ayn", "dual-screen"]),

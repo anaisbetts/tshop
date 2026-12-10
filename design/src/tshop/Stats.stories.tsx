@@ -84,7 +84,7 @@ export const RawJsonInspect: Story = {
   args: { initialRawTab: 'json' },
 }
 
-/** Narrow browser viewport — how the page looks when opened from Settings › About on a handheld or phone. */
+/** Narrow browser viewport - how the page looks when opened from Settings › About on a handheld or phone. */
 export const MobileDay: Story = {
   args: { viewport: 'mobile', initialExpandedId: 'flycast' },
 }

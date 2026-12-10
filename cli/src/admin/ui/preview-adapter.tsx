@@ -263,7 +263,7 @@ export function StorefrontPreviewDrawer({
       }}
       position="right"
       size="xl"
-      title={`Storefront Preview — ${app.name.en}`}
+      title={`Storefront Preview - ${app.name.en}`}
     >
       <Stack gap="md">
         <Group justify="space-between">

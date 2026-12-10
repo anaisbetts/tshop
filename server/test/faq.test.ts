@@ -100,7 +100,7 @@ describe("/faq and /security-faq SSR pages", () => {
     expect(html).toContain('href="/suggest"');
     expect(html).toContain('href="/tshop.apk"');
     expect(html).toContain("On this page");
-    expect(html).toContain("tShop — Free Software for Android handhelds");
+    expect(html).toContain("tShop - Free Software for Android handhelds");
     expect(html).not.toContain("fonts.googleapis.com");
   });
 
@@ -116,7 +116,7 @@ describe("/faq and /security-faq SSR pages", () => {
     expect(html).toContain('href="/faq"');
     expect(html).toContain('href="/tshop.apk"');
     expect(html).toContain("On this page");
-    expect(html).toContain("tShop — Free Software for Android handhelds");
+    expect(html).toContain("tShop - Free Software for Android handhelds");
     expect(html).not.toContain("fonts.googleapis.com");
   });
 });

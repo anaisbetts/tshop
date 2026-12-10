@@ -143,7 +143,7 @@ export const CATALOG: Entry[] = [
     summary: 'PlayStation games with upscaling and fast, accurate emulation.',
     version: '0.1',
     released: '12 May 2025',
-    size: '—',
+    size: '-',
     backdrop: 'linear-gradient(160deg, #24304d 0%, #141b30 100%)',
     scale: 0.8,
     icon: art('icons/duckstation.png'),

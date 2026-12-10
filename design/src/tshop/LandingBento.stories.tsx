@@ -5,7 +5,7 @@ import { LandingBento } from './LandingBento.tsx'
 const STORYBOOK_LIVE_DEMO_URL = 'https://tshop.dev/demo/'
 
 const meta = {
-  title: 'Landing Page/Concept 3 — Editorial Bento',
+  title: 'Landing Page/Concept 3 - Editorial Bento',
   component: LandingBento,
   parameters: { layout: 'fullscreen' },
   args: {
@@ -31,12 +31,12 @@ type Story = StoryObj<typeof meta>
 /** Asymmetric bento hero pairing the Orange App Icon card side-by-side with the interactive demo player. */
 export const Day: Story = {}
 
-/** Night mode — high-contrast editorial bento cards on the dark pinstriped canvas. */
+/** Night mode - high-contrast editorial bento cards on the dark pinstriped canvas. */
 export const Night: Story = {
   args: { mode: 'night' },
 }
 
-/** Safari view — demo play button omitted cleanly while keeping the screenshot & layout balanced. */
+/** Safari view - demo play button omitted cleanly while keeping the screenshot & layout balanced. */
 export const SafariNoDemoButton: Story = {
   args: { forceSafari: true },
 }

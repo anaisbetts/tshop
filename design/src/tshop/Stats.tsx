@@ -54,7 +54,7 @@ export interface PopularityTableProps {
 
 /**
  * First-party public stats web page (not an in-app screen).
- * Shows the entire dataset collected by tShop — completed APK downloads and anonymized install failures.
+ * Shows the entire dataset collected by tShop - completed APK downloads and anonymized install failures.
  */
 export function Stats({
   mode = 'day',
@@ -94,7 +94,7 @@ export function Stats({
           <div className="ts-web__head-copy">
             <h1 className="ts-web__title">tShop public stats</h1>
             <p className="ts-row__desc">
-              Completed APK downloads and anonymized install failures from tShop. This page is the entire dataset —
+              Completed APK downloads and anonymized install failures from tShop. This page is the entire dataset -
               there is no private operator view.
             </p>
           </div>
@@ -279,7 +279,7 @@ export function PopularityTable({
                               {!row.isWarm ? (
                                 <span
                                   className="ts-stats-badge ts-stats-badge--seeded"
-                                  title="Under 14 days old or fewer than 25 cumulative installs — positioned by curator seed rank"
+                                  title="Under 14 days old or fewer than 25 cumulative installs - positioned by curator seed rank"
                                 >
                                   Seeded
                                 </span>

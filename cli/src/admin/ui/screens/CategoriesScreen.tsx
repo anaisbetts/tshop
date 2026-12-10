@@ -121,7 +121,7 @@ export function CategoriesScreen() {
       {
         id: "description",
         header: "Description",
-        accessorFn: (row) => row.description?.en ?? "—",
+        accessorFn: (row) => row.description?.en ?? "-",
       },
       {
         accessorKey: "updatedAt",

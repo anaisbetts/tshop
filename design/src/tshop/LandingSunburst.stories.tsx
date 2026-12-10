@@ -5,7 +5,7 @@ import { LandingSunburst } from './LandingSunburst.tsx'
 const STORYBOOK_LIVE_DEMO_URL = 'https://tshop.dev/demo/'
 
 const meta = {
-  title: 'Landing Page/Concept 1 — eShop Sunburst',
+  title: 'Landing Page/Concept 1 - eShop Sunburst',
   component: LandingSunburst,
   parameters: { layout: 'fullscreen' },
   args: {
@@ -31,12 +31,12 @@ type Story = StoryObj<typeof meta>
 /** Full-bleed tShop Orange hero with the large glossy app icon above the fold and overlapping interactive demo player. */
 export const Day: Story = {}
 
-/** Night mode — warm sunset orange hero transitioning smoothly into the dark pinstriped canvas. */
+/** Night mode - warm sunset orange hero transitioning smoothly into the dark pinstriped canvas. */
 export const Night: Story = {
   args: { mode: 'night' },
 }
 
-/** Safari view — the centered "Try it out" demo button is omitted cleanly, leaving just the crisp app screenshot. */
+/** Safari view - the centered "Try it out" demo button is omitted cleanly, leaving just the crisp app screenshot. */
 export const SafariNoDemoButton: Story = {
   args: { forceSafari: true },
 }

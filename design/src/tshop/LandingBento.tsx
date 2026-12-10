@@ -49,7 +49,7 @@ const QUICK_FAQS = [
 ] as const
 
 /**
- * Concept 3 — "Editorial Bento".
+ * Concept 3 - "Editorial Bento".
  * Airy, magazine-sharp bento grid putting a vibrant Orange App Icon hero card
  * side-by-side with the interactive Media-Player Demo right above the fold,
  * followed by curated tiles, security, privacy, and FAQ teaser modules.
@@ -96,7 +96,7 @@ export function LandingBento({
             <h1 className="ts-bn-title">A real storefront for Android handhelds.</h1>
 
             <p className="ts-bn-lead">
-              A 3DS-inspired app store for emulators, frontends, homebrew games, and utilities —
+              A 3DS-inspired app store for emulators, frontends, homebrew games, and utilities -
               curated by humans, driven by your D-pad, and kept effortlessly up to date.
             </p>
 
@@ -154,7 +154,7 @@ export function LandingBento({
             </div>
             <p className="ts-bn-module__body">
               Every catalog entry carries a recognizable square tile, screenshots, release notes, and
-              compatibility details — ordered by real popularity instead of mystery algorithms.
+              compatibility details - ordered by real popularity instead of mystery algorithms.
             </p>
             <ShowcaseTileGrid ids={BENTO_TILE_IDS} tileSize={60} showLabels />
           </article>
@@ -187,7 +187,7 @@ export function LandingBento({
             <span className="ts-lp-kicker">Honest analytics</span>
             <h2>If it’s not on Public Stats, we don’t have it.</h2>
             <p className="ts-bn-module__body">
-              tShop counts completed APK downloads to rank the storefront — no user IDs, no IP
+              tShop counts completed APK downloads to rank the storefront - no user IDs, no IP
               storage, no third-party SDKs. Want even less? Turn on Privacy Mode to download straight
               from the publisher.
             </p>
@@ -241,7 +241,7 @@ export function LandingBento({
         <footer className="ts-lp-footer">
           <div className="ts-lp-footer__brand">
             <AppIcon size={24} decorative />
-            <span>tShop — Free Software (AGPL-3.0)</span>
+            <span>tShop - Free Software (AGPL-3.0)</span>
           </div>
           <nav className="ts-lp-footer__links" aria-label="Footer navigation">
             <a href={SITE_LINKS.download}>Download APK</a>

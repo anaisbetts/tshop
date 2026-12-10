@@ -100,10 +100,10 @@ export function DemoPlayer({
           />
           <span>
             {activePlaying
-              ? "Live Flutter web demo — Android installs are stubbed in browser."
+              ? "Live Flutter web demo - Android installs are stubbed in browser."
               : isSafari
-                ? "tShop on Android handhelds — Browse, Library, and Settings."
-                : "Real Flutter web build of tShop — browse tiles right in your browser."}
+                ? "tShop on Android handhelds - Browse, Library, and Settings."
+                : "Real Flutter web build of tShop - browse tiles right in your browser."}
           </span>
         </div>
         {!isSafari ? (

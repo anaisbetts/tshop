@@ -65,7 +65,7 @@ export function RawDatasetExplorer({ dataset, initialTab = 'weekly', id }: RawDa
           <h3>Inspect the raw published dataset</h3>
           <p className="ts-stats-sub">
             Weekly buckets and <code>&lt;5</code> suppression are the only transforms between D1 and{' '}
-            <code>/stats/stats.json</code>. Every number on this page — downloads and failed installs — comes directly
+            <code>/stats/stats.json</code>. Every number on this page - downloads and failed installs - comes directly
             from this file.
           </p>
         </div>
@@ -244,7 +244,7 @@ function renderRawTabContent(
                       Android {row.androidRelease || '?'}
                       {row.sdkInt > 0 ? ` · API ${row.sdkInt}` : ''}
                     </span>{' '}
-                    <span>{row.buildInfo || '—'}</span>
+                    <span>{row.buildInfo || '-'}</span>
                   </td>
                   <td className={`num${isSuppressed(row.count) ? ' is-suppressed' : ''}`}>
                     {formatStatCount(row.count)}
