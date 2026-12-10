@@ -48,6 +48,11 @@
       "bucket_name": "tshop-assets-staging",
     },
   ],
+  "send_email": [
+    {
+      "name": "EMAIL",
+    },
+  ],
   "assets": {
     "directory": ".staging-assets",
     "binding": "ASSETS",

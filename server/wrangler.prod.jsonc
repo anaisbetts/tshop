@@ -48,6 +48,11 @@
       "bucket_name": "tshop-assets-prod",
     },
   ],
+  "send_email": [
+    {
+      "name": "EMAIL",
+    },
+  ],
   "assets": {
     "directory": ".prod-assets",
     "binding": "ASSETS",
