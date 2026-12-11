@@ -1,5 +1,9 @@
 ## APK Verification & Supply Chain
 
+### Is this app secure? It install stuff on my device!
+
+Security is definitely a valid concern when it comes to third-party app stores! tShop has been carefully architected to be as secure as possible - secure from attackers breaking into the tShop servers, and even has some protections against upstream authors on GitHub being compromised.
+
 ### Does tShop ever modify or re-sign APKs?
 
 No. Every APK hosted on tShop is the exact, byte-for-byte file published by the upstream developer - we never repackage, patch, or re-sign apps. That also means Android's own signature check keeps working normally: if you already installed an app straight from GitHub or Obtainium, tShop can update it seamlessly because it's signed with the exact same developer key.
@@ -43,6 +47,10 @@ As little as we can get away with. There are no accounts, no ads, no third-party
 | -                                                                                             | Accounts, emails, or anything that identifies you      |
 | -                                                                                             | Your installed app list, searches, or browsing history |
 | -                                                                                             | Successful install confirmations                       |
+
+### What third-party services does tShop send my data to?
+
+tShop does not use any third-party services other than our server host CloudFlare. There are no third-party analytics tools or error reporters.
 
 ### What is Privacy Mode, and what are its trade-offs?
 
