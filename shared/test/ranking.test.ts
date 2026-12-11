@@ -8,10 +8,11 @@ import type {
 import {
   ANOMALY_MIN_FLOOR,
   EWMA_ALPHA,
-  GITHUB_STAR_FADE_INSTALLS,
+  GITHUB_STAR_FADE_MIN_INSTALLS,
   GITHUB_STAR_WEIGHT,
   UPDATE_WEIGHT,
   computeGitHubStarBonus,
+  computeGitHubStarFadeThreshold,
   computeMedian,
   rankPublishedApps,
 } from "../src/ranking";
@@ -339,7 +340,20 @@ describe("rankPublishedApps", () => {
     ]);
   });
 
-  it("computes logarithmic GitHub star bonus that fades linearly to zero at GITHUB_STAR_FADE_INSTALLS", () => {
+  it("computes adaptive GitHub star fade threshold and logarithmic bonus", () => {
+    // Threshold floors at 100 installs and scales to 10% of top app's smoothed 30d volume.
+    expect(computeGitHubStarFadeThreshold(0)).toBe(
+      GITHUB_STAR_FADE_MIN_INSTALLS,
+    );
+    expect(computeGitHubStarFadeThreshold(-5)).toBe(
+      GITHUB_STAR_FADE_MIN_INSTALLS,
+    );
+    expect(computeGitHubStarFadeThreshold(10)).toBe(
+      GITHUB_STAR_FADE_MIN_INSTALLS,
+    );
+    expect(computeGitHubStarFadeThreshold(100)).toBeCloseTo(300, 8);
+    expect(computeGitHubStarFadeThreshold(500)).toBeCloseTo(1500, 8);
+
     expect(computeGitHubStarBonus(null, 0)).toBe(0);
     expect(computeGitHubStarBonus(0, 0)).toBe(0);
     expect(computeGitHubStarBonus(-10, 0)).toBe(0);
@@ -349,13 +363,27 @@ describe("rankPublishedApps", () => {
     expect(fullBonus).toBeCloseTo(GITHUB_STAR_WEIGHT * Math.log10(10_001), 8);
 
     expect(
-      computeGitHubStarBonus(10_000, GITHUB_STAR_FADE_INSTALLS / 2),
+      computeGitHubStarBonus(10_000, GITHUB_STAR_FADE_MIN_INSTALLS / 2),
     ).toBeCloseTo(fullBonus * 0.5, 8);
     expect(
-      computeGitHubStarBonus(10_000, GITHUB_STAR_FADE_INSTALLS * 0.75),
+      computeGitHubStarBonus(10_000, GITHUB_STAR_FADE_MIN_INSTALLS * 0.75),
     ).toBeCloseTo(fullBonus * 0.25, 8);
-    expect(computeGitHubStarBonus(10_000, GITHUB_STAR_FADE_INSTALLS)).toBe(0);
+    expect(computeGitHubStarBonus(10_000, GITHUB_STAR_FADE_MIN_INSTALLS)).toBe(
+      0,
+    );
     expect(computeGitHubStarBonus(100_000, 5000)).toBe(0);
+
+    // Custom higher threshold (e.g. large store with T = 500) stretches the linear fade.
+    expect(computeGitHubStarBonus(10_000, 250, 500)).toBeCloseTo(
+      fullBonus * 0.5,
+      8,
+    );
+    expect(computeGitHubStarBonus(10_000, 500, 500)).toBe(0);
+    // Floor prevents shrinking threshold below GITHUB_STAR_FADE_MIN_INSTALLS.
+    expect(computeGitHubStarBonus(10_000, 50, 10)).toBeCloseTo(
+      fullBonus * 0.5,
+      8,
+    );
   });
 
   it("ranks zero-download apps by GitHub stars while keeping non-GitHub and landing apps without repos at seedRank", () => {
@@ -552,6 +580,113 @@ describe("rankPublishedApps", () => {
       "org.example.blended_rising",
       "org.example.famous_but_slow",
     ]);
+    expect(result.starFadeThreshold).toBe(GITHUB_STAR_FADE_MIN_INSTALLS);
+  });
+
+  it("scales starFadeThreshold to 10% of the top rehosted app's smoothed 30d volume while resisting spikes and ignoring landing pages", () => {
+    const apps: Array<RankableApp> = [
+      {
+        packageName: "org.example.leader",
+        rehostMode: "rehost",
+        category: "emulators",
+        seedRank: 100,
+        editorialPin: null,
+        publishedAt: "2026-09-01T00:00:00Z",
+        githubStars: 20_000,
+      },
+      {
+        packageName: "org.example.mid_app",
+        rehostMode: "rehost",
+        category: "emulators",
+        seedRank: 100,
+        editorialPin: null,
+        publishedAt: "2026-10-01T00:00:00Z",
+        githubStars: 10_000,
+      },
+      {
+        packageName: "org.example.spiked_single_day",
+        rehostMode: "rehost",
+        category: "emulators",
+        seedRank: 100,
+        editorialPin: null,
+        publishedAt: "2026-10-01T00:00:00Z",
+        githubStars: 100,
+      },
+      {
+        packageName: "org.example.landing_ignored",
+        rehostMode: "landing",
+        category: "emulators",
+        seedRank: 100,
+        editorialPin: null,
+        publishedAt: "2026-09-01T00:00:00Z",
+        githubStars: 500,
+      },
+    ];
+
+    const completions: Array<PublishCompletionRow> = [];
+    // Ramp leader smoothly past anomaly ceiling up to steady 200 installs/day:
+    // Oct 1..15 at 50/day (raises 14d trailing median to 50 -> ceiling 250),
+    // then Oct 16..Nov 29 (45 days) at 200/day -> ewma converges right near 200 (~6,000/month -> T ~= 600).
+    for (let day = 1; day <= 31; day++) {
+      completions.push({
+        sha256: SHA_A,
+        utc_day: `2026-10-${String(day).padStart(2, "0")}`,
+        intent: "install",
+        n: day <= 15 ? 50 : 200,
+      });
+    }
+    for (let day = 1; day <= 29; day++) {
+      completions.push({
+        sha256: SHA_A,
+        utc_day: `2026-11-${String(day).padStart(2, "0")}`,
+        intent: "install",
+        n: 200,
+      });
+    }
+
+    // mid_app has 150 installs (would have faded to 0 under fixed 100, but under T ~= 600 keeps ~75% bonus!).
+    // spiked_single_day gets a massive 50,000 single-day spike (clamped to 50 -> cannot blow up T!).
+    // landing_ignored has huge synthetic completions (ignored for T because rehostMode === "landing").
+    completions.push(
+      { sha256: SHA_B, utc_day: "2026-11-27", intent: "install", n: 50 },
+      { sha256: SHA_B, utc_day: "2026-11-28", intent: "install", n: 50 },
+      { sha256: SHA_B, utc_day: "2026-11-29", intent: "install", n: 50 },
+      { sha256: SHA_C, utc_day: "2026-11-29", intent: "install", n: 50_000 },
+      { sha256: SHA_D, utc_day: "2026-11-29", intent: "install", n: 99_999 },
+    );
+
+    const result = rankPublishedApps({
+      apps,
+      categories: DEFAULT_CATEGORIES,
+      completions,
+      sha256ToPackage: new Map([
+        [SHA_A, "org.example.leader"],
+        [SHA_B, "org.example.mid_app"],
+        [SHA_C, "org.example.spiked_single_day"],
+        [SHA_D, "org.example.landing_ignored"],
+      ]),
+      asOfDate: "2026-11-29",
+    });
+
+    // Leader's EWMA is ~198 -> T = 0.10 * (ewma * 30) ~= 594 (well above 100, unaffected by 50k spike or landing).
+    expect(result.starFadeThreshold).toBeGreaterThan(550);
+    expect(result.starFadeThreshold).toBeLessThan(610);
+
+    const byPkg = new Map(
+      result.rankedApps.map((app) => [app.packageName, app] as const),
+    );
+    const leader = byPkg.get("org.example.leader");
+    const mid = byPkg.get("org.example.mid_app");
+
+    expect(leader?.starBonus).toBe(0);
+    expect(leader?.rankingSource).toBe("downloads");
+
+    // mid_app (150 installs out of T ~= 594) retains ~75% of its star bonus and blends with EWMA.
+    expect(mid?.rankingSource).toBe("blended");
+    expect(mid?.starBonus).toBeCloseTo(
+      Math.log10(10_001) * (1 - 150 / result.starFadeThreshold),
+      6,
+    );
   });
 });
 

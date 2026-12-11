@@ -7,7 +7,9 @@ export const UPDATE_WEIGHT = 0.25;
 export const WARM_MIN_DAYS_PUBLISHED = 14;
 export const WARM_MIN_CUMULATIVE_INSTALLS = 25;
 export const GITHUB_STAR_WEIGHT = 1.0;
-export const GITHUB_STAR_FADE_INSTALLS = 100;
+export const GITHUB_STAR_FADE_MIN_INSTALLS = 100;
+export const GITHUB_STAR_FADE_TOP_APP_SHARE = 0.1;
+export const GITHUB_STAR_FADE_WINDOW_DAYS = 30;
 export const ANOMALY_MIN_FLOOR = 50;
 export const ANOMALY_MEDIAN_MULTIPLIER = 5;
 export const ANOMALY_TRAILING_DAYS = 14;
@@ -72,6 +74,8 @@ export interface RankingResult {
   rankedApps: Array<RankedApp>;
   categoryFrames: Array<CategoryFrame>;
   anomalies: Array<AnomalyWarning>;
+  /** Effective cumulative-install threshold at which the GitHub star bonus reaches 0. */
+  starFadeThreshold: number;
 }
 
 interface DailyPackageCounts {
@@ -109,6 +113,13 @@ export function rankPublishedApps(input: RankAppsInput): RankingResult {
   const scored: Array<ScoredCandidate> = [];
   const seeded: Array<ScoredCandidate> = [];
 
+  // Pass 1: compute anomaly-clamped demand metrics for every app and find the
+  // top rehosted app's smoothed daily rate so the star fade threshold scales
+  // with current store volume without drifting on all-time totals or spikes.
+  const evaluatedApps: Array<{ app: RankableApp; metrics: AppDemandMetrics }> =
+    [];
+  let maxRehostEwma = 0;
+
   for (const app of input.apps) {
     const dailyMap = dailyByPackage.get(app.packageName);
     const metrics = computeAppDemandMetrics(
@@ -117,7 +128,17 @@ export function rankPublishedApps(input: RankAppsInput): RankingResult {
       asOfDayIndex,
     );
     anomalies.push(...metrics.anomalies);
+    evaluatedApps.push({ app, metrics });
+    if (app.rehostMode === "rehost" && metrics.ewmaScore > maxRehostEwma) {
+      maxRehostEwma = metrics.ewmaScore;
+    }
+  }
 
+  const starFadeThreshold = computeGitHubStarFadeThreshold(maxRehostEwma);
+
+  // Pass 2: compute fading GitHub star bonuses against starFadeThreshold and
+  // partition apps into scored vs seeded pools.
+  for (const { app, metrics } of evaluatedApps) {
     const publishedDayIndex = parseUtcDayIndex(app.publishedAt);
     const daysPublished = asOfDayIndex - publishedDayIndex;
     const isWarm =
@@ -129,17 +150,21 @@ export function rankPublishedApps(input: RankAppsInput): RankingResult {
     const effectiveEwma = app.rehostMode === "rehost" ? metrics.ewmaScore : 0;
     const effectiveInstalls =
       app.rehostMode === "rehost" ? metrics.cumulativeInstalls : 0;
-    const starBonus = computeGitHubStarBonus(githubStars, effectiveInstalls);
+    const starBonus = computeGitHubStarBonus(
+      githubStars,
+      effectiveInstalls,
+      starFadeThreshold,
+    );
     const popularityScore = effectiveEwma + starBonus;
 
     // A brand-new rehosted GitHub app that already surpassed the star fade
-    // threshold (>= GITHUB_STAR_FADE_INSTALLS) before day 14 stays scored on
-    // its real downloads rather than falling back into the seeded pool.
+    // threshold (>= starFadeThreshold) before day 14 stays scored on its real
+    // downloads rather than falling back into the seeded pool.
     const graduatedFromStars =
       app.rehostMode === "rehost" &&
       githubStars !== null &&
       githubStars > 0 &&
-      effectiveInstalls >= GITHUB_STAR_FADE_INSTALLS;
+      effectiveInstalls >= starFadeThreshold;
 
     const inScoredPool = isWarm || starBonus > 0 || graduatedFromStars;
 
@@ -225,12 +250,24 @@ export function rankPublishedApps(input: RankAppsInput): RankingResult {
     rankedApps,
     categoryFrames,
     anomalies,
+    starFadeThreshold,
   };
+}
+
+export function computeGitHubStarFadeThreshold(maxRehostEwma: number): number {
+  const safeMaxEwma =
+    Number.isFinite(maxRehostEwma) && maxRehostEwma > 0 ? maxRehostEwma : 0;
+  const topAppMonthlyVolume = safeMaxEwma * GITHUB_STAR_FADE_WINDOW_DAYS;
+  return Math.max(
+    GITHUB_STAR_FADE_MIN_INSTALLS,
+    GITHUB_STAR_FADE_TOP_APP_SHARE * topAppMonthlyVolume,
+  );
 }
 
 export function computeGitHubStarBonus(
   githubStars: number | null,
   cumulativeInstalls: number,
+  fadeThreshold = GITHUB_STAR_FADE_MIN_INSTALLS,
 ): number {
   if (
     githubStars === null ||
@@ -239,11 +276,16 @@ export function computeGitHubStarBonus(
   ) {
     return 0;
   }
+  const threshold =
+    Number.isFinite(fadeThreshold) &&
+    fadeThreshold > GITHUB_STAR_FADE_MIN_INSTALLS
+      ? fadeThreshold
+      : GITHUB_STAR_FADE_MIN_INSTALLS;
   const installs = Math.max(0, cumulativeInstalls);
-  if (installs >= GITHUB_STAR_FADE_INSTALLS) {
+  if (installs >= threshold) {
     return 0;
   }
-  const fadeFactor = 1 - installs / GITHUB_STAR_FADE_INSTALLS;
+  const fadeFactor = 1 - installs / threshold;
   return GITHUB_STAR_WEIGHT * Math.log10(githubStars + 1) * fadeFactor;
 }
 

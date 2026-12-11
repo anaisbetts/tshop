@@ -412,9 +412,9 @@ SUBCOMMANDS:
 
 RANKING BEHAVIOR:
   GitHub stars provide a logarithmic cold-start bonus (log10(stars + 1)) that
-  fades linearly to zero as an app accumulates real tShop downloads (0% bonus
-  at >= 100 cumulative installs). Landing pages and non-GitHub apps without a
-  GitHub star count fall back to seedRank (plus category-local editorialPin).
+  fades linearly to zero at max(100, 10% of the top rehosted app's smoothed
+  30-day download volume). Landing pages and non-GitHub apps without a GitHub
+  star count fall back to seedRank (plus category-local editorialPin).
 
 EXAMPLES:
   tshop apps stars list --status published

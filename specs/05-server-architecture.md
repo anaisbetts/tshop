@@ -665,13 +665,17 @@ Computed daily during publish from `tshop-analytics` joined to `tshop-catalog`:
 3. **7-day half-life EWMA:** Smooth `d(t)` with decay factor `α ≈ 0.094`
    (adopted from [04-oppo-research-lessons.md](04-oppo-research-lessons.md)).
 4. **Fading GitHub Stars bonus:** For apps with a cached `github_stars > 0`,
-   compute a logarithmic cold-start bonus that fades linearly to `0` as real
-   tShop installs accumulate:
-   `star_bonus = log10(github_stars + 1) × max(0, 1 − cumulative_installs / 100)`.
+   compute a logarithmic cold-start bonus that fades linearly to `0` at an
+   adaptive install threshold `T = max(100, 0.10 × max_rehost_ewma × 30)` (at
+   least `100` installs, scaling to `10%` of the top rehosted app's anomaly-
+   clamped smoothed 30-day volume as the store grows):
+   `star_bonus = log10(github_stars + 1) × max(0, 1 − cumulative_installs / T)`.
    - At `0` downloads, a project gets its full star bonus (`~2.0` for 100 stars,
      `~3.0` for 1,000 stars, `~4.0` for 10,000 stars, `~5.0` for 100,000 stars).
-   - At `>= 100` cumulative installs, `star_bonus = 0` so mature apps rank
-     purely on real tShop download demand.
+   - At `>= T` cumulative installs, `star_bonus = 0` so mature apps rank purely
+     on real tShop download demand. Using the top app's smoothed EWMA × 30 days
+     keeps `T` immune to both single-day counter-poisoning spikes and unbounded
+     all-time drift.
    - Projects without a GitHub repository (`github_stars IS NULL`) or with `0`
      stars receive `star_bonus = 0`.
    - Total `popularity_score = effective_ewma + star_bonus` (where Landing Page
@@ -681,7 +685,7 @@ Computed daily during publish from `tshop-analytics` joined to `tshop-catalog`:
      published **and** `>= 25` cumulative installs), apps with `star_bonus > 0`
      (including cold-start rehosted apps and Landing Page apps with GitHub
      repos), and viral new GitHub-backed rehosted apps that already graduated
-     past `100` installs before day 14. Sort them by `popularity_score`
+     past `T` installs before day 14. Sort them by `popularity_score`
      descending, then `effective_ewma` descending, `seed_rank` ascending, and
      `package_name` ascending.
    - *Seeded* apps are cold-start rehosted apps and **Landing Page** apps that
