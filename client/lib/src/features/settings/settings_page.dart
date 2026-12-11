@@ -45,10 +45,10 @@ final Uri _sourceCodeUri = Uri.parse('https://github.com/anaisbetts/tshop');
 typedef SettingsUrlLauncher = Future<bool> Function(Uri uri);
 
 enum _SettingsRowId {
-  privacyMode,
   buttonLabels,
   checkUpdates,
   catalogTimestamp,
+  privacyMode,
   publicStats,
   sourceCode,
   licenses,
@@ -94,17 +94,9 @@ class SettingsPage extends HookConsumerWidget {
     final isRefreshing = catalogState?.isRefreshing ?? false;
     final statsUri = config.statsUri;
 
-    final rowIds = <_SettingsRowId>[
-      _SettingsRowId.privacyMode,
-      _SettingsRowId.buttonLabels,
-      _SettingsRowId.checkUpdates,
-      _SettingsRowId.catalogTimestamp,
-      _SettingsRowId.publicStats,
-      _SettingsRowId.sourceCode,
-      _SettingsRowId.licenses,
-    ];
+    const rowIds = _SettingsRowId.values;
 
-    final focusedRow = useState<_SettingsRowId>(_SettingsRowId.privacyMode);
+    final focusedRow = useState<_SettingsRowId>(rowIds.first);
     final effectiveFocus = rowIds.contains(focusedRow.value) ? focusedRow.value : rowIds.first;
     final rowKeys = useMemoized(
       () => <_SettingsRowId, GlobalKey>{
@@ -236,21 +228,7 @@ class SettingsPage extends HookConsumerWidget {
       _SettingsRowId.publicStats || _SettingsRowId.sourceCode || _SettingsRowId.licenses => 'Open',
     };
 
-    final settingsRows = <TshopSettingsRow>[
-      TshopSettingsRow(
-        key: rowKeys[_SettingsRowId.privacyMode],
-        title: 'Privacy Mode',
-        description:
-            'Do not send any anonymized information to the shop. APKs download directly from the publisher '
-            '(such as GitHub) and never fall back to tShop on failure. Downloads will likely be slower '
-            'and could hit rate limits.',
-        focused: effectiveFocus == _SettingsRowId.privacyMode,
-        onTap: togglePrivacyMode,
-        trailing: TshopSwitch(
-          value: privacyMode,
-          onChanged: setPrivacyMode,
-        ),
-      ),
+    final generalRows = <TshopSettingsRow>[
       TshopSettingsRow(
         key: rowKeys[_SettingsRowId.buttonLabels],
         title: 'Button labels',
@@ -277,6 +255,23 @@ class SettingsPage extends HookConsumerWidget {
         onTap: () => focusRow(_SettingsRowId.catalogTimestamp),
         trailing: TshopRowValue(_formatCatalogTimestamp(catalog?.generatedAt)),
       ),
+    ];
+
+    final privacyRows = <TshopSettingsRow>[
+      TshopSettingsRow(
+        key: rowKeys[_SettingsRowId.privacyMode],
+        title: 'Privacy Mode',
+        description:
+            'Do not send any anonymized information to the shop. APKs download directly from the publisher '
+            '(such as GitHub) and never fall back to tShop on failure. Downloads will likely be slower '
+            'and could hit rate limits.',
+        focused: effectiveFocus == _SettingsRowId.privacyMode,
+        onTap: togglePrivacyMode,
+        trailing: TshopSwitch(
+          value: privacyMode,
+          onChanged: setPrivacyMode,
+        ),
+      ),
       TshopSettingsRow(
         key: rowKeys[_SettingsRowId.publicStats],
         title: 'Public stats',
@@ -285,6 +280,9 @@ class SettingsPage extends HookConsumerWidget {
         onTap: () => unawaited(openExternal(statsUri, _SettingsRowId.publicStats)),
         trailing: const TshopRowValue('Open ↗'),
       ),
+    ];
+
+    final aboutRows = <TshopSettingsRow>[
       TshopSettingsRow(
         key: rowKeys[_SettingsRowId.sourceCode],
         title: 'Source code',
@@ -310,12 +308,10 @@ class SettingsPage extends HookConsumerWidget {
         children: [
           TshopInfoStrip(
             title: 'Settings',
-            summary: privacyMode
-                ? 'Privacy Mode enabled · APKs download directly from upstream.'
-                : 'Privacy, catalog updates, and about tShop.',
+            summary: privacyMode ? 'Privacy Mode enabled · APKs download directly from upstream.' : null,
             chips: <TshopChip>[
               if (privacyMode) const TshopChip('Privacy Mode', tone: TshopChipTone.accent),
-              TshopChip(config.channel.displayName),
+              if (config.channel != TshopChannel.release) TshopChip(config.channel.displayName),
             ],
           ),
           Expanded(
@@ -329,10 +325,11 @@ class SettingsPage extends HookConsumerWidget {
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     spacing: 12,
                     children: [
-                      TshopSettingsPanel(rows: settingsRows),
-                      const _PrivacyPolicyCard(),
-                      TshopCard(
+                      TshopSettingsPanel(rows: generalRows),
+                      _PrivacyPolicyCard(rows: privacyRows),
+                      _SettingsSectionCard(
                         heading: 'About tShop',
+                        rows: aboutRows,
                         child: TshopFacts(<(String, String)>[
                           ('Channel', config.channel.displayName),
                           ('Catalog URL', config.catalogBaseUrl.toString()),
@@ -401,8 +398,88 @@ class SettingsPage extends HookConsumerWidget {
   }
 }
 
+class _SettingsSectionCard extends StatelessWidget {
+  const _SettingsSectionCard({
+    required this.heading,
+    required this.child,
+    required this.rows,
+  });
+
+  final String heading;
+  final Widget child;
+  final List<TshopSettingsRow> rows;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.tshop;
+    final text = Theme.of(context).textTheme;
+    return Container(
+      decoration: BoxDecoration(
+        color: tokens.card,
+        borderRadius: BorderRadius.circular(TshopMetrics.shelfRadius),
+        boxShadow: tokens.cardShadow,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 14, 20, 12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              spacing: 6,
+              children: [
+                Text(
+                  heading.toUpperCase(),
+                  style: text.labelMedium?.copyWith(
+                    color: tokens.ink3,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: 0.48,
+                  ),
+                ),
+                DefaultTextStyle.merge(style: text.bodyMedium, child: child),
+              ],
+            ),
+          ),
+          if (rows.isNotEmpty) ...[
+            Divider(
+              height: 1,
+              indent: 20,
+              endIndent: 20,
+              color: rows.first.focused ? Colors.transparent : tokens.hairline,
+            ),
+            Padding(
+              padding: const EdgeInsets.all(6),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                spacing: 2,
+                children: [
+                  for (var i = 0; i < rows.length; i++) ...[
+                    if (i > 0)
+                      Divider(
+                        height: 1,
+                        indent: 14,
+                        endIndent: 14,
+                        color: rows[i].focused || rows[i - 1].focused ? Colors.transparent : tokens.hairline,
+                      ),
+                    rows[i],
+                  ],
+                ],
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
 class _PrivacyPolicyCard extends StatelessWidget {
-  const _PrivacyPolicyCard();
+  const _PrivacyPolicyCard({required this.rows});
+
+  final List<TshopSettingsRow> rows;
 
   @override
   Widget build(BuildContext context) {
@@ -440,8 +517,9 @@ class _PrivacyPolicyCard extends StatelessWidget {
       ],
     );
 
-    return TshopCard(
+    return _SettingsSectionCard(
       heading: 'What tShop knows about you',
+      rows: rows,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         spacing: 10,

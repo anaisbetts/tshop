@@ -11,6 +11,7 @@ import 'package:tshop/src/platform/app_services.dart';
 import 'package:tshop/src/settings/settings_providers.dart';
 import 'package:tshop/src/settings/settings_store.dart';
 import 'package:tshop/src/theme/tshop_theme.dart';
+import 'package:tshop/src/theme/widgets/tshop_chip.dart';
 import 'package:tshop/src/theme/widgets/tshop_chrome.dart';
 import 'package:tshop/src/theme/widgets/tshop_settings.dart';
 
@@ -50,6 +51,7 @@ void main() {
     expect(find.textContaining('never fall back to tShop'), findsWidgets);
     expect(find.text('Open Theme Gallery'), findsNothing);
     expect(find.text('Theme Gallery'), findsNothing);
+    expect(find.text('Privacy, catalog updates, and about tShop.'), findsNothing);
 
     expect(find.text('Button labels'), findsOneWidget);
     expect(find.text('Auto'), findsOneWidget);
@@ -66,6 +68,24 @@ void main() {
     expect(find.text('https://tshop.dev'), findsOneWidget);
     expect(find.text('1.2.0 (12)'), findsOneWidget);
 
+    // Verify section ordering top-to-bottom:
+    // General settings -> What tShop knows about you -> Privacy Mode + Public stats -> About tShop -> Source code + Licenses.
+    final yButtonLabels = tester.getTopLeft(find.text('Button labels')).dy;
+    final yCatalog = tester.getTopLeft(find.text('Catalog')).dy;
+    final yPrivacyHeading = tester.getTopLeft(find.text('WHAT TSHOP KNOWS ABOUT YOU')).dy;
+    final yPrivacyMode = tester.getTopLeft(find.text('Privacy Mode')).dy;
+    final yPublicStats = tester.getTopLeft(find.text('Public stats')).dy;
+    final yAboutHeading = tester.getTopLeft(find.text('ABOUT TSHOP')).dy;
+    final ySourceCode = tester.getTopLeft(find.text('Source code')).dy;
+    final yLicenses = tester.getTopLeft(find.text('Open-source licenses')).dy;
+    expect(yButtonLabels, lessThan(yCatalog));
+    expect(yCatalog, lessThan(yPrivacyHeading));
+    expect(yPrivacyHeading, lessThan(yPrivacyMode));
+    expect(yPrivacyMode, lessThan(yPublicStats));
+    expect(yPublicStats, lessThan(yAboutHeading));
+    expect(yAboutHeading, lessThan(ySourceCode));
+    expect(ySourceCode, lessThan(yLicenses));
+
     final toggle = tester.widget<TshopSwitch>(find.byType(TshopSwitch));
     expect(toggle.value, isFalse);
     expect(tester.takeException(), isNull);
@@ -77,6 +97,8 @@ void main() {
 
     expect(container.read(privacyModeProvider), isFalse);
 
+    await tester.ensureVisible(find.byType(TshopSwitch));
+    await tester.pumpAndSettle();
     await tester.tap(find.byType(TshopSwitch));
     await tester.pumpAndSettle();
     await container.read(privacyModeProvider.notifier).flushPersistence();
@@ -87,6 +109,8 @@ void main() {
     expect(find.text('Privacy Mode enabled · APKs download directly from upstream.'), findsOneWidget);
 
     // Tapping the row text toggles back off and persists false.
+    await tester.ensureVisible(find.text('Privacy Mode').last);
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Privacy Mode').last);
     await tester.pumpAndSettle();
     await container.read(privacyModeProvider.notifier).flushPersistence();
@@ -129,24 +153,24 @@ void main() {
       onDestination: destinations.add,
     );
 
-    // Focus starts on Privacy Mode -> Enter toggles it on.
+    // Focus starts on Button labels -> Enter cycles Auto -> Default (Nintendo).
     await _pressKey(tester, LogicalKeyboardKey.enter);
-    await tester.pumpAndSettle();
-    await container.read(privacyModeProvider.notifier).flushPersistence();
-    expect(container.read(privacyModeProvider), isTrue);
-
-    // Down -> Button labels -> Enter cycles Auto -> Direct.
-    await _pressKey(tester, LogicalKeyboardKey.arrowDown);
-    await _pressKey(tester, LogicalKeyboardKey.enter);
-    expect(find.text('A/B/X/Y (A confirms)'), findsOneWidget);
+    expect(find.text('Default (Nintendo)'), findsOneWidget);
 
     // Down -> Check for updates now -> Enter triggers forceRefresh.
     await _pressKey(tester, LogicalKeyboardKey.arrowDown);
     await _pressKey(tester, LogicalKeyboardKey.enter);
     expect(catalogNotifier.forceRefreshCalls, <bool>[true]);
 
-    // Down -> Catalog timestamp -> Down -> Public stats -> Enter opens /stats.
+    // Down -> Catalog timestamp -> Down -> Privacy Mode -> Enter toggles it on.
     await _pressKey(tester, LogicalKeyboardKey.arrowDown);
+    await _pressKey(tester, LogicalKeyboardKey.arrowDown);
+    await _pressKey(tester, LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    await container.read(privacyModeProvider.notifier).flushPersistence();
+    expect(container.read(privacyModeProvider), isTrue);
+
+    // Down -> Public stats -> Enter opens /stats.
     await _pressKey(tester, LogicalKeyboardKey.arrowDown);
     await _pressKey(tester, LogicalKeyboardKey.enter);
     expect(launchedUris, <Uri>[Uri.parse('https://tshop.dev/stats')]);
@@ -163,12 +187,29 @@ void main() {
 
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('hides channel chip in release channel and shows it for non-release channels', (tester) async {
+    await _pumpSettingsPage(
+      tester,
+      store: InMemorySettingsStore(),
+      channel: TshopChannel.release,
+    );
+    expect(find.widgetWithText(TshopChip, 'Release'), findsNothing);
+
+    await _pumpSettingsPage(
+      tester,
+      store: InMemorySettingsStore(),
+      channel: TshopChannel.staging,
+    );
+    expect(find.widgetWithText(TshopChip, 'Staging'), findsOneWidget);
+  });
 }
 
 Future<ProviderContainer> _pumpSettingsPage(
   WidgetTester tester, {
   required InMemorySettingsStore store,
   UserSettings initialSettings = const UserSettings(),
+  TshopChannel channel = TshopChannel.dev,
   _RecordingCatalogNotifier? catalogNotifier,
   SettingsUrlLauncher? urlLauncher,
   ValueChanged<TshopDestination>? onDestination,
@@ -182,7 +223,10 @@ Future<ProviderContainer> _pumpSettingsPage(
     ProviderScope(
       overrides: [
         tshopConfigProvider.overrideWithValue(
-          TshopConfig(catalogBaseUrl: Uri.parse('https://tshop.dev')),
+          TshopConfig(
+            catalogBaseUrl: Uri.parse('https://tshop.dev'),
+            channel: channel,
+          ),
         ),
         settingsStoreProvider.overrideWithValue(store),
         initialUserSettingsProvider.overrideWithValue(initialSettings),

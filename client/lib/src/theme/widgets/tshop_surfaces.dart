@@ -186,16 +186,16 @@ class TshopInfoStrip extends StatelessWidget {
   /// Creates an info strip.
   const TshopInfoStrip({
     required this.title,
-    required this.summary,
     super.key,
+    this.summary,
     this.chips = const [],
   });
 
   /// App name (or screen title when nothing is focused).
   final String title;
 
-  /// One line: why it matters, or the failure.
-  final String summary;
+  /// Optional one-line subtitle: why it matters, or the failure.
+  final String? summary;
 
   /// Category and status chips, right-aligned.
   final List<TshopChip> chips;
@@ -203,12 +203,14 @@ class TshopInfoStrip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
+    final summaryText = summary;
+    final hasSummary = summaryText != null && summaryText.isNotEmpty;
     return ConstrainedBox(
-      constraints: const BoxConstraints(minHeight: 52),
+      constraints: BoxConstraints(minHeight: hasSummary ? 52 : 36),
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 6),
         child: Row(
-          crossAxisAlignment: CrossAxisAlignment.end,
+          crossAxisAlignment: hasSummary ? CrossAxisAlignment.end : CrossAxisAlignment.center,
           spacing: 16,
           children: [
             Expanded(
@@ -223,26 +225,28 @@ class TshopInfoStrip extends StatelessWidget {
                     overflow: TextOverflow.ellipsis,
                     style: text.headlineSmall,
                   ),
-                  Text(
-                    summary,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: text.bodyMedium?.copyWith(
-                      color: context.tshop.ink2,
-                      height: 1.3,
+                  if (hasSummary)
+                    Text(
+                      summaryText,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: text.bodyMedium?.copyWith(
+                        color: context.tshop.ink2,
+                        height: 1.3,
+                      ),
                     ),
-                  ),
                 ],
               ),
             ),
-            Padding(
-              padding: const EdgeInsets.only(bottom: 8),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                spacing: 6,
-                children: chips,
+            if (chips.isNotEmpty)
+              Padding(
+                padding: EdgeInsets.only(bottom: hasSummary ? 8 : 0),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  spacing: 6,
+                  children: chips,
+                ),
               ),
-            ),
           ],
         ),
       ),

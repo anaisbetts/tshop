@@ -122,7 +122,7 @@ String describeControllerLayout(ControllerLayoutInfo info) {
 String describePadGlyphOverride(PadGlyphOverride override) {
   return switch (override) {
     PadGlyphOverride.auto => 'Auto',
-    PadGlyphOverride.direct => 'A/B/X/Y (A confirms)',
-    PadGlyphOverride.swapped => 'B/A/Y/X (B confirms)',
+    PadGlyphOverride.direct => 'Default (Nintendo)',
+    PadGlyphOverride.swapped => 'Xbox',
   };
 }
