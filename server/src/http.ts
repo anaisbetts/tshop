@@ -9,6 +9,27 @@ const ADMIN_CORS_ALLOW_HEADERS =
 const CORS_MAX_AGE = "86400";
 const JSON_CONTENT_TYPE = "application/json; charset=utf-8";
 
+// Keep the static asset policy in public/_headers in sync (including /demo).
+const SECURITY_HEADERS = {
+  "X-Content-Type-Options": "nosniff",
+  "Referrer-Policy": "strict-origin-when-cross-origin",
+  "X-Frame-Options": "SAMEORIGIN",
+  "Content-Security-Policy":
+    "base-uri 'self'; object-src 'none'; frame-ancestors 'self'",
+  "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
+};
+
+export function withSecurityHeaders(response: Response): Response {
+  // Asset responses can have immutable headers. Keep the original body stream.
+  const result = new Response(response.body, response);
+  for (const [name, value] of Object.entries(SECURITY_HEADERS)) {
+    if (!result.headers.has(name)) {
+      result.headers.set(name, value);
+    }
+  }
+  return result;
+}
+
 export function corsPreflightResponse(): Response {
   const headers = new Headers({
     "Access-Control-Allow-Origin": CORS_ORIGIN,
@@ -46,6 +67,9 @@ export function jsonResponse(
 ): Response {
   const headers = new Headers(extraHeaders);
   headers.set("Content-Type", JSON_CONTENT_TYPE);
+  if (!headers.has("Cache-Control")) {
+    headers.set("Cache-Control", "no-store");
+  }
   applyCorsHeaders(headers);
   return new Response(JSON.stringify(body), { status, headers });
 }

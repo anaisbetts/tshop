@@ -1,4 +1,7 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vite-plus/test";
+import securityHeaders from "../middleware/00.security-headers";
+import { jsonResponse } from "../src/http";
 import worker from "../src/index";
 import {
   CURRENT_CLIENT_APK_POINTER_KEY,
@@ -82,6 +85,45 @@ describe("worker routing and /health", () => {
     });
   });
 
+  it("uses the same browser defaults for pages and static demo assets", async () => {
+    const context = {} as Parameters<typeof securityHeaders>[0];
+    await securityHeaders(context, async () => {
+      context.res = new Response("page", {
+        headers: { "Content-Type": "text/html" },
+      });
+    });
+
+    const headers = context.res.headers;
+    expect(headers.get("X-Content-Type-Options")).toBe("nosniff");
+    expect(headers.get("X-Frame-Options")).toBe("SAMEORIGIN");
+    expect(headers.get("Content-Security-Policy")).toContain(
+      "frame-ancestors 'self'",
+    );
+    expect(headers.get("Referrer-Policy")).toBe(
+      "strict-origin-when-cross-origin",
+    );
+    expect(headers.get("Permissions-Policy")).toContain("camera=()");
+    const rules = readFileSync(
+      new URL("../public/_headers", import.meta.url),
+      "utf8",
+    );
+    for (const [name, value] of headers) {
+      if (name !== "content-type") {
+        expect(rules.toLowerCase()).toContain(
+          `${name}: ${value.toLowerCase()}`,
+        );
+      }
+    }
+    expect(await context.res.text()).toBe("page");
+  });
+
+  it("preserves explicit public caching on JSON responses", () => {
+    const response = jsonResponse({}, 200, {
+      "Cache-Control": "public, max-age=60",
+    });
+    expect(response.headers.get("Cache-Control")).toBe("public, max-age=60");
+  });
+
   it("handles OPTIONS CORS preflight", async () => {
     const { env, ctx } = createTestHarness();
     const res = await worker.fetch(
@@ -93,6 +135,7 @@ describe("worker routing and /health", () => {
     );
 
     expect(res.status).toBe(204);
+    expect(res.headers.get("X-Content-Type-Options")).toBe("nosniff");
     expect(res.headers.get("Access-Control-Allow-Origin")).toBe("*");
     expect(res.headers.get("Access-Control-Allow-Methods")).toContain("GET");
     expect(res.headers.get("Access-Control-Allow-Methods")).toContain("HEAD");
@@ -107,6 +150,8 @@ describe("worker routing and /health", () => {
     );
 
     expect(res.status).toBe(404);
+    expect(res.headers.get("Cache-Control")).toBe("no-store");
+    expect(res.headers.get("X-Content-Type-Options")).toBe("nosniff");
     expect(res.headers.get("Access-Control-Allow-Origin")).toBe("*");
     expect(await res.json()).toEqual({ error: "not_found" });
   });
