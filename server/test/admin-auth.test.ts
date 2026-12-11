@@ -446,6 +446,16 @@ describe("CLI loopback auth, exchange, whoami, and logout revocation", () => {
     expect(manualRes.headers.get("Referrer-Policy")).toBe("no-referrer");
 
     const html = await manualRes.text();
+    const policy = manualRes.headers.get("Content-Security-Policy");
+    const nonce = /<script nonce="([\w-]+)">/.exec(html)?.[1];
+    expect(nonce).toBeTruthy();
+    expect(html).toContain(`<style nonce="${nonce}">`);
+    expect(policy).toContain(`script-src 'nonce-${nonce}'`);
+    expect(policy).toContain(`style-src 'nonce-${nonce}'`);
+    expect(policy).not.toContain("unsafe-inline");
+    expect(policy).toContain("frame-ancestors 'none'");
+    expect(manualRes.headers.get("X-Frame-Options")).toBe("DENY");
+
     const match =
       /<code id="auth-code">(tshop_code_[A-Za-z0-9_-]+)<\/code>/.exec(html);
     expect(match).not.toBeNull();

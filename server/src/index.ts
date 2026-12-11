@@ -5,6 +5,7 @@ import {
   analyticsCorsPreflightResponse,
   corsPreflightResponse,
   jsonResponse,
+  withSecurityHeaders,
 } from "./http";
 import { handleInstallFailureRequest } from "./routes/analytics";
 import { handleApkRequest } from "./routes/apk";
@@ -40,6 +41,12 @@ type RouteKind =
   | "not_found";
 
 export default {
+  async fetch(request: Request, env: Env, ctx: ExecutionContext) {
+    return withSecurityHeaders(await router.fetch(request, env, ctx));
+  },
+} satisfies ExportedHandler<Env>;
+
+const router = {
   async fetch(
     request: Request,
     env: Env,
@@ -90,7 +97,7 @@ export default {
         return assertNever(route);
     }
   },
-} satisfies ExportedHandler<Env>;
+};
 
 function classifyRoute(pathname: string): RouteKind {
   if (pathname === HEALTH_PATH) {

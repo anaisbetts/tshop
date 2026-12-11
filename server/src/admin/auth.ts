@@ -310,15 +310,24 @@ export async function handleAuthCli(
   ]);
 
   if (isManualMode) {
-    return new Response(renderManualAuthCodeHtml(code, actorResult.actor), {
+    const nonce = generateBase64UrlToken(RANDOM_SECRET_BYTES);
+    const html = renderManualAuthCodeHtml(code, actorResult.actor, nonce);
+    return new Response(html, {
       status: 200,
       headers: {
         "Content-Type": "text/html; charset=utf-8",
         "Cache-Control": "no-store",
         "Referrer-Policy": "no-referrer",
         "X-Content-Type-Options": "nosniff",
-        "Content-Security-Policy":
-          "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'",
+        "X-Frame-Options": "DENY",
+        "Content-Security-Policy": [
+          "default-src 'none'",
+          "base-uri 'none'",
+          "form-action 'none'",
+          "frame-ancestors 'none'",
+          `style-src 'nonce-${nonce}'`,
+          `script-src 'nonce-${nonce}'`,
+        ].join("; "),
       },
     });
   }
@@ -1160,7 +1169,11 @@ function constantTimeHexEqual(a: string, b: string): boolean {
   return diff === 0;
 }
 
-function renderManualAuthCodeHtml(code: string, actor: string): string {
+function renderManualAuthCodeHtml(
+  code: string,
+  actor: string,
+  nonce: string,
+): string {
   const escapedCode = escapeHtml(code);
   const escapedActor = escapeHtml(actor);
   return `<!doctype html>
@@ -1169,7 +1182,7 @@ function renderManualAuthCodeHtml(code: string, actor: string): string {
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>tShop CLI sign-in</title>
-  <style>
+  <style nonce="${nonce}">
     body { font-family: system-ui, -apple-system, sans-serif; padding: 32px 20px; max-width: 560px; margin: 0 auto; color: #111827; line-height: 1.5; }
     h1 { font-size: 1.4rem; margin: 0 0 8px; }
     .meta { color: #4b5563; font-size: 0.92rem; margin: 0 0 20px; }
@@ -1188,7 +1201,7 @@ function renderManualAuthCodeHtml(code: string, actor: string): string {
     <button id="copy-btn" type="button">Copy code</button>
   </div>
   <p class="hint">This code is single-use and expires in 2 minutes. You can close this tab after pasting it.</p>
-  <script>
+  <script nonce="${nonce}">
     const btn = document.getElementById("copy-btn");
     const codeEl = document.getElementById("auth-code");
     if (btn && codeEl) {
