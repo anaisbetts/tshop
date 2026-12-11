@@ -691,6 +691,8 @@ function seedSampleCatalog(state: MockAdminState): void {
     iconScale: 1,
     seedRank: 1,
     editorialPin: null,
+    githubStars: null,
+    githubStarsUpdatedAt: null,
     sourceType: "github_release",
     sourceConfig: { repo: "example/emu" },
     licenseSpdx: "GPL-3.0-only",

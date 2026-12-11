@@ -149,12 +149,13 @@ NESTED APP-SCOPED RESOURCE GROUPS:
   certs     <list|add|revoke>                   Manage trusted APK signing certificates
   keywords  <list|export|add|remove|set|backfill>
                                                 Manage and bulk-backfill hidden search alias keywords
+  stars     <list|set|sync>                     View, set, or sync GitHub star counts for cold-start ranking
   releases  <list|inspect|add|promote|reject|rollback|delete>
                                                 Validate, upload, promote, reject, and roll back releases
 
   Run "tshop apps assets --help", "tshop apps certs --help",
-  "tshop apps keywords --help", or "tshop apps releases --help" for focused
-  guides, or read the full sections below.
+  "tshop apps keywords --help", "tshop apps stars --help", or
+  "tshop apps releases --help" for focused guides, or read the full sections below.
 
 APP METADATA FLAGS (for "apps add" and "apps set"):
   Required on "apps add" (via flags or -f JSON):
@@ -188,6 +189,8 @@ APP METADATA FLAGS (for "apps add" and "apps set"):
     --seed-rank <int>            Positive integer initial ranking seed (default: 100)
     --pin <int>                  Positive integer editorial pin slot (alias: --editorial-pin)
     --clear-pin                  Clear editorial pin (sets editorialPin to null) [set only]
+    --github-stars <int>         Non-negative cached GitHub star count (null = no GitHub repo)
+    --clear-github-stars         Clear GitHub star count (sets githubStars to null) [set only]
     --source-type <type>         Upstream check source: github_release | json_feed |
                                  html_links | direct_url | custom | none (default: none)
     --source-config <json>       JSON object with source-specific config (default: {})
@@ -229,6 +232,7 @@ JSON DOCUMENT SCHEMA (for "apps add -f", "apps apply -f", and "apps edit"):
     "iconScale": 1,
     "seedRank": 100,
     "editorialPin": null,
+    "githubStars": null,
     "sourceType": "github_release",
     "sourceConfig": { "repo": "example/app" },
     "licenseSpdx": "GPL-3.0-only",
@@ -383,6 +387,41 @@ EXAMPLES:
   tshop apps keywords remove org.dolphinemu.dolphinemu typo
   tshop apps keywords backfill -f keywords.json --dry-run
   tshop apps keywords backfill -f keywords.json --reason "Backfill console aliases"`;
+
+const APPS_STARS_HELP = `tshop apps stars - View, set, or sync GitHub star counts for cold-start popularity ranking
+
+USAGE:
+  tshop apps stars list [--status <status>] [--category <id>] [--missing]
+  tshop apps stars set  <package> <count|none> [--reason <text>]
+  tshop apps stars sync [--status <status>] [--category <id>] [--app <package>]
+                        [--dry-run] [--github-token <token>] [--reason <text>]
+
+SUBCOMMANDS:
+  list      List apps with their detected GitHub repo (from sourceConfig.repo
+            or homepageUrl), cached githubStars count, and last update date.
+            Pass --missing to show only apps where githubStars is null.
+
+  set       Manually set a non-negative integer GitHub star count for <package>,
+            or pass "none" / "null" to clear it (e.g. for non-GitHub projects).
+
+  sync      Resolve each matching app's GitHub owner/repo from sourceConfig.repo
+            or homepageUrl, fetch stargazers_count from the GitHub REST API, and
+            bulk-update apps via POST /api/admin/apps/github-stars. Apps without
+            a GitHub repository are skipped without error.
+            Honors --github-token, GITHUB_TOKEN, or GH_TOKEN for higher rate limits.
+
+RANKING BEHAVIOR:
+  GitHub stars provide a logarithmic cold-start bonus (log10(stars + 1)) that
+  fades linearly to zero at max(100, 10% of the top rehosted app's smoothed
+  30-day download volume). Landing pages and non-GitHub apps without a GitHub
+  star count fall back to seedRank (plus category-local editorialPin).
+
+EXAMPLES:
+  tshop apps stars list --status published
+  tshop apps stars set org.dolphinemu.dolphinemu 14200 --reason "Initial snapshot"
+  tshop apps stars set com.example.non_gh none --reason "Not hosted on GitHub"
+  tshop apps stars sync --status published --dry-run
+  tshop apps stars sync --status published --reason "Refresh GitHub stars"`;
 
 const APPS_RELEASES_HELP = `tshop apps releases - Inspect, validate, upload, promote, and roll back app releases
 
@@ -992,6 +1031,8 @@ const APPS_FULL_HELP = [
   "================================================================================",
   APPS_KEYWORDS_HELP,
   "================================================================================",
+  APPS_STARS_HELP,
+  "================================================================================",
   APPS_RELEASES_HELP,
 ].join("\n\n");
 
@@ -1293,6 +1334,11 @@ const HELP_TOPICS = {
   "apps keywords set": APPS_KEYWORDS_HELP,
   "apps keywords backfill": APPS_KEYWORDS_HELP,
 
+  "apps stars": APPS_STARS_HELP,
+  "apps stars list": APPS_STARS_HELP,
+  "apps stars set": APPS_STARS_HELP,
+  "apps stars sync": APPS_STARS_HELP,
+
   "apps releases": APPS_RELEASES_HELP,
   "apps releases list": APPS_RELEASES_HELP,
   "apps releases inspect": APPS_RELEASES_HELP,
@@ -1424,6 +1470,7 @@ function isPureGroupTopic(topic: HelpTopic): boolean {
     topic === "apps assets" ||
     topic === "apps certs" ||
     topic === "apps keywords" ||
+    topic === "apps stars" ||
     topic === "apps releases" ||
     topic === "publish keys" ||
     topic === "crashes" ||

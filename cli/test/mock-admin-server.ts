@@ -20,7 +20,10 @@ import type {
   AdminClientRelease,
   AdminReleaseWithVariants,
   AuditLogRecord,
+  BulkGitHubStarsResultItem,
   BulkSearchTagsResultItem,
+  BulkUpdateGitHubStarsRequest,
+  BulkUpdateGitHubStarsResponse,
   BulkUpdateSearchTagsRequest,
   BulkUpdateSearchTagsResponse,
   CatalogDumpResponse,
@@ -523,6 +526,11 @@ async function handleMockRequest(
       iconScale: body.iconScale ?? 1,
       seedRank: body.seedRank ?? 100,
       editorialPin: body.editorialPin ?? null,
+      githubStars: body.githubStars ?? null,
+      githubStarsUpdatedAt:
+        body.githubStars !== undefined && body.githubStars !== null
+          ? now
+          : null,
       sourceType: body.sourceType ?? "none",
       sourceConfig: body.sourceConfig ?? {},
       licenseSpdx: body.licenseSpdx ?? "MIT",
@@ -539,6 +547,10 @@ async function handleMockRequest(
 
   if (path === "/api/admin/apps/search-tags" && method === "POST") {
     return handleMockBulkSearchTags(state, actor, request);
+  }
+
+  if (path === "/api/admin/apps/github-stars" && method === "POST") {
+    return handleMockBulkGitHubStars(state, actor, request);
   }
 
   if (path.startsWith("/api/admin/apps/")) {
@@ -1257,12 +1269,20 @@ async function handleAppRoute(
         reason,
         ...appFields
       } = body;
+      const now = new Date().toISOString();
+      const nextStarsUpdatedAt =
+        body.githubStars === undefined
+          ? app.githubStarsUpdatedAt
+          : body.githubStars === null
+            ? null
+            : now;
       const updated: AdminApp = {
         ...app,
         ...appFields,
+        githubStarsUpdatedAt: nextStarsUpdatedAt,
         searchTags: nextSearchTags,
         packageName: app.packageName,
-        updatedAt: new Date().toISOString(),
+        updatedAt: now,
       };
       state.apps.set(pkg, updated);
       pushAudit(state, actor, "app.update", "app", pkg, reason ?? null);
@@ -1679,6 +1699,117 @@ async function handleMockBulkSearchTags(
   return okJson(response);
 }
 
+async function handleMockBulkGitHubStars(
+  state: MockAdminState,
+  actor: string,
+  request: Request,
+): Promise<Response> {
+  const body = (await request.json()) as Partial<BulkUpdateGitHubStarsRequest>;
+  const dryRun = body.dryRun === true;
+  if (!Array.isArray(body.items) || body.items.length === 0) {
+    return errJson(
+      "bad_request",
+      "items must be a non-empty array of github-stars updates.",
+      400,
+    );
+  }
+
+  const bySlug = new Map<string, AdminApp>();
+  for (const app of state.apps.values()) {
+    bySlug.set(app.slug, app);
+  }
+
+  const seenPackages = new Set<string>();
+  const results: Array<BulkGitHubStarsResultItem> = [];
+  const pendingUpdates: Array<{ app: AdminApp; nextStars: number | null }> = [];
+
+  for (const item of body.items) {
+    const ref = typeof item.app === "string" ? item.app.trim() : "";
+    if (!ref) {
+      return errJson(
+        "bad_request",
+        "Each item must specify a non-empty app packageName or slug.",
+        400,
+      );
+    }
+    if (
+      item.githubStars !== null &&
+      (typeof item.githubStars !== "number" ||
+        !Number.isInteger(item.githubStars) ||
+        item.githubStars < 0)
+    ) {
+      return errJson(
+        "bad_request",
+        "githubStars must be null or an integer >= 0.",
+        400,
+      );
+    }
+
+    const matched = state.apps.get(ref) ?? bySlug.get(ref);
+    if (!matched) {
+      results.push({
+        input: ref,
+        packageName: null,
+        slug: null,
+        status: "not_found",
+        before: null,
+        after: item.githubStars,
+      });
+      continue;
+    }
+
+    if (seenPackages.has(matched.packageName)) {
+      return errJson(
+        "bad_request",
+        `Duplicate target app "${matched.packageName}" in bulk github-stars request.`,
+        400,
+      );
+    }
+    seenPackages.add(matched.packageName);
+
+    const before = matched.githubStars;
+    const after = item.githubStars;
+    const changed = before !== after;
+    if (changed) {
+      pendingUpdates.push({ app: matched, nextStars: after });
+    }
+    results.push({
+      input: ref,
+      packageName: matched.packageName,
+      slug: matched.slug,
+      status: changed ? "updated" : "unchanged",
+      before,
+      after,
+    });
+  }
+
+  if (!dryRun && pendingUpdates.length > 0) {
+    const now = new Date().toISOString();
+    for (const update of pendingUpdates) {
+      update.app.githubStars = update.nextStars;
+      update.app.githubStarsUpdatedAt = update.nextStars === null ? null : now;
+      update.app.updatedAt = now;
+      pushAudit(
+        state,
+        actor,
+        "app.github_stars.sync",
+        "app",
+        update.app.packageName,
+        body.reason ?? null,
+      );
+    }
+  }
+
+  const response: BulkUpdateGitHubStarsResponse = {
+    dryRun,
+    updatedCount: results.filter((r) => r.status === "updated").length,
+    unchangedCount: results.filter((r) => r.status === "unchanged").length,
+    notFoundCount: results.filter((r) => r.status === "not_found").length,
+    results,
+  };
+  return okJson(response);
+}
+
 function buildPublishBundle(
   state: MockAdminState,
   includeBackup: boolean,
@@ -1730,6 +1861,7 @@ function buildPublishBundle(
       icon_scale: app.iconScale,
       seed_rank: app.seedRank,
       editorial_pin: app.editorialPin,
+      github_stars: app.githubStars,
       approved_release_id: app.approvedReleaseId,
       created_at: app.createdAt,
     })),
@@ -1882,6 +2014,8 @@ function buildCatalogDump(state: MockAdminState): CatalogDumpResponse {
     icon_scale: a.iconScale,
     seed_rank: a.seedRank,
     editorial_pin: a.editorialPin,
+    github_stars: a.githubStars,
+    github_stars_updated_at: a.githubStarsUpdatedAt,
     source_type: a.sourceType,
     source_config: JSON.stringify(a.sourceConfig),
     license_spdx: a.licenseSpdx,
@@ -2187,6 +2321,14 @@ function applyMockRestore(
         row.editorial_pin === null || row.editorial_pin === undefined
           ? null
           : Number(row.editorial_pin),
+      githubStars:
+        row.github_stars === null || row.github_stars === undefined
+          ? null
+          : Number(row.github_stars),
+      githubStarsUpdatedAt:
+        typeof row.github_stars_updated_at === "string"
+          ? row.github_stars_updated_at
+          : null,
       sourceType: String(row.source_type) as AdminApp["sourceType"],
       sourceConfig: JSON.parse(String(row.source_config)) as JsonObject,
       licenseSpdx: String(row.license_spdx),

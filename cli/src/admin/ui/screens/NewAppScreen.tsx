@@ -42,6 +42,7 @@ export function NewAppScreen() {
   const [capabilities, setCapabilities] = useState<Array<string>>([]);
   const [sourceType, setSourceType] = useState<SourceType>("github_release");
   const [seedRank, setSeedRank] = useState<number>(100);
+  const [githubStars, setGithubStars] = useState<string>("");
   const [color1, setColor1] = useState("#2b3142");
   const [color2, setColor2] = useState("#181c26");
   const [backdropAngle, setBackdropAngle] = useState(160);
@@ -66,6 +67,9 @@ export function NewAppScreen() {
         ? [color1.trim(), color2.trim()]
         : [color1.trim()];
 
+      const parsedStars =
+        githubStars.trim() === "" ? null : Number.parseInt(githubStars, 10);
+
       return getAdminClient().createApp({
         packageName: packageName.trim(),
         slug: slug.trim(),
@@ -89,6 +93,12 @@ export function NewAppScreen() {
         backdropAngle,
         iconScale,
         seedRank,
+        githubStars:
+          parsedStars !== null &&
+          Number.isFinite(parsedStars) &&
+          parsedStars >= 0
+            ? parsedStars
+            : null,
         sourceType,
         sourceConfig: {},
         licenseSpdx: licenseSpdx.trim(),
@@ -243,6 +253,12 @@ export function NewAppScreen() {
                 onChange={(val) =>
                   setSeedRank(typeof val === "number" ? val : 100)
                 }
+              />
+              <TextInput
+                label="GitHub Stars (optional)"
+                placeholder="Blank if no GitHub repo"
+                value={githubStars}
+                onChange={(e) => setGithubStars(e.currentTarget.value)}
               />
             </SimpleGrid>
 

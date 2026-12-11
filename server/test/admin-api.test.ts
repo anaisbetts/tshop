@@ -6,6 +6,7 @@ import type {
   ApkUploadInitResponse,
   ApkUploadPartResponse,
   ApkUploadSingleResponse,
+  BulkUpdateGitHubStarsResponse,
   BulkUpdateSearchTagsResponse,
   CreateAssetResponse,
   CreateCapabilityTagResponse,
@@ -1723,5 +1724,169 @@ describe("Admin Console API additions: overview, tags PATCH, assets reorder, rej
     );
     expect(backfillAudit.status).toBe(200);
     expect(backfillAudit.body.entries).toHaveLength(3);
+  });
+
+  it("supports githubStars CRUD, clearing, bulk sync endpoint, and publish bundle export", async () => {
+    const harness = createAuthedHarness();
+    const createRes = await apiJson<MutateAppResponse>(
+      harness,
+      "POST",
+      "/api/admin/apps",
+      {
+        packageName: "org.dolphinemu.dolphinemu",
+        slug: "dolphin",
+        rehostMode: "rehost",
+        name: { en: "Dolphin" },
+        summary: { en: "GameCube and Wii emulator" },
+        description: { en: ["Plays GameCube and Wii games."] },
+        publisher: "Dolphin Team",
+        homepageUrl: "https://github.com/dolphin-emu/dolphin",
+        primaryCategory: "emulators",
+        backdropColors: ["#112233"],
+        seedRank: 100,
+        githubStars: 13_500,
+        sourceType: "github_release",
+        sourceConfig: { repo: "dolphin-emu/dolphin" },
+        licenseSpdx: "GPL-2.0-or-later",
+      },
+    );
+    expect(createRes.status).toBe(201);
+    expect(createRes.body.app.githubStars).toBe(13_500);
+    expect(createRes.body.app.githubStarsUpdatedAt).toMatch(
+      /^\d{4}-\d{2}-\d{2}T/,
+    );
+
+    // Reject negative githubStars.
+    const invalidPatch = await apiJson<{ error: string }>(
+      harness,
+      "PATCH",
+      "/api/admin/apps/org.dolphinemu.dolphinemu",
+      { githubStars: -5 },
+    );
+    expect(invalidPatch.status).toBe(400);
+
+    // Create a second app with no GitHub stars initially.
+    const createSecond = await apiJson<MutateAppResponse>(
+      harness,
+      "POST",
+      "/api/admin/apps",
+      {
+        packageName: "org.ppsspp.ppsspp",
+        slug: "ppsspp",
+        rehostMode: "rehost",
+        name: { en: "PPSSPP" },
+        summary: { en: "PSP emulator" },
+        description: { en: ["Plays PSP games."] },
+        publisher: "Henrik Rydgard",
+        homepageUrl: "https://github.com/hrydgard/ppsspp",
+        primaryCategory: "emulators",
+        backdropColors: ["#223344"],
+        seedRank: 100,
+        licenseSpdx: "GPL-2.0-or-later",
+      },
+    );
+    expect(createSecond.status).toBe(201);
+    expect(createSecond.body.app.githubStars).toBeNull();
+    expect(createSecond.body.app.githubStarsUpdatedAt).toBeNull();
+
+    // Dry-run bulk update leaves rows untouched.
+    const dryRes = await apiJson<BulkUpdateGitHubStarsResponse>(
+      harness,
+      "POST",
+      "/api/admin/apps/github-stars",
+      {
+        dryRun: true,
+        items: [
+          { app: "dolphin", githubStars: 14_200 },
+          { app: "org.ppsspp.ppsspp", githubStars: 11_800 },
+          { app: "missing-slug", githubStars: 100 },
+        ],
+      },
+    );
+    expect(dryRes.status).toBe(200);
+    expect(dryRes.body.dryRun).toBe(true);
+    expect(dryRes.body.updatedCount).toBe(2);
+    expect(dryRes.body.notFoundCount).toBe(1);
+
+    const stillOld = await apiJson<GetAppResponse>(
+      harness,
+      "GET",
+      "/api/admin/apps/org.ppsspp.ppsspp",
+    );
+    expect(stillOld.body.app.githubStars).toBeNull();
+
+    // Duplicate target (by packageName and slug) is rejected.
+    const dupRes = await apiJson<{ error: string }>(
+      harness,
+      "POST",
+      "/api/admin/apps/github-stars",
+      {
+        items: [
+          { app: "dolphin", githubStars: 14_200 },
+          { app: "org.dolphinemu.dolphinemu", githubStars: 14_200 },
+        ],
+      },
+    );
+    expect(dupRes.status).toBe(400);
+
+    // Apply bulk update.
+    const applyRes = await apiJson<BulkUpdateGitHubStarsResponse>(
+      harness,
+      "POST",
+      "/api/admin/apps/github-stars",
+      {
+        reason: "Refresh stars from GitHub",
+        items: [
+          { app: "dolphin", githubStars: 14_200 },
+          { app: "org.ppsspp.ppsspp", githubStars: 11_800 },
+        ],
+      },
+    );
+    expect(applyRes.status).toBe(200);
+    expect(applyRes.body.updatedCount).toBe(2);
+    expect(applyRes.body.unchangedCount).toBe(0);
+
+    // Publish both apps and verify publish bundle carries github_stars.
+    await apiJson(
+      harness,
+      "POST",
+      "/api/admin/apps/org.dolphinemu.dolphinemu/status",
+      { status: "published" },
+    );
+    await apiJson(harness, "POST", "/api/admin/apps/org.ppsspp.ppsspp/status", {
+      status: "published",
+    });
+    const bundleRes = await apiJson<PublishBundle>(
+      harness,
+      "POST",
+      "/api/admin/publish/bundle",
+      {},
+    );
+    expect(bundleRes.status).toBe(200);
+    expect(
+      bundleRes.body.apps.map((a) => [a.package_name, a.github_stars]),
+    ).toEqual([
+      ["org.dolphinemu.dolphinemu", 14_200],
+      ["org.ppsspp.ppsspp", 11_800],
+    ]);
+
+    // Clearing via PATCH sets both githubStars and githubStarsUpdatedAt to null.
+    const clearRes = await apiJson<MutateAppResponse>(
+      harness,
+      "PATCH",
+      "/api/admin/apps/org.ppsspp.ppsspp",
+      { githubStars: null, reason: "Clear stars" },
+    );
+    expect(clearRes.status).toBe(200);
+    expect(clearRes.body.app.githubStars).toBeNull();
+    expect(clearRes.body.app.githubStarsUpdatedAt).toBeNull();
+
+    const syncAudit = await apiJson<ListAuditLogResponse>(
+      harness,
+      "GET",
+      "/api/admin/audit-log?action=app.github_stars.sync",
+    );
+    expect(syncAudit.status).toBe(200);
+    expect(syncAudit.body.entries).toHaveLength(2);
   });
 });

@@ -245,6 +245,20 @@ export function AppsScreen() {
         },
       },
       {
+        accessorKey: "githubStars",
+        header: "GH Stars",
+        cell: ({ row }) => (
+          <Text
+            size="sm"
+            c={row.original.githubStars === null ? "dimmed" : undefined}
+          >
+            {row.original.githubStars === null
+              ? "-"
+              : row.original.githubStars.toLocaleString("en-US")}
+          </Text>
+        ),
+      },
+      {
         accessorKey: "seedRank",
         header: "Rank / Pin",
         cell: ({ row }) => (

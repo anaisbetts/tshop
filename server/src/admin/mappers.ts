@@ -100,6 +100,8 @@ export interface AppDbRow {
   icon_scale: number;
   seed_rank: number;
   editorial_pin: number | null;
+  github_stars: number | null;
+  github_stars_updated_at: string | null;
   source_type: SourceType;
   source_config: string;
   license_spdx: string;
@@ -453,6 +455,11 @@ export function mapAppRow(row: AppDbRow): AdminApp {
     iconScale: Number(row.icon_scale),
     seedRank: Number(row.seed_rank),
     editorialPin: row.editorial_pin === null ? null : Number(row.editorial_pin),
+    githubStars:
+      row.github_stars === null || row.github_stars === undefined
+        ? null
+        : Number(row.github_stars),
+    githubStarsUpdatedAt: row.github_stars_updated_at ?? null,
     sourceType: row.source_type,
     sourceConfig: parseJsonObject(row.source_config),
     licenseSpdx: row.license_spdx,

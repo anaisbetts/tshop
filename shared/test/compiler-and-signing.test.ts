@@ -497,6 +497,148 @@ describe("compileCatalog and compileCatalogFromBundle", () => {
     expect(sha256Hex(signed.catalogBytes)).toBe(signed.catalogSha256);
   });
 
+  it("ranks zero-download PublishBundle apps by github_stars when present", () => {
+    const bundle: PublishBundle = {
+      fetchedAt: "2026-11-30T00:00:00Z",
+      settings: {
+        mode: "normal",
+        normalApkBaseUrl: "https://dl.tshop.example/apk",
+        degradeApkBaseUrl: "https://cdn.tshop.example/apk",
+        statsUrl: "https://stats.tshop.example/",
+        pagesProject: "tshop-catalog",
+        updatedBy: "ops@tshop.example",
+        updatedAt: "2026-11-29T00:00:00Z",
+      },
+      activeApkBaseUrl: "https://dl.tshop.example/apk",
+      previousPublish: null,
+      apps: [
+        {
+          ...makeCompilerApp({
+            package_name: "org.example.lowstars",
+            slug: "lowstars",
+            primary_category: "emulators",
+            seed_rank: 100,
+            editorial_pin: null,
+            github_stars: 120,
+            approved_release_id: 1,
+          }),
+          created_at: "2026-11-29T00:00:00Z",
+        },
+        {
+          ...makeCompilerApp({
+            package_name: "org.example.highstars",
+            slug: "highstars",
+            primary_category: "emulators",
+            seed_rank: 100,
+            editorial_pin: null,
+            github_stars: 15_000,
+            approved_release_id: 2,
+          }),
+          created_at: "2026-11-29T00:00:00Z",
+        },
+      ],
+      categories: [
+        {
+          id: "emulators",
+          name_i18n: JSON.stringify({ en: "Emulators" }),
+          description_i18n: null,
+          sort_order: 10,
+        },
+      ],
+      certs: [
+        { package_name: "org.example.lowstars", sha256_fingerprint: CERT_SHA },
+        { package_name: "org.example.highstars", sha256_fingerprint: CERT_SHA },
+      ],
+      capabilityTags: [],
+      releases: [
+        {
+          id: 1,
+          package_name: "org.example.lowstars",
+          version_code: 1,
+          version_name: "1.0",
+          released_at: "2026-11-29T00:00:00Z",
+          changelog_i18n: null,
+          state: "approved",
+          variants_are_user_choice: 0,
+        },
+        {
+          id: 2,
+          package_name: "org.example.highstars",
+          version_code: 1,
+          version_name: "1.0",
+          released_at: "2026-11-29T00:00:00Z",
+          changelog_i18n: null,
+          state: "approved",
+          variants_are_user_choice: 0,
+        },
+      ],
+      variants: [
+        {
+          release_id: 1,
+          sha256: APK_SHA_1,
+          size_bytes: 1000,
+          abis: JSON.stringify(["arm64-v8a"]),
+          min_sdk: 26,
+          target_sdk: 35,
+          label_i18n: null,
+          note_i18n: null,
+          upstream_url: "https://example.org/low.apk",
+        },
+        {
+          release_id: 2,
+          sha256: APK_SHA_2,
+          size_bytes: 2000,
+          abis: JSON.stringify(["arm64-v8a"]),
+          min_sdk: 26,
+          target_sdk: 35,
+          label_i18n: null,
+          note_i18n: null,
+          upstream_url: "https://example.org/high.apk",
+        },
+      ],
+      assets: [
+        {
+          package_name: "org.example.lowstars",
+          kind: "icon",
+          sort_order: 0,
+          webp_sha256: ICON_SHA,
+          thumb_webp_sha256: null,
+          width: 512,
+          height: 512,
+        },
+        {
+          package_name: "org.example.highstars",
+          kind: "icon",
+          sort_order: 0,
+          webp_sha256: FEATURE_SHA,
+          thumb_webp_sha256: null,
+          width: 512,
+          height: 512,
+        },
+      ],
+      currentClientRelease: null,
+      completions: [],
+      installFailures: [],
+      artFiles: [`${ICON_SHA}.webp`, `${FEATURE_SHA}.webp`],
+    };
+
+    const compiled = compileCatalogFromBundle(bundle, {
+      generatedAt: "2026-11-30T12:00:00.000Z",
+    });
+
+    expect(
+      compiled.catalog.entries.map((entry) => [entry.packageName, entry.rank]),
+    ).toEqual([
+      ["org.example.highstars", 1],
+      ["org.example.lowstars", 2],
+    ]);
+    expect(compiled.ranking.rankedApps[0]?.rankingSource).toBe("stars");
+    expect(compiled.ranking.rankedApps[0]?.starBonus).toBeCloseTo(
+      Math.log10(15_001),
+      8,
+    );
+  });
+
   it("normalizes, merges, diffs, and compiles hidden alias searchTags", () => {
     expect(
       normalizeSearchTags([
@@ -654,6 +796,7 @@ function makeCompilerApp(
     icon_scale: overrides.icon_scale ?? 1,
     seed_rank: overrides.seed_rank ?? 10,
     editorial_pin: overrides.editorial_pin ?? null,
+    github_stars: overrides.github_stars ?? null,
     approved_release_id: overrides.approved_release_id ?? null,
   };
 }

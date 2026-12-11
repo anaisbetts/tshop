@@ -22,6 +22,7 @@ import type {
   PublishBundle,
   PublishHistoryRecord,
   PublishReceiptResponse,
+  RankingSource,
   VerifyApkResult,
 } from "@tshop/shared";
 import { CliUsageError, parseCommandArgs } from "../args";
@@ -87,7 +88,11 @@ export interface PreflightShelfEntry {
   rehostMode: "rehost" | "landing";
   editorialPin: number | null;
   seedRank: number;
+  githubStars: number | null;
+  ewmaScore: number;
+  starBonus: number;
   popularityScore: number;
+  rankingSource: RankingSource;
   finalRank: number;
   iconUrl: string | null;
   backdropColors: Array<string>;
@@ -674,7 +679,11 @@ function buildPreflightShelves(
         rehostMode: entry.rehostMode,
         editorialPin: rankRow?.editorialPin ?? null,
         seedRank: rankRow?.seedRank ?? 100,
-        popularityScore: rankRow?.ewmaScore ?? 0,
+        githubStars: rankRow?.githubStars ?? null,
+        ewmaScore: rankRow?.ewmaScore ?? 0,
+        starBonus: rankRow?.starBonus ?? 0,
+        popularityScore: rankRow?.popularityScore ?? 0,
+        rankingSource: rankRow?.rankingSource ?? "seeded",
         finalRank: entry.rank,
         iconUrl: entry.tile.iconUrl,
         backdropColors: [...entry.tile.backdropColors],

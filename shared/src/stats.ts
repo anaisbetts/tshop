@@ -1048,7 +1048,7 @@ ${tableRowsHtml}
 
         <section class="ts-card">
           <h3>How the order works</h3>
-          <p>Installs count fully and updates count a quarter, smoothed over about a week, so frequent releases don’t push an app up. New apps start at a position the curators pick until they have two weeks of downloads.</p>
+          <p>Installs count fully and updates count a quarter, smoothed over about a week, so frequent releases don’t push an app up. Open-source apps with a GitHub repository start with a logarithmic GitHub Star bonus that fades out smoothly to zero as real downloads grow; apps without a GitHub repository or download history use a curator-chosen position.</p>
         </section>
 
         <section class="ts-card">

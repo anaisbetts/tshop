@@ -474,6 +474,9 @@ function MetadataTab({
   const [editorialPin, setEditorialPin] = useState<string>(
     app.editorialPin === null ? "" : String(app.editorialPin),
   );
+  const [githubStars, setGithubStars] = useState<string>(
+    app.githubStars === null ? "" : String(app.githubStars),
+  );
   const [reason, setReason] = useState("");
 
   const saveMutation = useMutation({
@@ -488,6 +491,8 @@ function MetadataTab({
         .filter(Boolean);
       const parsedPin =
         editorialPin.trim() === "" ? null : Number.parseInt(editorialPin, 10);
+      const parsedStars =
+        githubStars.trim() === "" ? null : Number.parseInt(githubStars, 10);
 
       return getAdminClient().updateApp(app.packageName, {
         slug: slug.trim(),
@@ -517,6 +522,12 @@ function MetadataTab({
         seedRank,
         editorialPin:
           parsedPin !== null && Number.isFinite(parsedPin) ? parsedPin : null,
+        githubStars:
+          parsedStars !== null &&
+          Number.isFinite(parsedStars) &&
+          parsedStars >= 0
+            ? parsedStars
+            : null,
         reason: reason.trim() || undefined,
       });
     },
@@ -673,6 +684,12 @@ function MetadataTab({
             placeholder="Leave blank for unpinned"
             value={editorialPin}
             onChange={(e) => setEditorialPin(e.currentTarget.value)}
+          />
+          <TextInput
+            label="GitHub Stars (cold-start bonus; blank = no GitHub repo)"
+            placeholder="Leave blank if not on GitHub"
+            value={githubStars}
+            onChange={(e) => setGithubStars(e.currentTarget.value)}
           />
         </SimpleGrid>
 

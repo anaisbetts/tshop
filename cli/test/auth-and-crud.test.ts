@@ -1207,4 +1207,216 @@ describe("CLI apps, certs, ops, and keys commands", () => {
     expect(clearKw.exitCode).toBe(0);
     expect(harness.state.apps.get("org.ppsspp.ppsspp")?.searchTags).toEqual([]);
   });
+
+  it("manages and syncs GitHub stars via apps add/set and apps stars list/set/sync", async () => {
+    const harness = createMockAdminHarness({ cliToken: TEST_TOKEN });
+    const mockFetch = (async (
+      input: RequestInfo | URL,
+      init?: RequestInit,
+    ): Promise<Response> => {
+      const url =
+        typeof input === "string"
+          ? input
+          : "url" in input
+            ? input.url
+            : input.toString();
+      if (url === "https://api.github.com/repos/dolphin-emu/dolphin") {
+        return new Response(JSON.stringify({ stargazers_count: 14_500 }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      if (
+        url === "https://api.github.com/repos/Thor-Wayfinder/thor-wayfinder"
+      ) {
+        return new Response(JSON.stringify({ stargazers_count: 620 }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      return harness.fetchFn(input, init);
+    }) as typeof fetch;
+
+    const deps = {
+      fetch: mockFetch,
+      configDir: join(tempDir, "cfg-stars"),
+      env: { TSHOP_URL: ADMIN_URL, TSHOP_TOKEN: TEST_TOKEN },
+    };
+
+    // 1. GitHub release app (resolved via sourceConfig.repo) with initial --github-stars
+    expect(
+      (
+        await runCliCapture(
+          [
+            "apps",
+            "add",
+            "--package",
+            "org.dolphinemu.dolphinemu",
+            "--slug",
+            "dolphin",
+            "--name",
+            "Dolphin",
+            "--summary",
+            "GC/Wii",
+            "--description",
+            "Emulator",
+            "--publisher",
+            "Dolphin Team",
+            "--homepage",
+            "https://dolphin-emu.org",
+            "--category",
+            "emulators",
+            "--license",
+            "GPL-2.0-or-later",
+            "--source-type",
+            "github_release",
+            "--source-config",
+            '{"repo":"dolphin-emu/dolphin"}',
+            "--github-stars",
+            "10000",
+          ],
+          deps,
+        )
+      ).exitCode,
+    ).toBe(0);
+
+    // 2. Landing page with GitHub homepageUrl (resolved via homepageUrl fallback)
+    expect(
+      (
+        await runCliCapture(
+          [
+            "apps",
+            "add",
+            "--package",
+            "app.wayfinder",
+            "--slug",
+            "wayfinder",
+            "--rehost-mode",
+            "landing",
+            "--name",
+            "Wayfinder",
+            "--summary",
+            "Dual-screen utility",
+            "--description",
+            "Utility",
+            "--publisher",
+            "Thor-Wayfinder",
+            "--homepage",
+            "https://github.com/Thor-Wayfinder/thor-wayfinder",
+            "--category",
+            "utilities",
+            "--license",
+            "PolyForm-Strict-1.0.0",
+          ],
+          deps,
+        )
+      ).exitCode,
+    ).toBe(0);
+
+    // 3. Non-GitHub landing page (should be cleanly skipped by sync)
+    expect(
+      (
+        await runCliCapture(
+          [
+            "apps",
+            "add",
+            "--package",
+            "org.es_de.frontend",
+            "--slug",
+            "es-de",
+            "--rehost-mode",
+            "landing",
+            "--name",
+            "ES-DE",
+            "--summary",
+            "Frontend",
+            "--description",
+            "Frontend",
+            "--publisher",
+            "ES-DE",
+            "--homepage",
+            "https://es-de.org",
+            "--category",
+            "frontends",
+            "--license",
+            "MIT",
+          ],
+          deps,
+        )
+      ).exitCode,
+    ).toBe(0);
+
+    // apps stars list --missing lists only wayfinder and es-de
+    const missingList = await runCliCapture(
+      ["--json", "apps", "stars", "list", "--missing"],
+      deps,
+    );
+    expect(missingList.exitCode).toBe(0);
+    const missingApps = (
+      JSON.parse(missingList.stdout) as {
+        apps: Array<{ packageName: string; githubRepo: string | null }>;
+      }
+    ).apps;
+    expect(missingApps.map((a) => [a.packageName, a.githubRepo])).toEqual([
+      ["app.wayfinder", "Thor-Wayfinder/thor-wayfinder"],
+      ["org.es_de.frontend", null],
+    ]);
+
+    // apps stars sync --dry-run does not mutate state
+    const drySync = await runCliCapture(
+      ["--json", "apps", "stars", "sync", "--dry-run"],
+      deps,
+    );
+    expect(drySync.exitCode).toBe(0);
+    const dryReport = JSON.parse(drySync.stdout) as {
+      dryRun: boolean;
+      updatedCount: number;
+      skippedCount: number;
+      failedCount: number;
+    };
+    expect(dryReport.dryRun).toBe(true);
+    expect(dryReport.updatedCount).toBe(2);
+    expect(dryReport.skippedCount).toBe(1);
+    expect(dryReport.failedCount).toBe(0);
+    expect(harness.state.apps.get("app.wayfinder")?.githubStars).toBeNull();
+
+    // Live apps stars sync updates dolphin + wayfinder and skips es-de
+    const liveSync = await runCliCapture(
+      ["--json", "apps", "stars", "sync"],
+      deps,
+    );
+    expect(liveSync.exitCode).toBe(0);
+    expect(
+      harness.state.apps.get("org.dolphinemu.dolphinemu")?.githubStars,
+    ).toBe(14_500);
+    expect(harness.state.apps.get("app.wayfinder")?.githubStars).toBe(620);
+    expect(
+      harness.state.apps.get("org.es_de.frontend")?.githubStars,
+    ).toBeNull();
+
+    // apps stars set + apps set --clear-github-stars + help
+    expect(
+      (
+        await runCliCapture(
+          ["apps", "stars", "set", "app.wayfinder", "700"],
+          deps,
+        )
+      ).exitCode,
+    ).toBe(0);
+    expect(harness.state.apps.get("app.wayfinder")?.githubStars).toBe(700);
+
+    expect(
+      (
+        await runCliCapture(
+          ["apps", "set", "app.wayfinder", "--clear-github-stars"],
+          deps,
+        )
+      ).exitCode,
+    ).toBe(0);
+    expect(harness.state.apps.get("app.wayfinder")?.githubStars).toBeNull();
+
+    const starsHelp = await runCliCapture(["apps", "stars", "--help"], deps);
+    expect(starsHelp.exitCode).toBe(0);
+    expect(starsHelp.stdout).toContain("tshop apps stars");
+  });
 });

@@ -159,6 +159,8 @@ describe("tshop admin local Bun BFF server", () => {
       iconScale: 1,
       seedRank: 10,
       editorialPin: null,
+      githubStars: null,
+      githubStarsUpdatedAt: null,
       sourceType: "none",
       sourceConfig: {},
       licenseSpdx: "MIT",
