@@ -262,7 +262,7 @@
       },
       {
         "name": "flutter",
-        "version": "3.50.1",
+        "version": "3.50.3",
         "license": "BSD-3-Clause",
         "ecosystem": "flutter-sdk",
         "relation": "sdk",
