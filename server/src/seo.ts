@@ -150,12 +150,12 @@ export const PUBLIC_PAGES: ReadonlyArray<PublicPageSeoDefinition> = [
     path: "/licenses",
     title: "tShop open-source licenses",
     description:
-      "AGPL-3.0 and third-party open-source licenses for the tShop Flutter client and Cloudflare Worker server.",
+      "AGPL-3.0 and third-party open-source licenses for the tShop client and Cloudflare Worker server.",
     keywords: [
       "tShop licenses",
       "AGPL-3.0",
       "open source software",
-      "Flutter licenses",
+      "third-party licenses",
     ],
   },
 ];

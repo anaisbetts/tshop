@@ -37,8 +37,8 @@ export function DemoPlayer({
         <span className="ts-lp-player__play-label">Try it out</span>
         <span className="ts-lp-player__play-hint">
           {isSmallScreen
-            ? "Opens full-screen interactive Flutter demo"
-            : "Interactive Flutter demo · D-pad, arrows, or click"}
+            ? "Opens full-screen interactive demo with current catalog"
+            : "Interactive demo, displays the current catalog"}
         </span>
       </span>
     </>
@@ -100,10 +100,10 @@ export function DemoPlayer({
           />
           <span>
             {activePlaying
-              ? "Live Flutter web demo - Android installs are stubbed in browser."
+              ? "Live interactive web demo - view the current live app catalog."
               : isSafari
                 ? "tShop on Android handhelds - Browse, Library, and Settings."
-                : "Real Flutter web build of tShop - browse tiles right in your browser."}
+                : "Try out a web demo of the actual app, with the current live app catalog."}
           </span>
         </div>
         {!isSafari ? (

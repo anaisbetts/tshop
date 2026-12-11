@@ -94,7 +94,7 @@ tShop only calls that service when you explicitly kick off an install or update 
 
 ### Is tShop open source? Can I audit it myself?
 
-Yes - the Flutter client, Cloudflare Worker server, CLI, and catalog validation tooling are all Free Software under **AGPL-3.0**. You can inspect the full [source code on GitHub](https://github.com/anaisbetts/tshop), browse the third-party dependencies on the [Licenses](/licenses) page, and inspect the live numbers on [Stats](/stats).
+Yes - the tShop client, Cloudflare Worker server, CLI, and catalog validation tooling are all Free Software under **AGPL-3.0**. You can inspect the full [source code on GitHub](https://github.com/anaisbetts/tshop), browse the third-party dependencies on the [Licenses](/licenses) page, and inspect the live numbers on [Stats](/stats).
 
 ### How do I report a security issue or a suspicious app?
 

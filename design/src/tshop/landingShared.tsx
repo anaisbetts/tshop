@@ -91,7 +91,7 @@ export function DemoPlayer({
                 ? 'Live Flutter web demo - Android installs are stubbed in browser.'
                 : isSafari
                   ? 'tShop on Android handhelds - Browse, Library, and Settings.'
-                  : 'Real Flutter web build of tShop - browse tiles right in your browser.'}
+                  : 'Try out a web demo of the actual app, with the current live app catalog.'}
             </span>
           </div>
           {!isSafari ? (
