@@ -14,6 +14,8 @@ import type {
   AuthExchangeResponse,
   AuthLogoutResponse,
   AuthWhoamiResponse,
+  BulkUpdateGitHubStarsRequest,
+  BulkUpdateGitHubStarsResponse,
   BulkUpdateSearchTagsRequest,
   BulkUpdateSearchTagsResponse,
   CatalogDumpResponse,
@@ -234,6 +236,17 @@ export class AdminClient {
       "POST",
       ADMIN_PATHS.APPS_SEARCH_TAGS,
       isBulkUpdateSearchTagsResponse,
+      body,
+    );
+  }
+
+  bulkUpdateGitHubStars(
+    body: BulkUpdateGitHubStarsRequest,
+  ): Promise<BulkUpdateGitHubStarsResponse> {
+    return this.requestJson(
+      "POST",
+      ADMIN_PATHS.APPS_GITHUB_STARS,
+      isBulkUpdateGitHubStarsResponse,
       body,
     );
   }
@@ -1057,6 +1070,19 @@ function isBulkUpdateSearchTagsResponse(
     isPlainRecord(value) &&
     typeof value.dryRun === "boolean" &&
     (value.mode === "merge" || value.mode === "replace") &&
+    typeof value.updatedCount === "number" &&
+    typeof value.unchangedCount === "number" &&
+    typeof value.notFoundCount === "number" &&
+    Array.isArray(value.results)
+  );
+}
+
+function isBulkUpdateGitHubStarsResponse(
+  value: unknown,
+): value is BulkUpdateGitHubStarsResponse {
+  return (
+    isPlainRecord(value) &&
+    typeof value.dryRun === "boolean" &&
     typeof value.updatedCount === "number" &&
     typeof value.unchangedCount === "number" &&
     typeof value.notFoundCount === "number" &&

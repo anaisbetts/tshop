@@ -109,6 +109,8 @@ const CATALOG_TABLE_COLUMNS: Record<
     "icon_scale",
     "seed_rank",
     "editorial_pin",
+    "github_stars",
+    "github_stars_updated_at",
     "source_type",
     "source_config",
     "license_spdx",

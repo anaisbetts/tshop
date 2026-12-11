@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
+import { parseGitHubRepo, resolveAppGitHubRepo } from "../src/admin-api";
 import type {
   PublishCompletionRow,
   RankableApp,
@@ -7,7 +8,10 @@ import type {
 import {
   ANOMALY_MIN_FLOOR,
   EWMA_ALPHA,
+  GITHUB_STAR_FADE_INSTALLS,
+  GITHUB_STAR_WEIGHT,
   UPDATE_WEIGHT,
+  computeGitHubStarBonus,
   computeMedian,
   rankPublishedApps,
 } from "../src/ranking";
@@ -333,5 +337,264 @@ describe("rankPublishedApps", () => {
         entries: ["org.example.b"],
       },
     ]);
+  });
+
+  it("computes logarithmic GitHub star bonus that fades linearly to zero at GITHUB_STAR_FADE_INSTALLS", () => {
+    expect(computeGitHubStarBonus(null, 0)).toBe(0);
+    expect(computeGitHubStarBonus(0, 0)).toBe(0);
+    expect(computeGitHubStarBonus(-10, 0)).toBe(0);
+    expect(computeGitHubStarBonus(Number.NaN, 0)).toBe(0);
+
+    const fullBonus = computeGitHubStarBonus(10_000, 0);
+    expect(fullBonus).toBeCloseTo(GITHUB_STAR_WEIGHT * Math.log10(10_001), 8);
+
+    expect(
+      computeGitHubStarBonus(10_000, GITHUB_STAR_FADE_INSTALLS / 2),
+    ).toBeCloseTo(fullBonus * 0.5, 8);
+    expect(
+      computeGitHubStarBonus(10_000, GITHUB_STAR_FADE_INSTALLS * 0.75),
+    ).toBeCloseTo(fullBonus * 0.25, 8);
+    expect(computeGitHubStarBonus(10_000, GITHUB_STAR_FADE_INSTALLS)).toBe(0);
+    expect(computeGitHubStarBonus(100_000, 5000)).toBe(0);
+  });
+
+  it("ranks zero-download apps by GitHub stars while keeping non-GitHub and landing apps without repos at seedRank", () => {
+    const apps: Array<RankableApp> = [
+      {
+        packageName: "org.example.dolphin",
+        rehostMode: "rehost",
+        category: "emulators",
+        seedRank: 100,
+        editorialPin: null,
+        publishedAt: "2026-11-29T00:00:00Z",
+        githubStars: 14_000,
+      },
+      {
+        packageName: "org.example.melonds",
+        rehostMode: "rehost",
+        category: "emulators",
+        seedRank: 100,
+        editorialPin: null,
+        publishedAt: "2026-11-29T00:00:00Z",
+        githubStars: 3200,
+      },
+      {
+        packageName: "org.example.small_gh",
+        rehostMode: "rehost",
+        category: "emulators",
+        seedRank: 100,
+        editorialPin: null,
+        publishedAt: "2026-11-29T00:00:00Z",
+        githubStars: 25,
+      },
+      {
+        packageName: "org.example.landing_gh",
+        rehostMode: "landing",
+        category: "emulators",
+        seedRank: 100,
+        editorialPin: null,
+        publishedAt: "2026-11-29T00:00:00Z",
+        githubStars: 5000,
+      },
+      {
+        packageName: "org.example.esde_landing",
+        rehostMode: "landing",
+        category: "emulators",
+        seedRank: 1, // Curated non-GitHub landing page -> spliced at #1
+        editorialPin: null,
+        publishedAt: "2026-11-29T00:00:00Z",
+        githubStars: null,
+      },
+      {
+        packageName: "org.example.non_gh_rehost",
+        rehostMode: "rehost",
+        category: "emulators",
+        seedRank: 3, // Non-GitHub rehost -> spliced at #3
+        editorialPin: null,
+        publishedAt: "2026-11-29T00:00:00Z",
+        githubStars: null,
+      },
+    ];
+
+    const result = rankPublishedApps({
+      apps,
+      categories: DEFAULT_CATEGORIES,
+      completions: [],
+      sha256ToPackage: new Map(),
+      asOfDate: "2026-11-30",
+    });
+
+    // Scored by stars DESC: dolphin (14k), landing_gh (5k), melonds (3.2k), small_gh (25)
+    // Seeded spliced by seedRank: esde_landing at index 0, non_gh_rehost at index 2.
+    expect(
+      result.rankedApps.map((a) => ({
+        pkg: a.packageName,
+        source: a.rankingSource,
+      })),
+    ).toEqual([
+      { pkg: "org.example.esde_landing", source: "seeded" },
+      { pkg: "org.example.dolphin", source: "stars" },
+      { pkg: "org.example.non_gh_rehost", source: "seeded" },
+      { pkg: "org.example.landing_gh", source: "stars" },
+      { pkg: "org.example.melonds", source: "stars" },
+      { pkg: "org.example.small_gh", source: "stars" },
+    ]);
+  });
+
+  it("fades GitHub star bonus out as real downloads grow so high-download apps get zero star bonus", () => {
+    const apps: Array<RankableApp> = [
+      {
+        packageName: "org.example.popular_no_gh",
+        rehostMode: "rehost",
+        category: "emulators",
+        seedRank: 100,
+        editorialPin: null,
+        publishedAt: "2026-10-01T00:00:00Z",
+        githubStars: null,
+      },
+      {
+        packageName: "org.example.famous_but_slow",
+        rehostMode: "rehost",
+        category: "emulators",
+        seedRank: 100,
+        editorialPin: null,
+        publishedAt: "2026-08-01T00:00:00Z",
+        githubStars: 50_000,
+      },
+      {
+        packageName: "org.example.blended_rising",
+        rehostMode: "rehost",
+        category: "emulators",
+        seedRank: 100,
+        editorialPin: null,
+        publishedAt: "2026-10-01T00:00:00Z",
+        githubStars: 1000,
+      },
+      {
+        packageName: "org.example.viral_new_gh",
+        rehostMode: "rehost",
+        category: "emulators",
+        seedRank: 100,
+        editorialPin: null,
+        publishedAt: "2026-11-28T00:00:00Z", // Only 2 days old (<14d), but hits >=100 installs!
+        githubStars: 200,
+      },
+    ];
+
+    const completions: Array<PublishCompletionRow> = [];
+    // popular_no_gh: 15 installs/day for 14 days (210 installs) -> high real EWMA (~11.3), 0 star bonus.
+    for (let day = 16; day <= 29; day++) {
+      completions.push({
+        sha256: SHA_A,
+        utc_day: `2026-11-${String(day).padStart(2, "0")}`,
+        intent: "install",
+        n: 15,
+      });
+    }
+    // famous_but_slow: 100 cumulative installs months ago + 1 install today -> faded to 0 star bonus, tiny EWMA!
+    // blended_rising: 50 installs (halfway faded -> 50% of log10(1001) ~= 1.50) + recent EWMA (~2.36).
+    // viral_new_gh: 100 installs in 2 days (50/day) -> star bonus faded to 0, stays in scored pool on EWMA (~8.98).
+    completions.push(
+      { sha256: SHA_B, utc_day: "2026-09-01", intent: "install", n: 50 },
+      { sha256: SHA_B, utc_day: "2026-09-02", intent: "install", n: 50 },
+      { sha256: SHA_B, utc_day: "2026-11-29", intent: "install", n: 1 },
+      { sha256: SHA_C, utc_day: "2026-11-29", intent: "install", n: 50 },
+      { sha256: SHA_D, utc_day: "2026-11-28", intent: "install", n: 50 },
+      { sha256: SHA_D, utc_day: "2026-11-29", intent: "install", n: 50 },
+    );
+
+    const result = rankPublishedApps({
+      apps,
+      categories: DEFAULT_CATEGORIES,
+      completions,
+      sha256ToPackage: new Map([
+        [SHA_A, "org.example.popular_no_gh"],
+        [SHA_B, "org.example.famous_but_slow"],
+        [SHA_C, "org.example.blended_rising"],
+        [SHA_D, "org.example.viral_new_gh"],
+      ]),
+      asOfDate: "2026-11-29",
+    });
+
+    const byPkg = new Map(
+      result.rankedApps.map((app) => [app.packageName, app] as const),
+    );
+
+    expect(byPkg.get("org.example.popular_no_gh")?.starBonus).toBe(0);
+    expect(byPkg.get("org.example.popular_no_gh")?.rankingSource).toBe(
+      "downloads",
+    );
+
+    // 50,000 stars has completely faded out after >= 100 real installs!
+    expect(byPkg.get("org.example.famous_but_slow")?.starBonus).toBe(0);
+    expect(byPkg.get("org.example.famous_but_slow")?.rankingSource).toBe(
+      "downloads",
+    );
+
+    // Transitioning app blends EWMA + half star bonus.
+    expect(byPkg.get("org.example.blended_rising")?.rankingSource).toBe(
+      "blended",
+    );
+    expect(byPkg.get("org.example.blended_rising")?.starBonus).toBeCloseTo(
+      Math.log10(1001) * 0.5,
+      8,
+    );
+
+    // Viral new app stays scored even before 14 days once star bonus fades to 0.
+    expect(byPkg.get("org.example.viral_new_gh")?.starBonus).toBe(0);
+    expect(byPkg.get("org.example.viral_new_gh")?.rankingSource).toBe(
+      "downloads",
+    );
+
+    expect(result.rankedApps.map((app) => app.packageName)).toEqual([
+      "org.example.popular_no_gh",
+      "org.example.viral_new_gh",
+      "org.example.blended_rising",
+      "org.example.famous_but_slow",
+    ]);
+  });
+});
+
+describe("GitHub repo parsing helpers", () => {
+  it("extracts owner/repo from slugs and GitHub URLs while rejecting non-GitHub hosts and reserved paths", () => {
+    expect(parseGitHubRepo("dolphin-emu/dolphin")).toBe("dolphin-emu/dolphin");
+    expect(
+      parseGitHubRepo("https://github.com/Thor-Wayfinder/thor-wayfinder/"),
+    ).toBe("Thor-Wayfinder/thor-wayfinder");
+    expect(parseGitHubRepo("https://www.github.com/owner/repo.git")).toBe(
+      "owner/repo",
+    );
+    expect(
+      parseGitHubRepo("https://github.com/owner/repo/releases/latest"),
+    ).toBe("owner/repo");
+    expect(
+      parseGitHubRepo("https://gitlab.com/es-de/emulationstation-de"),
+    ).toBeNull();
+    expect(parseGitHubRepo("https://github.com/topics/android")).toBeNull();
+    expect(parseGitHubRepo("https://github.com/only-owner")).toBeNull();
+
+    expect(
+      resolveAppGitHubRepo({
+        sourceType: "github_release",
+        sourceConfig: { repo: "hrydgard/ppsspp" },
+        homepageUrl: "https://www.ppsspp.org",
+      }),
+    ).toEqual({ repo: "hrydgard/ppsspp", origin: "sourceConfig" });
+
+    expect(
+      resolveAppGitHubRepo({
+        sourceType: "none",
+        sourceConfig: {},
+        homepageUrl: "https://github.com/Thor-Wayfinder/thor-wayfinder",
+      }),
+    ).toEqual({ repo: "Thor-Wayfinder/thor-wayfinder", origin: "homepageUrl" });
+
+    expect(
+      resolveAppGitHubRepo({
+        sourceType: "none",
+        sourceConfig: {},
+        homepageUrl: "https://es-de.org",
+      }),
+    ).toBeNull();
   });
 });

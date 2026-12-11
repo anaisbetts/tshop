@@ -107,6 +107,7 @@ const SELECT_PUBLISHED_APPS_SQL = `SELECT
   icon_scale,
   seed_rank,
   editorial_pin,
+  github_stars,
   approved_release_id,
   created_at
 FROM apps

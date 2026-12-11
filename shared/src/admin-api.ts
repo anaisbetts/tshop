@@ -62,6 +62,7 @@ export const ADMIN_PATHS = {
 
   APPS: "/api/admin/apps",
   APPS_SEARCH_TAGS: "/api/admin/apps/search-tags",
+  APPS_GITHUB_STARS: "/api/admin/apps/github-stars",
   app: (packageName: string): string =>
     `/api/admin/apps/${encodeURIComponent(packageName)}`,
   appStatus: (packageName: string): string =>
@@ -154,6 +155,32 @@ const CATEGORY_ID_MAX_LENGTH = 64;
 const ISO_DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 const ART_FILENAME_PATTERN = /^[a-f0-9]{64}\.(webp|png|jpg|jpeg)$/;
 const RAW_ASSET_KEY_PATTERN = /^raw\/[A-Za-z0-9._/-]{1,200}$/;
+const GITHUB_REPO_SLUG_PATTERN =
+  /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})\/[A-Za-z0-9._-]{1,100}$/;
+const GITHUB_RESERVED_OWNERS = new Set([
+  "about",
+  "account",
+  "collections",
+  "enterprise",
+  "events",
+  "explore",
+  "features",
+  "issues",
+  "login",
+  "marketplace",
+  "new",
+  "notifications",
+  "orgs",
+  "pricing",
+  "pulls",
+  "search",
+  "security",
+  "settings",
+  "signup",
+  "sponsors",
+  "topics",
+  "trending",
+]);
 const LOOPBACK_CALLBACK_PATH = "/callback";
 export const MANUAL_AUTH_MODE = "manual";
 export const MANUAL_AUTH_REDIRECT_URI = "urn:ietf:wg:oauth:2.0:oob";
@@ -230,6 +257,8 @@ export interface AdminApp {
   iconScale: number;
   seedRank: number;
   editorialPin: number | null;
+  githubStars: number | null;
+  githubStarsUpdatedAt: string | null;
   sourceType: SourceType;
   sourceConfig: JsonObject;
   licenseSpdx: string;
@@ -436,6 +465,7 @@ export interface CreateAppRequest {
   iconScale?: number;
   seedRank: number;
   editorialPin?: number | null;
+  githubStars?: number | null;
   sourceType?: SourceType;
   sourceConfig?: JsonObject;
   licenseSpdx: string;
@@ -496,6 +526,43 @@ export interface BulkUpdateSearchTagsResponse {
   unchangedCount: number;
   notFoundCount: number;
   results: Array<BulkSearchTagsResultItem>;
+}
+
+export type BulkGitHubStarsStatus = "updated" | "unchanged" | "not_found";
+
+export interface BulkGitHubStarsItem {
+  /** Android packageName or catalog slug. */
+  app: string;
+  /** Non-negative GitHub star count, or null to clear. */
+  githubStars: number | null;
+}
+
+export interface BulkUpdateGitHubStarsRequest {
+  dryRun?: boolean;
+  reason?: string;
+  items: Array<BulkGitHubStarsItem>;
+}
+
+export interface BulkGitHubStarsResultItem {
+  input: string;
+  packageName: string | null;
+  slug: string | null;
+  status: BulkGitHubStarsStatus;
+  before: number | null;
+  after: number | null;
+}
+
+export interface BulkUpdateGitHubStarsResponse {
+  dryRun: boolean;
+  updatedCount: number;
+  unchangedCount: number;
+  notFoundCount: number;
+  results: Array<BulkGitHubStarsResultItem>;
+}
+
+export interface ResolvedAppGitHubRepo {
+  repo: string;
+  origin: "sourceConfig" | "homepageUrl";
 }
 
 export interface UpdateAppStatusRequest {
@@ -1083,6 +1150,7 @@ export interface PublishAppRow {
   icon_scale: number;
   seed_rank: number;
   editorial_pin: number | null;
+  github_stars?: number | null;
   approved_release_id: number | null;
   created_at: string;
 }
@@ -1530,6 +1598,76 @@ export function diffSearchTags(
     before.length !== after.length ||
     before.some((tag, idx) => tag !== after[idx]);
   return { added, removed, changed };
+}
+
+export function parseGitHubRepo(raw: string): string | null {
+  const trimmed = raw.trim();
+  if (trimmed.length === 0) {
+    return null;
+  }
+
+  // Direct "owner/repo" slug.
+  if (!trimmed.includes("://")) {
+    const cleaned = trimmed.replaceAll(/^\/+|\/+$/g, "").replace(/\.git$/i, "");
+    if (!GITHUB_REPO_SLUG_PATTERN.test(cleaned)) {
+      return null;
+    }
+    const [owner] = cleaned.split("/");
+    if (!owner || GITHUB_RESERVED_OWNERS.has(owner.toLowerCase())) {
+      return null;
+    }
+    return cleaned;
+  }
+
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return null;
+  }
+
+  const host = parsed.hostname.toLowerCase();
+  if (host !== "github.com" && host !== "www.github.com") {
+    return null;
+  }
+
+  const segments = parsed.pathname
+    .split("/")
+    .map((segment) => segment.trim())
+    .filter((segment) => segment.length > 0);
+  if (segments.length < 2) {
+    return null;
+  }
+
+  const owner = segments[0];
+  const repo = segments[1].replace(/\.git$/i, "");
+  if (GITHUB_RESERVED_OWNERS.has(owner.toLowerCase())) {
+    return null;
+  }
+
+  const candidate = `${owner}/${repo}`;
+  return GITHUB_REPO_SLUG_PATTERN.test(candidate) ? candidate : null;
+}
+
+export function resolveAppGitHubRepo(app: {
+  sourceType: SourceType;
+  sourceConfig: JsonObject;
+  homepageUrl: string;
+}): ResolvedAppGitHubRepo | null {
+  const configuredRepo = app.sourceConfig.repo;
+  if (typeof configuredRepo === "string") {
+    const parsed = parseGitHubRepo(configuredRepo);
+    if (parsed !== null) {
+      return { repo: parsed, origin: "sourceConfig" };
+    }
+  }
+
+  const fromHomepage = parseGitHubRepo(app.homepageUrl);
+  if (fromHomepage !== null) {
+    return { repo: fromHomepage, origin: "homepageUrl" };
+  }
+
+  return null;
 }
 
 export function isAdminErrorBody(value: unknown): value is AdminApiErrorBody {

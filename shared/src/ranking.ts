@@ -6,11 +6,15 @@ export const EWMA_ALPHA = 1 - Math.pow(0.5, 1 / EWMA_HALF_LIFE_DAYS);
 export const UPDATE_WEIGHT = 0.25;
 export const WARM_MIN_DAYS_PUBLISHED = 14;
 export const WARM_MIN_CUMULATIVE_INSTALLS = 25;
+export const GITHUB_STAR_WEIGHT = 1.0;
+export const GITHUB_STAR_FADE_INSTALLS = 100;
 export const ANOMALY_MIN_FLOOR = 50;
 export const ANOMALY_MEDIAN_MULTIPLIER = 5;
 export const ANOMALY_TRAILING_DAYS = 14;
 
 const MS_PER_DAY = 86_400_000;
+
+export type RankingSource = "downloads" | "blended" | "stars" | "seeded";
 
 export interface RankableApp {
   packageName: string;
@@ -19,6 +23,8 @@ export interface RankableApp {
   seedRank: number;
   editorialPin: number | null;
   publishedAt: string;
+  /** Cached GitHub star count, or null if the project does not have a tracked GitHub repo. */
+  githubStars?: number | null;
 }
 
 export interface RankableCategory {
@@ -51,8 +57,12 @@ export interface RankedApp {
   packageName: string;
   rank: number;
   ewmaScore: number;
+  starBonus: number;
+  popularityScore: number;
+  githubStars: number | null;
   cumulativeInstalls: number;
   isWarm: boolean;
+  rankingSource: RankingSource;
   category: CategoryId;
   seedRank: number;
   editorialPin: number | null;
@@ -76,6 +86,17 @@ interface AppDemandMetrics {
   anomalies: Array<AnomalyWarning>;
 }
 
+interface ScoredCandidate {
+  app: RankableApp;
+  metrics: AppDemandMetrics;
+  githubStars: number | null;
+  effectiveEwma: number;
+  starBonus: number;
+  popularityScore: number;
+  isWarm: boolean;
+  rankingSource: RankingSource;
+}
+
 export function rankPublishedApps(input: RankAppsInput): RankingResult {
   const asOfDayIndex = parseUtcDayIndex(input.asOfDate);
   const dailyByPackage = aggregateDailyCountsByPackage(
@@ -85,8 +106,8 @@ export function rankPublishedApps(input: RankAppsInput): RankingResult {
   );
 
   const anomalies: Array<AnomalyWarning> = [];
-  const warm: Array<{ app: RankableApp; metrics: AppDemandMetrics }> = [];
-  const seeded: Array<{ app: RankableApp; metrics: AppDemandMetrics }> = [];
+  const scored: Array<ScoredCandidate> = [];
+  const seeded: Array<ScoredCandidate> = [];
 
   for (const app of input.apps) {
     const dailyMap = dailyByPackage.get(app.packageName);
@@ -104,16 +125,61 @@ export function rankPublishedApps(input: RankAppsInput): RankingResult {
       daysPublished >= WARM_MIN_DAYS_PUBLISHED &&
       metrics.cumulativeInstalls >= WARM_MIN_CUMULATIVE_INSTALLS;
 
-    if (isWarm) {
-      warm.push({ app, metrics });
+    const githubStars = normalizeGitHubStars(app.githubStars);
+    const effectiveEwma = app.rehostMode === "rehost" ? metrics.ewmaScore : 0;
+    const effectiveInstalls =
+      app.rehostMode === "rehost" ? metrics.cumulativeInstalls : 0;
+    const starBonus = computeGitHubStarBonus(githubStars, effectiveInstalls);
+    const popularityScore = effectiveEwma + starBonus;
+
+    // A brand-new rehosted GitHub app that already surpassed the star fade
+    // threshold (>= GITHUB_STAR_FADE_INSTALLS) before day 14 stays scored on
+    // its real downloads rather than falling back into the seeded pool.
+    const graduatedFromStars =
+      app.rehostMode === "rehost" &&
+      githubStars !== null &&
+      githubStars > 0 &&
+      effectiveInstalls >= GITHUB_STAR_FADE_INSTALLS;
+
+    const inScoredPool = isWarm || starBonus > 0 || graduatedFromStars;
+
+    if (inScoredPool) {
+      const rankingSource: RankingSource =
+        starBonus > 0 && effectiveEwma > 0
+          ? "blended"
+          : starBonus > 0
+            ? "stars"
+            : "downloads";
+      scored.push({
+        app,
+        metrics,
+        githubStars,
+        effectiveEwma,
+        starBonus,
+        popularityScore,
+        isWarm,
+        rankingSource,
+      });
     } else {
-      seeded.push({ app, metrics });
+      seeded.push({
+        app,
+        metrics,
+        githubStars,
+        effectiveEwma,
+        starBonus: 0,
+        popularityScore: effectiveEwma,
+        isWarm: false,
+        rankingSource: "seeded",
+      });
     }
   }
 
-  warm.sort((a, b) => {
-    if (b.metrics.ewmaScore !== a.metrics.ewmaScore) {
-      return b.metrics.ewmaScore - a.metrics.ewmaScore;
+  scored.sort((a, b) => {
+    if (b.popularityScore !== a.popularityScore) {
+      return b.popularityScore - a.popularityScore;
+    }
+    if (b.effectiveEwma !== a.effectiveEwma) {
+      return b.effectiveEwma - a.effectiveEwma;
     }
     if (a.app.seedRank !== b.app.seedRank) {
       return a.app.seedRank - b.app.seedRank;
@@ -128,23 +194,23 @@ export function rankPublishedApps(input: RankAppsInput): RankingResult {
     return compareAscii(a.app.packageName, b.app.packageName);
   });
 
-  const combined: Array<{
-    app: RankableApp;
-    metrics: AppDemandMetrics;
-    isWarm: boolean;
-  }> = warm.map((item) => ({ ...item, isWarm: true }));
+  const combined: Array<ScoredCandidate> = [...scored];
 
   for (const item of seeded) {
     const insertIndex = clampIndex(item.app.seedRank - 1, combined.length);
-    combined.splice(insertIndex, 0, { ...item, isWarm: false });
+    combined.splice(insertIndex, 0, item);
   }
 
   const rankedApps: Array<RankedApp> = combined.map((item, index) => ({
     packageName: item.app.packageName,
     rank: index + 1,
     ewmaScore: item.metrics.ewmaScore,
+    starBonus: item.starBonus,
+    popularityScore: item.popularityScore,
+    githubStars: item.githubStars,
     cumulativeInstalls: item.metrics.cumulativeInstalls,
     isWarm: item.isWarm,
+    rankingSource: item.rankingSource,
     category: item.app.category,
     seedRank: item.app.seedRank,
     editorialPin: item.app.editorialPin,
@@ -160,6 +226,25 @@ export function rankPublishedApps(input: RankAppsInput): RankingResult {
     categoryFrames,
     anomalies,
   };
+}
+
+export function computeGitHubStarBonus(
+  githubStars: number | null,
+  cumulativeInstalls: number,
+): number {
+  if (
+    githubStars === null ||
+    !Number.isFinite(githubStars) ||
+    githubStars <= 0
+  ) {
+    return 0;
+  }
+  const installs = Math.max(0, cumulativeInstalls);
+  if (installs >= GITHUB_STAR_FADE_INSTALLS) {
+    return 0;
+  }
+  const fadeFactor = 1 - installs / GITHUB_STAR_FADE_INSTALLS;
+  return GITHUB_STAR_WEIGHT * Math.log10(githubStars + 1) * fadeFactor;
 }
 
 export function buildRankedCategoryFrames(
@@ -373,6 +458,16 @@ function compareAscii(a: string, b: string): number {
     return 1;
   }
   return 0;
+}
+
+function normalizeGitHubStars(value: number | null | undefined): number | null {
+  if (value === null || value === undefined || !Number.isFinite(value)) {
+    return null;
+  }
+  if (value < 0) {
+    return 0;
+  }
+  return Math.floor(value);
 }
 
 function assertNever(value: never): never {

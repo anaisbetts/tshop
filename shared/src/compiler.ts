@@ -1,6 +1,6 @@
 import { isValidCategoryId, normalizeSearchTags } from "./admin-api";
 import type { PublishBundle, VerifyApkSpec } from "./admin-api";
-import { rankPublishedApps } from "./ranking";
+import { computeGitHubStarBonus, rankPublishedApps } from "./ranking";
 import type { RankableCategory, RankingResult } from "./ranking";
 import {
   DEV_KEY_ID,
@@ -57,6 +57,7 @@ const SELECT_PUBLISHED_APPS_SQL = `SELECT
   icon_scale,
   seed_rank,
   editorial_pin,
+  github_stars,
   approved_release_id
 FROM apps
 WHERE status = 'published'
@@ -204,6 +205,7 @@ export interface CompilerAppRow {
   icon_scale: number;
   seed_rank: number;
   editorial_pin: number | null;
+  github_stars?: number | null;
   approved_release_id: number | null;
 }
 
@@ -377,6 +379,7 @@ export function compileCatalogFromBundle(
       ),
       seedRank: app.seed_rank,
       editorialPin: app.editorial_pin,
+      githubStars: app.github_stars ?? null,
       publishedAt: app.created_at,
     })),
     categories: categoryDefs,
@@ -909,6 +912,11 @@ function compareAppRows(a: CompilerAppRow, b: CompilerAppRow): number {
     a.editorial_pin !== b.editorial_pin
   ) {
     return a.editorial_pin - b.editorial_pin;
+  }
+  const starBonusA = computeGitHubStarBonus(a.github_stars ?? null, 0);
+  const starBonusB = computeGitHubStarBonus(b.github_stars ?? null, 0);
+  if (starBonusB !== starBonusA) {
+    return starBonusB - starBonusA;
   }
   if (a.seed_rank !== b.seed_rank) {
     return a.seed_rank - b.seed_rank;

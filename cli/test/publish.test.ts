@@ -660,6 +660,8 @@ function seedPublishableApp(state: MockAdminState): void {
     iconScale: 1,
     seedRank: 1,
     editorialPin: null,
+    githubStars: null,
+    githubStarsUpdatedAt: null,
     sourceType: "github_release",
     sourceConfig: {},
     licenseSpdx: "MIT",

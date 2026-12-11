@@ -1,8 +1,11 @@
 import type {
   AdminAppSummary,
   AppStatus,
+  BulkGitHubStarsItem,
+  BulkGitHubStarsResultItem,
   BulkSearchTagsItem,
   BulkSearchTagsResultItem,
+  BulkUpdateGitHubStarsResponse,
   BulkUpdateSearchTagsResponse,
   DeleteAppResponse,
   GetAppResponse,
@@ -95,13 +98,15 @@ const INSERT_APP_SQL = `INSERT INTO apps (
   icon_scale,
   seed_rank,
   editorial_pin,
+  github_stars,
+  github_stars_updated_at,
   source_type,
   source_config,
   license_spdx,
   license_notes,
   created_at,
   updated_at
-) VALUES (?, ?, 'draft', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+) VALUES (?, ?, 'draft', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 RETURNING *`;
 
 const SELECT_CERTS_FOR_APP_SQL = `SELECT *
@@ -156,6 +161,13 @@ const UPDATE_APP_SEARCH_TAGS_SQL = `UPDATE apps
 SET search_tags = ?, updated_at = ?
 WHERE package_name = ?`;
 
+const SELECT_ALL_APP_GITHUB_STARS_SQL = `SELECT package_name, slug, github_stars
+FROM apps`;
+
+const UPDATE_APP_GITHUB_STARS_SQL = `UPDATE apps
+SET github_stars = ?, github_stars_updated_at = ?, updated_at = ?
+WHERE package_name = ?`;
+
 interface VariantKeyRow {
   id: number;
   r2_key: string;
@@ -173,6 +185,18 @@ interface PendingSearchTagsUpdate {
   after: Array<string>;
   added: Array<string>;
   removed: Array<string>;
+}
+
+interface AppGitHubStarsRow {
+  package_name: string;
+  slug: string;
+  github_stars: number | null;
+}
+
+interface PendingGitHubStarsUpdate {
+  packageName: string;
+  before: number | null;
+  after: number | null;
 }
 
 export async function handleAppsCollection(
@@ -452,6 +476,153 @@ export async function handleBulkSearchTags(
   const payload: BulkUpdateSearchTagsResponse = {
     dryRun,
     mode,
+    updatedCount,
+    unchangedCount,
+    notFoundCount,
+    results,
+  };
+  return adminJson(payload, 200);
+}
+
+export async function handleBulkGitHubStars(
+  request: Request,
+  env: AdminEnv,
+  auth: AuthContext,
+): Promise<Response> {
+  if (request.method !== "POST") {
+    return adminMethodNotAllowed("POST");
+  }
+
+  const bodyResult = await parseJsonObjectBody(request);
+  if (!bodyResult.ok) {
+    return bodyResult.response;
+  }
+  const body = bodyResult.value;
+
+  const dryRunResult = readOptionalBoolean(body, "dryRun");
+  if (!dryRunResult.ok) {
+    return dryRunResult.response;
+  }
+  const dryRun = dryRunResult.value === true;
+
+  const reasonResult = readOptionalString(body, "reason");
+  if (!reasonResult.ok) {
+    return reasonResult.response;
+  }
+  const trimmedReason =
+    reasonResult.value !== undefined && reasonResult.value.trim().length > 0
+      ? reasonResult.value.trim()
+      : null;
+
+  const itemsResult = parseBulkGitHubStarsItems(body.items);
+  if (!itemsResult.ok) {
+    return itemsResult.response;
+  }
+
+  const rows = await queryAll<AppGitHubStarsRow>(
+    env.CATALOG_DB,
+    SELECT_ALL_APP_GITHUB_STARS_SQL,
+  );
+  const byPackage = new Map<string, AppGitHubStarsRow>();
+  const bySlug = new Map<string, AppGitHubStarsRow>();
+  for (const row of rows) {
+    byPackage.set(row.package_name, row);
+    bySlug.set(row.slug, row);
+  }
+
+  const seenPackages = new Set<string>();
+  const results: Array<BulkGitHubStarsResultItem> = [];
+  const pendingUpdates: Array<PendingGitHubStarsUpdate> = [];
+  let updatedCount = 0;
+  let unchangedCount = 0;
+  let notFoundCount = 0;
+
+  for (const item of itemsResult.value) {
+    const matched = byPackage.get(item.app) ?? bySlug.get(item.app) ?? null;
+    if (matched === null) {
+      notFoundCount++;
+      results.push({
+        input: item.app,
+        packageName: null,
+        slug: null,
+        status: "not_found",
+        before: null,
+        after: item.githubStars,
+      });
+      continue;
+    }
+
+    if (seenPackages.has(matched.package_name)) {
+      return adminError(
+        "bad_request",
+        `Duplicate target app "${matched.package_name}" (matched by "${item.app}") in bulk github-stars request.`,
+        400,
+      );
+    }
+    seenPackages.add(matched.package_name);
+
+    const before =
+      matched.github_stars === null || matched.github_stars === undefined
+        ? null
+        : Number(matched.github_stars);
+    const after = item.githubStars;
+
+    if (before === after) {
+      unchangedCount++;
+      results.push({
+        input: item.app,
+        packageName: matched.package_name,
+        slug: matched.slug,
+        status: "unchanged",
+        before,
+        after,
+      });
+      continue;
+    }
+
+    updatedCount++;
+    results.push({
+      input: item.app,
+      packageName: matched.package_name,
+      slug: matched.slug,
+      status: "updated",
+      before,
+      after,
+    });
+    pendingUpdates.push({
+      packageName: matched.package_name,
+      before,
+      after,
+    });
+  }
+
+  if (!dryRun && pendingUpdates.length > 0) {
+    const now = nowIso();
+    for (const update of pendingUpdates) {
+      await executeSql(env.CATALOG_DB, UPDATE_APP_GITHUB_STARS_SQL, [
+        update.after,
+        update.after === null ? null : now,
+        now,
+        update.packageName,
+      ]);
+      await recordAuditLog(env.CATALOG_DB, {
+        actor: auth.actor,
+        action: "app.github_stars.sync",
+        targetType: "app",
+        targetId: update.packageName,
+        reason: trimmedReason,
+        diff: {
+          packageName: update.packageName,
+          before: update.before,
+          after: update.after,
+        },
+        createdAt: now,
+      });
+    }
+  }
+
+  const payload: BulkUpdateGitHubStarsResponse = {
+    dryRun,
     updatedCount,
     unchangedCount,
     notFoundCount,
@@ -750,6 +921,11 @@ async function createApp(
     return editorialPinResult.response;
   }
 
+  const githubStarsResult = readOptionalNullableInt(body, "githubStars", 0);
+  if (!githubStarsResult.ok) {
+    return githubStarsResult.response;
+  }
+
   const sourceTypeResult =
     body.sourceType === undefined
       ? { ok: true as const, value: "none" as SourceType }
@@ -831,6 +1007,10 @@ async function createApp(
     iconScale,
     seedRankResult.value,
     editorialPinResult.value ?? null,
+    githubStarsResult.value ?? null,
+    githubStarsResult.value !== undefined && githubStarsResult.value !== null
+      ? now
+      : null,
     sourceTypeResult.value,
     JSON.stringify(sourceConfigResult.value),
     licenseSpdxResult.value,
@@ -885,6 +1065,7 @@ async function updateApp(
 
   const assignments: Array<string> = [];
   const params: Array<unknown> = [];
+  let stampGitHubStarsUpdatedAt = false;
 
   if (body.slug !== undefined) {
     const slugResult = readRequiredString(body, "slug");
@@ -1144,6 +1325,20 @@ async function updateApp(
     params.push(parsed.value ?? null);
   }
 
+  if (body.githubStars !== undefined) {
+    const parsed = readOptionalNullableInt(body, "githubStars", 0);
+    if (!parsed.ok) {
+      return parsed.response;
+    }
+    assignments.push("github_stars = ?");
+    params.push(parsed.value ?? null);
+    if (parsed.value === null) {
+      assignments.push("github_stars_updated_at = NULL");
+    } else {
+      stampGitHubStarsUpdatedAt = true;
+    }
+  }
+
   if (body.sourceType !== undefined) {
     const parsed = parseSourceType(body.sourceType);
     if (!parsed.ok) {
@@ -1189,6 +1384,10 @@ async function updateApp(
   }
 
   const now = nowIso();
+  if (stampGitHubStarsUpdatedAt) {
+    assignments.push("github_stars_updated_at = ?");
+    params.push(now);
+  }
   assignments.push("updated_at = ?");
   params.push(now, packageName);
 
@@ -1630,4 +1829,76 @@ function parseSearchTagsColumn(raw: string): Array<string> {
     // Fall back to empty array on corrupt column value.
   }
   return [];
+}
+
+function parseBulkGitHubStarsItems(
+  rawItems: unknown,
+): ParseResult<Array<BulkGitHubStarsItem>> {
+  if (!Array.isArray(rawItems) || rawItems.length === 0) {
+    return {
+      ok: false,
+      response: adminError(
+        "bad_request",
+        'Field "items" must be a non-empty array.',
+        400,
+      ),
+    };
+  }
+
+  const parsedItems: Array<BulkGitHubStarsItem> = [];
+  for (let i = 0; i < rawItems.length; i++) {
+    const raw: unknown = rawItems[i];
+    if (!isPlainObject(raw)) {
+      return {
+        ok: false,
+        response: adminError(
+          "bad_request",
+          `Field "items[${i}]" must be an object.`,
+          400,
+        ),
+      };
+    }
+
+    const appResult = readRequiredString(raw, "app");
+    if (!appResult.ok) {
+      return {
+        ok: false,
+        response: adminError(
+          "bad_request",
+          `Field "items[${i}].app" must be a non-empty packageName or slug.`,
+          400,
+        ),
+      };
+    }
+
+    if (raw.githubStars === undefined) {
+      return {
+        ok: false,
+        response: adminError(
+          "bad_request",
+          `Field "items[${i}].githubStars" is required (null or integer >= 0).`,
+          400,
+        ),
+      };
+    }
+
+    const starsResult = readOptionalNullableInt(raw, "githubStars", 0);
+    if (!starsResult.ok) {
+      return {
+        ok: false,
+        response: adminError(
+          "bad_request",
+          `Field "items[${i}].githubStars" must be null or an integer >= 0.`,
+          400,
+        ),
+      };
+    }
+
+    parsedItems.push({
+      app: appResult.value,
+      githubStars: starsResult.value ?? null,
+    });
+  }
+
+  return { ok: true, value: parsedItems };
 }

@@ -160,8 +160,10 @@ One row per curated catalog entry.
 | `backdrop_colors` | `TEXT NOT NULL` | JSON array of 1–2 hex colors for in-app tile gradient compositing. |
 | `backdrop_angle` | `REAL NOT NULL` | Gradient angle in degrees (default `160`). |
 | `icon_scale` | `REAL NOT NULL` | Scale factor for in-app [`TshopTile`](../client/lib/src/theme/widgets/tshop_tile.dart) compositing (`>1` crops rounded corners). |
-| `seed_rank` | `INTEGER NOT NULL` | Curator-assigned position in the global popularity order (1 = top) used for cold-start and Landing Page entries. See [Popularity ranking](#popularity-ranking-formula). |
+| `seed_rank` | `INTEGER NOT NULL` | Curator-assigned position in the global popularity order (1 = top) used for cold-start and Landing Page entries without GitHub stars. See [Popularity ranking](#popularity-ranking-formula). |
 | `editorial_pin` | `INTEGER` | Optional explicit 1-based position override within its category frame. Never affects the global order or the stats page. |
+| `github_stars` | `INTEGER` | Optional cached GitHub repository star count (`>= 0`, or `NULL` if the project has no tracked GitHub repo). Provides a logarithmic cold-start bonus that fades out to zero as real installs grow. |
+| `github_stars_updated_at` | `TEXT` | Nullable ISO-8601 UTC timestamp of the last `github_stars` update. |
 | `source_type` | `TEXT NOT NULL` | `github_release` \| `json_feed` \| `html_links` \| `direct_url` \| `custom` \| `none`. Landing Page apps may use any adapter in metadata-only mode (see [Landing Page releases](#landing-page-releases)). |
 | `source_config` | `TEXT NOT NULL` | Typed declarative JSON for the chosen adapter. Never executable code. |
 | `license_spdx` | `TEXT NOT NULL` | SPDX identifier or `"Proprietary"` / `"Custom"`. |
@@ -662,15 +664,32 @@ Computed daily during publish from `tshop-analytics` joined to `tshop-catalog`:
    intent excluded from ranking).
 3. **7-day half-life EWMA:** Smooth `d(t)` with decay factor `α ≈ 0.094`
    (adopted from [04-oppo-research-lessons.md](04-oppo-research-lessons.md)).
-4. **Global order (`rank`):**
-   - *Warm* apps are rehosted apps published at least 14 days ago **and** with
-     at least 25 cumulative installs. Sort them by EWMA score, descending; ties
-     break by `seed_rank`, then `package_name`.
-   - *Seeded* apps are cold-start rehosted apps and all **Landing Page** apps
-     (which never generate tShop downloads). Insert each one at index
-     `seed_rank` in the warm list, clamped to the list length, in ascending
-     `seed_rank` order. This keeps new apps from sinking to the bottom with a
-     score of `0`.
+4. **Fading GitHub Stars bonus:** For apps with a cached `github_stars > 0`,
+   compute a logarithmic cold-start bonus that fades linearly to `0` as real
+   tShop installs accumulate:
+   `star_bonus = log10(github_stars + 1) × max(0, 1 − cumulative_installs / 100)`.
+   - At `0` downloads, a project gets its full star bonus (`~2.0` for 100 stars,
+     `~3.0` for 1,000 stars, `~4.0` for 10,000 stars, `~5.0` for 100,000 stars).
+   - At `>= 100` cumulative installs, `star_bonus = 0` so mature apps rank
+     purely on real tShop download demand.
+   - Projects without a GitHub repository (`github_stars IS NULL`) or with `0`
+     stars receive `star_bonus = 0`.
+   - Total `popularity_score = effective_ewma + star_bonus` (where Landing Page
+     entries have `effective_ewma = 0` and `effective_installs = 0`).
+5. **Global order (`rank`):**
+   - *Scored* apps are rehosted apps with warm download history (`>= 14` days
+     published **and** `>= 25` cumulative installs), apps with `star_bonus > 0`
+     (including cold-start rehosted apps and Landing Page apps with GitHub
+     repos), and viral new GitHub-backed rehosted apps that already graduated
+     past `100` installs before day 14. Sort them by `popularity_score`
+     descending, then `effective_ewma` descending, `seed_rank` ascending, and
+     `package_name` ascending.
+   - *Seeded* apps are cold-start rehosted apps and **Landing Page** apps that
+     have neither warm download history nor GitHub stars (`github_stars IS NULL`
+     or `0`). Insert each one at index `seed_rank - 1` in the scored list,
+     clamped to the list length, in ascending `seed_rank` order. This keeps
+     non-GitHub apps and publisher-only landing pages from sinking to the bottom
+     with a score of `0`.
    - Number the result `rank` 1..N. This is the order of `catalog.entries`
      and of the stats table.
 5. **Category frames:** Each frame's order is the global order filtered to

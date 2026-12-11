@@ -37,6 +37,7 @@ import { getHelpText } from "../help";
 import { formatTable, printResult } from "../output";
 import { handleCerts } from "./certs";
 import { handleKeywords } from "./keywords";
+import { handleStars } from "./stars";
 
 const DEFAULT_BACKDROP_COLORS: [string, string] = ["#2b3142", "#181c26"];
 const DEFAULT_BACKDROP_ANGLE = 160;
@@ -80,6 +81,7 @@ interface EditableAppDocument {
   iconScale: number;
   seedRank: number;
   editorialPin: number | null;
+  githubStars: number | null;
   sourceType: SourceType;
   sourceConfig: JsonObject;
   licenseSpdx: string;
@@ -141,6 +143,9 @@ export async function handleApps(
     case "keywords":
       await handleKeywords(ctx, rest);
       return;
+    case "stars":
+      await handleStars(ctx, rest);
+      return;
     case "assets":
       if (!subhandlers.assets) {
         throw new Error("Assets handler is not configured.");
@@ -184,13 +189,16 @@ async function handleAppsList(
       return "No apps found.";
     }
     return formatTable(
-      ["PACKAGE", "SLUG", "STATUS", "MODE", "CATEGORY", "SEED", "PIN"],
+      ["PACKAGE", "SLUG", "STATUS", "MODE", "CATEGORY", "STARS", "SEED", "PIN"],
       res.apps.map((app) => [
         app.packageName,
         app.slug,
         app.status,
         app.rehostMode,
         app.primaryCategory,
+        app.githubStars === null
+          ? "-"
+          : app.githubStars.toLocaleString("en-US"),
         String(app.seedRank),
         app.editorialPin === null ? "-" : String(app.editorialPin),
       ]),
@@ -218,6 +226,7 @@ async function handleAppsGet(
       `Homepage:    ${app.homepageUrl}`,
       `License:     ${app.licenseSpdx}`,
       `Seed rank:   ${app.seedRank}${app.editorialPin !== null ? ` (pin #${app.editorialPin})` : ""}`,
+      `GH stars:    ${app.githubStars === null ? "(none)" : app.githubStars.toLocaleString("en-US")}${app.githubStarsUpdatedAt ? ` (updated ${app.githubStarsUpdatedAt.slice(0, 10)})` : ""}`,
       `Search tags: ${app.searchTags.length > 0 ? app.searchTags.join(", ") : "(none)"}`,
       `Certs:       ${res.certs.filter((c) => c.active).length} active / ${res.certs.length} total`,
       `Releases:    ${res.releases.length} (approved: ${app.approvedReleaseId ?? "none"})`,
@@ -255,6 +264,7 @@ async function handleAppsAdd(
     "seed-rank": { type: "string" },
     pin: { type: "string" },
     "editorial-pin": { type: "string" },
+    "github-stars": { type: "string" },
     "source-type": { type: "string" },
     "source-config": { type: "string" },
     license: { type: "string" },
@@ -424,6 +434,8 @@ async function handleAppsSet(
     pin: { type: "string" },
     "editorial-pin": { type: "string" },
     "clear-pin": { type: "boolean" },
+    "github-stars": { type: "string" },
+    "clear-github-stars": { type: "boolean" },
     "source-type": { type: "string" },
     "source-config": { type: "string" },
     license: { type: "string" },
@@ -575,6 +587,16 @@ async function handleAppsSet(
     fieldCount++;
   } else if (pinFlag !== undefined) {
     patch.editorialPin = parsePositiveIntegerValue(pinFlag, "--pin");
+    fieldCount++;
+  }
+  if (parsed.booleans["clear-github-stars"]) {
+    patch.githubStars = null;
+    fieldCount++;
+  } else if (parsed.strings["github-stars"] !== undefined) {
+    patch.githubStars = parseNonNegativeIntegerValue(
+      parsed.strings["github-stars"],
+      "--github-stars",
+    );
     fieldCount++;
   }
   if (parsed.strings["source-type"] !== undefined) {
@@ -789,6 +811,16 @@ function buildCreateAppRequest(
         ? base.editorialPin
         : null;
 
+  const githubStars =
+    parsed.strings["github-stars"] !== undefined
+      ? parseNonNegativeIntegerValue(
+          parsed.strings["github-stars"],
+          "--github-stars",
+        )
+      : typeof base.githubStars === "number"
+        ? parseNonNegativeIntegerValue(String(base.githubStars), "githubStars")
+        : null;
+
   const rawSourceType =
     parsed.strings["source-type"] ??
     (typeof base.sourceType === "string" ? base.sourceType : "none");
@@ -844,6 +876,7 @@ function buildCreateAppRequest(
     iconScale,
     seedRank,
     editorialPin,
+    githubStars,
     sourceType,
     sourceConfig,
     licenseSpdx,
@@ -895,6 +928,13 @@ function buildUpdateFromEditedDocument(
         : DEFAULT_SEED_RANK,
     editorialPin:
       typeof record.editorialPin === "number" ? record.editorialPin : null,
+    githubStars:
+      typeof record.githubStars === "number"
+        ? parseNonNegativeIntegerValue(
+            String(record.githubStars),
+            "githubStars",
+          )
+        : null,
     sourceType: parseSourceType(
       typeof record.sourceType === "string" ? record.sourceType : "none",
     ),
@@ -930,6 +970,7 @@ function toEditableAppDocument(app: AdminApp): EditableAppDocument {
     iconScale: app.iconScale,
     seedRank: app.seedRank,
     editorialPin: app.editorialPin,
+    githubStars: app.githubStars,
     sourceType: app.sourceType,
     sourceConfig: app.sourceConfig,
     licenseSpdx: app.licenseSpdx,
@@ -1067,6 +1108,16 @@ function readRequiredStringField(record: JsonObject, key: string): string {
 
 function missingField(name: string): never {
   throw new CliUsageError(`Missing required app field "${name}".`);
+}
+
+function parseNonNegativeIntegerValue(raw: string, label: string): number {
+  const value = parseIntegerValue(raw, label);
+  if (value < 0) {
+    throw new CliUsageError(
+      `Invalid value "${raw}" for ${label}: expected an integer >= 0.`,
+    );
+  }
+  return value;
 }
 
 function emptyParsedArgs(): ParsedArgs {
