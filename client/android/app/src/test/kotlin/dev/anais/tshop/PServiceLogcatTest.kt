@@ -18,7 +18,9 @@ class PServiceLogcatTest {
         assertTrue(script.startsWith("#!/system/bin/sh\n"))
         assertTrue(script.contains("OUT='/data/user/0/dev.anais.tshop/cache/tshop_logcat_123.log'"))
         assertTrue(script.contains("logcat -b main,system,crash -d -v threadtime --uid=10234 -t 800"))
-        assertTrue(script.contains("logcat -b crash -d -v threadtime -t 250"))
+        assertTrue(script.contains("logcat -b crash -d -v threadtime --uid=10234 -t 250"))
+        assertFalse(script.contains("fallback logcat"))
+        assertTrue(script.contains("echo 'ERR:uid-scoped logcat failed'"))
         assertTrue(script.contains("echo 'OK'"))
         assertTrue(script.contains("echo 'ERR:empty logcat output'"))
     }
@@ -34,7 +36,8 @@ class PServiceLogcatTest {
 
         assertTrue(script.contains("OUT='/tmp/it'\\''s/out.log'"))
         assertTrue(script.contains("--uid=0 -t 5000"))
-        assertTrue(script.contains("logcat -b crash -d -v threadtime -t 50"))
+        assertTrue(script.contains("logcat -b crash -d -v threadtime --uid=0 -t 50"))
+        assertFalse(script.contains("fallback logcat"))
     }
 
     @Test
