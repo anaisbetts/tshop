@@ -443,6 +443,124 @@ describe("voluntary crash reporting API (/api/crash-reports & /api/admin/crash-r
       "29d recent crash",
     ]);
   });
+
+  it("scrubs secrets and PII from summary, message, stackTrace, and logcat before persisting while preserving Android diagnostics", async () => {
+    const harness = createTestHarness();
+    seedCliToken(harness, CLI_TOKEN);
+
+    const jwt = [
+      "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9",
+      "eyJzdWIiOiIxMjM0NTY3ODkwIn0",
+      "dozjgNryP4J3jVmNHl0w5N_XgL0n3I9PlFUP0THsR8U",
+    ].join(".");
+    const ghToken = ["ghp_", "1234567890abcdef1234567890abcdef1234"].join("");
+    const tshopCli = ["tshop_", "cli_0123456789abcdef0123456789abcdef"].join(
+      "",
+    );
+    const tshopCode = ["tshop_", "code_fedcba9876543210fedcba9876543210"].join(
+      "",
+    );
+    const sha256Digest =
+      "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
+
+    const submitRes = await worker.fetch(
+      new Request(`${BASE_URL}${CRASH_REPORT_PATH}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          crashKind: "android",
+          errorSummary: `Auth failed for alice@example.com with ${tshopCli}`,
+          errorMessage: `Request failed with Authorization: Bearer ${jwt} and ${tshopCode}`,
+          stackTrace: [
+            "java.lang.IllegalStateException: token=superSecretTokenValue999",
+            "    at dev.anais.tshop.PServiceBridge.captureLogcat(PServiceBridge.kt:200)",
+            "    at #0 List.first (dart:core-patch/growable_array.dart:332:5)",
+          ].join("\n"),
+          logcat: [
+            "=== app logcat (uid=10234) ===",
+            `12-07 22:30:01.123 1234 5678 I tshop : Downloaded APK sha256=${sha256Digest} file=/data/user/0/dev.anais.tshop/cache/tshop_logcat_123.log`,
+            `12-07 22:30:01.456 1234 5678 D Http : Authorization: Bearer ${jwt}`,
+            "12-07 22:30:01.457 1234 5678 D Http : Cookie: session=supersecretvalue12345; cf_clearance=xyz987654321",
+            "12-07 22:30:01.458 1234 5678 D Http : GET https://tshop.anais.dev/api/catalog?channel=release&access_token=mysecretquerytoken123",
+            `12-07 22:30:01.459 1234 5678 D Auth : gh=${ghToken} cli=${tshopCli}`,
+            "12-07 22:30:01.460 1234 5678 D Db   : https://admin:MySecretPass123@db.internal:5432/prod",
+            "=== crash buffer (uid=10234) ===",
+            "F/DEBUG   ( 9999):   #00 pc 0000000000089abc  /system/lib64/libc.so (abort+164)",
+          ].join("\n"),
+          logcatSource: "pservice_root",
+        }),
+      }),
+      harness.env,
+      harness.ctx.asExecutionContext(),
+    );
+
+    expect(submitRes.status).toBe(201);
+    const submitted = await submitRes.json<SubmitCrashReportResponse>();
+
+    const detailRes = await authedRequest(
+      harness,
+      "GET",
+      ADMIN_PATHS.crashReport(submitted.id),
+    );
+    expect(detailRes.status).toBe(200);
+    const { crashReport } = await detailRes.json<GetCrashReportResponse>();
+
+    // Secrets & PII are scrubbed from every persisted text field.
+    expect(crashReport.errorSummary).not.toContain("alice@example.com");
+    expect(crashReport.errorSummary).not.toContain(tshopCli);
+    expect(crashReport.errorSummary).toContain("tshop_***");
+
+    expect(crashReport.errorMessage).not.toContain(jwt);
+    expect(crashReport.errorMessage).not.toContain(tshopCode);
+    expect(crashReport.errorMessage).toContain("tshop_***");
+
+    expect(crashReport.stackTrace).not.toContain("superSecretTokenValue999");
+    expect(crashReport.stackTrace).toContain(
+      "at dev.anais.tshop.PServiceBridge.captureLogcat(PServiceBridge.kt:200)",
+    );
+    expect(crashReport.stackTrace).toContain(
+      "#0 List.first (dart:core-patch/growable_array.dart:332:5)",
+    );
+
+    expect(crashReport.logcat).not.toContain(jwt);
+    expect(crashReport.logcat).not.toContain("supersecretvalue12345");
+    expect(crashReport.logcat).not.toContain("mysecretquerytoken123");
+    expect(crashReport.logcat).not.toContain(ghToken);
+    expect(crashReport.logcat).not.toContain(tshopCli);
+    expect(crashReport.logcat).not.toContain("MySecretPass123");
+
+    // Legitimate Android/Flutter debugging details remain intact.
+    expect(crashReport.logcat).toContain("=== app logcat (uid=10234) ===");
+    expect(crashReport.logcat).toContain("=== crash buffer (uid=10234) ===");
+    expect(crashReport.logcat).toContain(`sha256=${sha256Digest}`);
+    expect(crashReport.logcat).toContain("tshop_logcat_123.log");
+    expect(crashReport.logcat).toContain(
+      "#00 pc 0000000000089abc  /system/lib64/libc.so (abort+164)",
+    );
+
+    // Derived errorSummary (when omitted) also uses the redacted errorMessage.
+    const derivedRes = await worker.fetch(
+      new Request(`${BASE_URL}${CRASH_REPORT_PATH}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          errorMessage: `Crash with ${tshopCli}\nsecond line`,
+        }),
+      }),
+      harness.env,
+      harness.ctx.asExecutionContext(),
+    );
+    expect(derivedRes.status).toBe(201);
+    const derived = await derivedRes.json<SubmitCrashReportResponse>();
+    const derivedDetailRes = await authedRequest(
+      harness,
+      "GET",
+      ADMIN_PATHS.crashReport(derived.id),
+    );
+    const derivedDetail = await derivedDetailRes.json<GetCrashReportResponse>();
+    expect(derivedDetail.crashReport.errorSummary).toBe("Crash with tshop_***");
+    expect(derivedDetail.crashReport.errorSummary).not.toContain(tshopCli);
+  });
 });
 
 function seedCliToken(harness: TestHarness, token: string): void {
