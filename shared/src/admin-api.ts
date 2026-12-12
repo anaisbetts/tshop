@@ -100,8 +100,6 @@ export const ADMIN_PATHS = {
   appAsset: (packageName: string, assetId: number): string =>
     `/api/admin/apps/${encodeURIComponent(packageName)}/assets/${assetId}`,
   UPLOAD_ASSET: "/api/admin/uploads/asset",
-  assetArt: (filename: string): string =>
-    `/api/admin/assets/art/${encodeURIComponent(filename)}`,
 
   CATEGORIES: "/api/admin/categories",
   category: (id: string): string =>
@@ -207,7 +205,6 @@ export interface AdminApiErrorBody {
 export type AuthKind =
   | "cf_access"
   | "cli_token"
-  | "job_token"
   | "ci_client_release"
   | "catalog_sync"
   | "dev";
@@ -228,7 +225,6 @@ export interface AuthWhoamiResponse {
   actor: string;
   authKind: AuthKind;
   expiresAt: string | null;
-  jobId?: string;
 }
 
 export interface AuthLogoutResponse {
@@ -1293,7 +1289,6 @@ export interface UploadR2ArtifactsRequest {
   catalogJson: string;
   pointerJson: string;
   statsJson: string;
-  statsHtml: string;
 }
 
 export interface UploadR2ArtifactsResponse {
@@ -1336,13 +1331,11 @@ export interface PublishReceiptRequest {
   entryCount: number;
   trigger: string;
   anomalies?: Array<PublishAnomalyAlertInput>;
-  jobId?: string;
 }
 
 export interface PublishReceiptResponse {
   publishHistory: PublishHistoryRecord;
   alertsCreated: number;
-  jobUpdated: boolean;
 }
 
 export type DumpCatalogTableName = (typeof DUMP_CATALOG_TABLES)[number];

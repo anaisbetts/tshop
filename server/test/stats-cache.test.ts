@@ -3,7 +3,6 @@ import { sha256Hex } from "@tshop/shared";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vite-plus/test";
-import worker from "../src/index";
 import {
   STATS_JSON_R2_KEY,
   STATS_REVALIDATE_MS,
@@ -14,6 +13,7 @@ import {
 import { StatsDashboard } from "../src/stats-ui/StatsDashboard";
 import { createTestHarness } from "./mocks";
 import type { TestHarness } from "./mocks";
+import worker from "./void-worker";
 
 const ICON_SHA = "1".repeat(64);
 const SHA_APP_V2 = "a".repeat(64);

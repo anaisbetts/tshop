@@ -9,7 +9,7 @@ import type { AdminEnv, DlEnv, WaitUntilContext } from "../types";
 
 export const CURRENT_CLIENT_APK_POINTER_KEY = "client/current.json";
 
-const CURRENT_CLIENT_APK_PATHS = new Set(["/tshop.apk", "/apk/tshop.apk"]);
+const CURRENT_CLIENT_APK_PATH = "/tshop.apk";
 const APK_PATH_PATTERN = /^\/apk\/([a-f0-9]{64})\.apk$/;
 const SHA256_PATTERN = /^[a-f0-9]{64}$/;
 const APK_CONTENT_TYPE = "application/vnd.android.package-archive";
@@ -62,7 +62,7 @@ export async function handleApkRequest(
   }
 
   const url = new URL(request.url);
-  if (CURRENT_CLIENT_APK_PATHS.has(url.pathname)) {
+  if (url.pathname === CURRENT_CLIENT_APK_PATH) {
     return handleCurrentClientApk(request, env, ctx, url);
   }
 

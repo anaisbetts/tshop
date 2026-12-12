@@ -68,7 +68,6 @@ type StatusFilter = AppStatus | "all";
 interface CliOptions {
   url?: string;
   token?: string;
-  jobToken?: string;
   status: StatusFilter;
   json: boolean;
   showAll: boolean;
@@ -211,7 +210,6 @@ Usage:
 Options:
   --url <URL>          tShop admin origin (same as ./tshop --url)
   --token <TOKEN>      Admin bearer token (same as ./tshop --token)
-  --job-token <TOKEN>  Job bearer token (same as ./tshop --job-token)
   --status <STATUS>    Filter apps: published (default), draft, delisted, all
   --concurrency <N>    Max parallel requests (default: ${DEFAULT_CONCURRENCY})
   --all                Include up-to-date listings in text output
@@ -249,11 +247,6 @@ function parseCliArgs(argv: ReadonlyArray<string>): CliOptions {
     }
     if (arg === "--token" || arg.startsWith("--token=")) {
       opts.token = readFlagValue(argv, i, arg);
-      if (!arg.includes("=")) i++;
-      continue;
-    }
-    if (arg === "--job-token" || arg.startsWith("--job-token=")) {
-      opts.jobToken = readFlagValue(argv, i, arg);
       if (!arg.includes("=")) i++;
       continue;
     }
@@ -1046,7 +1039,6 @@ async function main(): Promise<number> {
   const globalOpts: GlobalCliOptions = {
     url: opts.url,
     token: opts.token,
-    jobToken: opts.jobToken,
     json: opts.json,
   };
   const configDir = resolveConfigDir(process.env);

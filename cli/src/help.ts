@@ -91,9 +91,9 @@ USAGE:
 
 DESCRIPTION:
   Resolves the active connection (URL, token, auth source) and queries
-  GET /api/v1/whoami. Reports the target URL, authenticated actor, auth kind
-  (cli_token, cf_access, job_token, or dev_auth), auth source (job-token,
-  token, credentials, or none), token expiration, and job ID when applicable.
+  GET /api/auth/whoami. Reports the target URL, authenticated actor, auth kind
+  (cli_token, cf_access, ci_client_release, catalog_sync, or dev), auth source
+  (token, credentials, or none), and token expiration.
 
 EXAMPLES:
   tshop whoami
@@ -553,12 +553,12 @@ USAGE:
 
 DESCRIPTION:
   Runs the production catalog publish pipeline (used both interactively by
-  operators and headless in CI/tsigner-publish with --job + TSHOP_JOB_TOKEN):
+  operators and headless in CI):
     1. Fetches the read-only publish bundle from the Admin Worker.
     2. Compiles catalog.json with EWMA popularity ranking & anomaly clamping.
     3. Batch-verifies every referenced APK exists in R2 with matching byte size.
     4. Enforces all 6 hard publish invariants (blocks deploy on any violation).
-    5. Generates static /stats/stats.json and /stats/index.html.
+    5. Generates static /stats/stats.json.
     6. Ed25519-signs pointer.json.
     7. Uploads signed catalog artifacts to R2 via the Admin Worker.
     8. Optionally exports and uploads canonical JSON + SQL D1 backups (--backup).
@@ -596,8 +596,6 @@ PUBLISH OPTIONS:
                              art/*, stats/*) to <dir> and preserve the directory
                              after completion.
   --generated-at <iso>       Override catalog generatedAt ISO-8601 UTC timestamp.
-  --job <job-id>             Attach publish job ID (env: TSHOP_JOB_ID); sets
-                             trigger="job" (also set when using --job-token).
 
 SIGNING KEY RESOLUTION & SAFETY:
   Private key precedence:
@@ -631,9 +629,7 @@ EXAMPLES:
   tshop --url https://staging.tshop.dev publish \\
     --op-ref "op://Ops/tShop Signing Key (staging.tshop.dev)/private_key" --backup
   tshop publish \\
-    --key-id prod-2026 --key-file ~/.secrets/tshop-ed25519.key --backup
-  TSHOP_JOB_TOKEN=... tshop --url https://staging.tshop.dev publish \\
-    --job job_123 --backup`;
+    --key-id prod-2026 --key-file ~/.secrets/tshop-ed25519.key --backup`;
 
 const PUBLISH_HISTORY_HELP = `tshop publish history - List recorded catalog publish receipts
 
@@ -1121,14 +1117,13 @@ USAGE:
 GLOBAL OPTIONS (accepted anywhere before "--"):
   --url <url>           Admin Worker base URL (env: TSHOP_URL; default: ${DEFAULT_LOCAL_ADMIN_URL})
   --token <token>       Operator CLI bearer token (env: TSHOP_TOKEN)
-  --job-token <token>   Publish job token for CI/tsigner-publish (env: TSHOP_JOB_TOKEN)
   --json                Emit machine-readable JSON on stdout (and JSON error payloads on stderr)
   -h, --help            Show exhaustive help for top-level or any command/subcommand (exits 0)
   -v, --version         Show CLI version
 
 AUTHENTICATION & CONNECTION PRECEDENCE:
   URL:   --url > TSHOP_URL > credentials.json > ${DEFAULT_LOCAL_ADMIN_URL}
-  Token: --job-token / TSHOP_JOB_TOKEN > --token / TSHOP_TOKEN > credentials.json > none
+  Token: --token / TSHOP_TOKEN > credentials.json > none
   Credentials file: <config-dir>/credentials.json (0700 dir, 0600 file), where
   <config-dir> is TSHOP_CONFIG_DIR > $XDG_CONFIG_HOME/tshop > ~/.config/tshop.
 
@@ -1148,7 +1143,7 @@ EXHAUSTIVE COMMAND TREE:
     tshop login   [--no-open] [--manual | --loopback] [--timeout <sec>]
                   Browser loopback or SSH manual-code login via /auth/cli, or --token.
     tshop logout  Revoke CLI bearer token on server and delete local credentials.
-    tshop whoami  Show target URL, actor, authKind, authSource, expiry, and jobId.
+    tshop whoami  Show target URL, actor, authKind, authSource, and expiry.
 
   APPS & APP-SCOPED RESOURCES ("tshop apps --help" for full guide + JSON schema)
     tshop apps list     [--status draft|published|delisted] [--category <cat>]
@@ -1251,8 +1246,6 @@ EXHAUSTIVE COMMAND TREE:
 ENVIRONMENT VARIABLES:
   TSHOP_URL                   Default Admin Worker URL
   TSHOP_TOKEN                 Operator CLI bearer token
-  TSHOP_JOB_TOKEN             Publish job bearer token (sets trigger="job")
-  TSHOP_JOB_ID                Publish job ID (same as publish --job)
   TSHOP_CONFIG_DIR            Override config directory for credentials.json
   XDG_CONFIG_HOME             Fallback config root (<XDG_CONFIG_HOME>/tshop)
   TSHOP_SIGNING_KEY_ID        Ed25519 signing key ID for "tshop publish"

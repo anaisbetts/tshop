@@ -11,7 +11,6 @@ import {
   isValidAssetUploadKey,
   isValidSha256,
 } from "@tshop/shared";
-import { applyCorsHeaders } from "../../http";
 import type { AdminEnv } from "../../types";
 import { recordAuditLog } from "../audit";
 import type { AuthContext } from "../auth";
@@ -33,8 +32,6 @@ import {
 import type { ParseResult } from "../http";
 import { getAppRow, mapAppAssetRow } from "../mappers";
 import type { AppAssetDbRow } from "../mappers";
-
-const IMMUTABLE_CACHE_CONTROL = "public, max-age=31536000, immutable";
 
 const SELECT_ASSETS_FOR_APP_SQL = `SELECT *
 FROM app_assets
@@ -84,42 +81,6 @@ const UPDATE_ASSET_METADATA_SQL = `UPDATE app_assets
 SET source_url = ?, rights_basis = ?
 WHERE id = ?
   AND package_name = ?`;
-
-export async function handleStreamAdminArt(
-  request: Request,
-  env: AdminEnv,
-  filename: string,
-): Promise<Response> {
-  if (request.method !== "GET" && request.method !== "HEAD") {
-    return adminMethodNotAllowed("GET, HEAD");
-  }
-
-  if (!isValidArtFilename(filename)) {
-    return adminError(
-      "bad_request",
-      `Invalid art filename "${filename}".`,
-      400,
-    );
-  }
-
-  const key = `public/art/${filename}`;
-  if (request.method === "HEAD") {
-    const head = await env.ASSETS_BUCKET.head(key);
-    if (head === null) {
-      return adminError("not_found", `Art file "${filename}" not found.`, 404);
-    }
-    const headers = buildArtHeaders(head, filename);
-    return new Response(null, { status: 200, headers });
-  }
-
-  const object = await env.ASSETS_BUCKET.get(key);
-  if (object === null) {
-    return adminError("not_found", `Art file "${filename}" not found.`, 404);
-  }
-
-  const headers = buildArtHeaders(object, filename);
-  return new Response(object.body, { status: 200, headers });
-}
 
 export async function handleAppAssetsCollection(
   request: Request,
@@ -566,28 +527,6 @@ async function createAsset(
 
   const payload: CreateAssetResponse = { asset };
   return adminJson(payload, 201);
-}
-
-function buildArtHeaders(object: R2Object, filename: string): Headers {
-  const headers = new Headers();
-  object.writeHttpMetadata(headers);
-  headers.set("Content-Type", artContentType(filename));
-  headers.set("Cache-Control", IMMUTABLE_CACHE_CONTROL);
-  headers.set("ETag", object.httpEtag);
-  headers.set("Content-Length", String(object.size));
-  applyCorsHeaders(headers);
-  return headers;
-}
-
-function artContentType(filename: string): string {
-  const lower = filename.toLowerCase();
-  if (lower.endsWith(".webp")) {
-    return "image/webp";
-  }
-  if (lower.endsWith(".png")) {
-    return "image/png";
-  }
-  return "image/jpeg";
 }
 
 function parseAssetKind(value: unknown): ParseResult<AssetKind> {

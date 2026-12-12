@@ -8,16 +8,10 @@ import type { StaticAssetsEnv } from "../types";
 
 const POINTER_PATH = "/pointer.json";
 const POINTER_R2_KEY = "public/pointer.json";
-const STATS_INDEX_PATHS = new Set(["/stats", "/stats/", "/stats/index.html"]);
-const STATS_INDEX_R2_KEY = "public/stats/index.html";
-const STATS_JSON_PATH = "/stats/stats.json";
-const STATS_JSON_R2_KEY = "public/stats/stats.json";
 const CATALOG_PATH_PATTERN = /^\/catalog\/catalog-([a-f0-9]{64})\.json$/;
 const ART_PATH_PATTERN = /^\/art\/([a-f0-9]{64}\.(webp|png|jpg|jpeg))$/;
 const JSON_CONTENT_TYPE = "application/json; charset=utf-8";
-const HTML_CONTENT_TYPE = "text/html; charset=utf-8";
 const POINTER_CACHE_CONTROL = "public, max-age=60";
-const STATS_CACHE_CONTROL = "public, max-age=300";
 const IMMUTABLE_CACHE_CONTROL = "public, max-age=31536000, immutable";
 
 type ArtExtension = "webp" | "png" | "jpg" | "jpeg";
@@ -86,22 +80,6 @@ function resolveStaticTarget(pathname: string): StaticAssetTarget | null {
       r2Key: POINTER_R2_KEY,
       contentType: JSON_CONTENT_TYPE,
       cacheControl: POINTER_CACHE_CONTROL,
-    };
-  }
-
-  if (STATS_INDEX_PATHS.has(pathname)) {
-    return {
-      r2Key: STATS_INDEX_R2_KEY,
-      contentType: HTML_CONTENT_TYPE,
-      cacheControl: STATS_CACHE_CONTROL,
-    };
-  }
-
-  if (pathname === STATS_JSON_PATH) {
-    return {
-      r2Key: STATS_JSON_R2_KEY,
-      contentType: JSON_CONTENT_TYPE,
-      cacheControl: STATS_CACHE_CONTROL,
     };
   }
 

@@ -12,8 +12,8 @@ import adminAccessMiddleware, {
   isAdminOrAuthPath,
 } from "../middleware/02.admin-access";
 import { clearJwksCacheForTests } from "../src/admin/auth";
-import worker from "../src/index";
 import { createTestHarness } from "./mocks";
+import worker from "./void-worker";
 
 const BASE_URL = "https://staging.tshop.dev";
 const LOOPBACK_URL = "http://127.0.0.1:8787";
@@ -495,105 +495,7 @@ describe("CLI loopback auth, exchange, whoami, and logout revocation", () => {
   });
 });
 
-describe("publish job_token and CI_CLIENT_RELEASE_TOKEN scoping", () => {
-  it("allows publish endpoints and rejects non-publish admin endpoints with 403", async () => {
-    const { env, ctx, catalogDb, assetsBucket } = createTestHarness();
-    const jobToken = "tshop_job_secret_token_12345";
-    const expiresAt = new Date(Date.now() + 60 * 60 * 1000).toISOString();
-    const now = new Date().toISOString();
-
-    catalogDb.exec(`
-      INSERT INTO jobs (id, kind, status, created_by, created_at, token_hash, token_expires_at)
-      VALUES ('job-pub-1', 'publish', 'running', 'signer@tshop.example', '${now}', '${sha256Hex(jobToken)}', '${expiresAt}');
-    `);
-    assetsBucket.seed(
-      `public/art/${SAMPLE_ART_SHA}.webp`,
-      new Uint8Array([1, 2, 3]),
-    );
-
-    const whoamiRes = await worker.fetch(
-      new Request(`${BASE_URL}/api/auth/whoami`, {
-        headers: { Authorization: `Bearer ${jobToken}` },
-      }),
-      env,
-      ctx.asExecutionContext(),
-    );
-    expect(whoamiRes.status).toBe(200);
-    expect(await whoamiRes.json()).toEqual({
-      actor: "signer@tshop.example",
-      authKind: "job_token",
-      jobId: "job-pub-1",
-      expiresAt,
-    });
-
-    const bundleRes = await worker.fetch(
-      new Request(`${BASE_URL}/api/admin/publish/bundle`, {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${jobToken}`,
-          "Content-Type": "application/json",
-        },
-        body: "{}",
-      }),
-      env,
-      ctx.asExecutionContext(),
-    );
-    expect(bundleRes.status).toBe(200);
-
-    const artRes = await worker.fetch(
-      new Request(`${BASE_URL}/api/admin/assets/art/${SAMPLE_ART_SHA}.webp`, {
-        headers: { Authorization: `Bearer ${jobToken}` },
-      }),
-      env,
-      ctx.asExecutionContext(),
-    );
-    expect(artRes.status).toBe(200);
-
-    for (const [method, path] of [
-      ["GET", "/api/admin/apps"],
-      ["POST", "/api/admin/gc"],
-      ["GET", "/api/admin/settings/degrade"],
-      ["GET", "/api/admin/audit-log"],
-    ] as const) {
-      const forbidden = await worker.fetch(
-        new Request(`${BASE_URL}${path}`, {
-          method,
-          headers: { Authorization: `Bearer ${jobToken}` },
-        }),
-        env,
-        ctx.asExecutionContext(),
-      );
-      expect(forbidden.status).toBe(403);
-      const body = await forbidden.json<{ error: string }>();
-      expect(body.error).toBe("forbidden");
-    }
-
-    const badReceipt = await worker.fetch(
-      new Request(`${BASE_URL}/api/admin/publish/receipt`, {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${jobToken}`,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          generatedAt: new Date().toISOString(),
-          schemaVersion: 1,
-          minClientVersionCode: 1,
-          keyId: "prod-1",
-          catalogSha256: "c".repeat(64),
-          pagesDeploymentId: null,
-          apkBaseUrl: "/apk",
-          entryCount: 0,
-          trigger: "job",
-          jobId: "some-other-job",
-        }),
-      }),
-      env,
-      ctx.asExecutionContext(),
-    );
-    expect(badReceipt.status).toBe(403);
-  });
-
+describe("CI_CLIENT_RELEASE_TOKEN and CATALOG_SYNC_TOKEN scoping", () => {
   it("allows CI_CLIENT_RELEASE_TOKEN only on whoami, apk upload, client-releases, and publish endpoints", async () => {
     const ciToken = "tshop_ci_super_secret_token_for_staging";
     const { env, ctx } = createTestHarness({
@@ -850,15 +752,6 @@ describe("publish job_token and CI_CLIENT_RELEASE_TOKEN scoping", () => {
       ctx.asExecutionContext(),
     );
     expect(bundleRes.status).toBe(200);
-
-    const artRes = await worker.fetch(
-      new Request(`${BASE_URL}/api/admin/assets/art/${SAMPLE_ART_SHA}.webp`, {
-        headers: { Authorization: `Bearer ${syncToken}` },
-      }),
-      env,
-      ctx.asExecutionContext(),
-    );
-    expect(artRes.status).toBe(200);
 
     // Client releases and general admin endpoints MUST return 403 forbidden.
     for (const [method, path] of [

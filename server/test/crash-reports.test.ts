@@ -13,9 +13,9 @@ import type {
   SubmitCrashReportResponse,
 } from "@tshop/shared";
 import { describe, expect, it } from "vite-plus/test";
-import worker from "../src/index";
 import { createTestHarness } from "./mocks";
 import type { TestHarness } from "./mocks";
+import worker from "./void-worker";
 
 const BASE_URL = "https://tshop.example";
 const CLI_TOKEN = "tshop_cli_crash_reports_test_token";

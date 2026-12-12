@@ -54,7 +54,6 @@ import type { PublishHistoryDbRow } from "../mappers";
 const PUBLIC_ART_PREFIX = "public/art/";
 const VERIFY_BATCH_SIZE = 20;
 const JSON_CONTENT_TYPE = "application/json; charset=utf-8";
-const HTML_CONTENT_TYPE = "text/html; charset=utf-8";
 const SQL_CONTENT_TYPE = "text/plain; charset=utf-8";
 const IMMUTABLE_CACHE_CONTROL = "public, max-age=31536000, immutable";
 const POINTER_CACHE_CONTROL = "public, max-age=60";
@@ -70,7 +69,6 @@ const BACKUP_CATALOG_TABLES: ReadonlyArray<string> = [
   "app_assets",
   "source_state",
   "client_releases",
-  "jobs",
   "ops_alerts",
   "audit_log",
   "publish_history",
@@ -230,13 +228,6 @@ const INSERT_OPS_ALERT_SQL = `INSERT INTO ops_alerts (
   created_at,
   resolved_at
 ) VALUES ('warning', 'popularity_anomaly_clamped', ?, ?, ?, 'open', NULL, ?, NULL)`;
-
-const COMPLETE_PUBLISH_JOB_SQL = `UPDATE jobs
-SET status = 'succeeded', result_json = ?, finished_at = ?
-WHERE id = ?
-  AND kind = 'publish'
-  AND status IN ('pending', 'running')
-RETURNING id`;
 
 export async function handlePublishBundle(
   request: Request,
@@ -425,11 +416,6 @@ export async function handlePublishR2Artifacts(
     return statsJsonResult.response;
   }
 
-  const statsHtmlResult = readRawNonEmptyString(body, "statsHtml");
-  if (!statsHtmlResult.ok) {
-    return statsHtmlResult.response;
-  }
-
   const computedSha = sha256Hex(
     new TextEncoder().encode(catalogJsonResult.value),
   );
@@ -443,7 +429,6 @@ export async function handlePublishR2Artifacts(
 
   const catalogKey = `public/catalog/catalog-${catalogSha256}.json`;
   const statsJsonKey = "public/stats/stats.json";
-  const statsHtmlKey = "public/stats/index.html";
   const pointerKey = "public/pointer.json";
 
   // Write immutable catalog and stats before updating pointer.json.
@@ -460,12 +445,6 @@ export async function handlePublishR2Artifacts(
         cacheControl: STATS_CACHE_CONTROL,
       },
     }),
-    env.ASSETS_BUCKET.put(statsHtmlKey, statsHtmlResult.value, {
-      httpMetadata: {
-        contentType: HTML_CONTENT_TYPE,
-        cacheControl: STATS_CACHE_CONTROL,
-      },
-    }),
   ]);
 
   await env.ASSETS_BUCKET.put(pointerKey, pointerJsonResult.value, {
@@ -475,7 +454,7 @@ export async function handlePublishR2Artifacts(
     },
   });
 
-  const uploadedKeys = [catalogKey, statsJsonKey, statsHtmlKey, pointerKey];
+  const uploadedKeys = [catalogKey, statsJsonKey, pointerKey];
   await recordAuditLog(env.CATALOG_DB, {
     actor: auth.actor,
     action: "publish.r2_artifacts",
@@ -699,23 +678,6 @@ export async function handlePublishReceipt(
     return anomaliesResult.response;
   }
 
-  const jobIdResult = readOptionalString(body, "jobId");
-  if (!jobIdResult.ok) {
-    return jobIdResult.response;
-  }
-
-  if (
-    auth.authKind === "job_token" &&
-    jobIdResult.value !== undefined &&
-    jobIdResult.value !== auth.jobId
-  ) {
-    return adminError(
-      "forbidden",
-      "Job token cannot post a receipt for a different jobId.",
-      403,
-    );
-  }
-
   const now = nowIso();
   const insertedRow = await queryOne<PublishHistoryDbRow>(
     env.CATALOG_DB,
@@ -753,28 +715,6 @@ export async function handlePublishReceipt(
     alertsCreated += 1;
   }
 
-  const targetJobId =
-    auth.authKind === "job_token" ? auth.jobId : jobIdResult.value;
-  let jobUpdated = false;
-  if (targetJobId !== undefined && targetJobId.trim().length > 0) {
-    const updatedJob = await queryOne<{ id: string }>(
-      env.CATALOG_DB,
-      COMPLETE_PUBLISH_JOB_SQL,
-      [
-        JSON.stringify({
-          publishHistoryId: Number(insertedRow.id),
-          catalogSha256,
-          generatedAt: generatedAtResult.value,
-          entryCount: entryCountResult.value,
-          pagesDeploymentId: deploymentIdResult.value ?? null,
-        }),
-        now,
-        targetJobId.trim(),
-      ],
-    );
-    jobUpdated = updatedJob !== null;
-  }
-
   const publishHistory = mapPublishHistoryRow(insertedRow);
   await recordAuditLog(env.CATALOG_DB, {
     actor: auth.actor,
@@ -788,7 +728,6 @@ export async function handlePublishReceipt(
       trigger: publishHistory.trigger,
       pagesDeploymentId: publishHistory.pagesDeploymentId,
       alertsCreated,
-      jobUpdated,
     },
     createdAt: now,
   });
@@ -796,7 +735,6 @@ export async function handlePublishReceipt(
   const payload: PublishReceiptResponse = {
     publishHistory,
     alertsCreated,
-    jobUpdated,
   };
   return adminJson(payload, 201);
 }

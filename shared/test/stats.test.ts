@@ -243,23 +243,6 @@ describe("stats document and static page generation", () => {
       completions,
     });
     expect(JSON.parse(artifacts.statsJson)).toEqual(doc);
-
-    // Verify rendered HTML structure matches Stats.tsx / PolicyCard and escapes HTML.
-    expect(artifacts.statsHtml).toContain("tShop download counts");
-    expect(artifacts.statsHtml).toContain("What tShop knows about you");
-    expect(artifacts.statsHtml).toContain("Kept, per day");
-    expect(artifacts.statsHtml).toContain("Never kept");
-    expect(artifacts.statsHtml).toContain("How the order works");
-    expect(artifacts.statsHtml).toContain("Not counted");
-    expect(artifacts.statsHtml).toContain("Publisher Only");
-    expect(artifacts.statsHtml).toContain("Popular &lt;App&gt;");
-    expect(artifacts.statsHtml).not.toContain("Popular <App>");
-    expect(artifacts.statsHtml).toContain('<td class="muted">Emulators</td>');
-    expect(artifacts.statsHtml).toContain('<td class="muted">Utilities</td>');
-    expect(artifacts.statsHtml).toContain("width:100.00%");
-    expect(artifacts.statsHtml).toContain("width:15.00%");
-    expect(artifacts.statsHtml).not.toContain("&lt;5");
-    expect(artifacts.statsHtml).toContain("/stats/stats.json");
   });
 
   it("aggregates install failures by app, reason, and coarse OS/build info with exact numeric counts", () => {
@@ -387,13 +370,6 @@ describe("stats document and static page generation", () => {
         count: 2,
       },
     ]);
-
-    expect(artifacts.statsHtml).toContain("Install failures by reason");
-    expect(artifacts.statsHtml).toContain("Installed from another source");
-    expect(artifacts.statsHtml).toContain("Insufficient storage");
-    expect(artifacts.statsHtml).toContain(
-      "On failed installs: failure reason, Android OS version, and coarse build info",
-    );
   });
 
   it("advances window7d and weeks when generatedAt override is newer than catalog.generatedAt", () => {

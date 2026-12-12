@@ -133,22 +133,6 @@ export class AdminTaskRunner {
     return { ...record.summary };
   }
 
-  listTasks(): Array<AdminTaskSummary> {
-    const result: Array<AdminTaskSummary> = [];
-    for (const id of this.taskOrder) {
-      const record = this.tasks.get(id);
-      if (record) {
-        result.push({ ...record.summary });
-      }
-    }
-    return result;
-  }
-
-  getTask(taskId: string): AdminTaskSummary | null {
-    const record = this.tasks.get(taskId);
-    return record ? { ...record.summary } : null;
-  }
-
   createSseResponse(taskId: string): Response {
     const record = this.tasks.get(taskId);
     if (!record) {
