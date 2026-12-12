@@ -336,13 +336,15 @@ class DetailPage extends HookConsumerWidget {
       unawaited(context.push('/app/$packageName/screenshots/$clamped'));
     }
 
+    final scrollDuration = MediaQuery.disableAnimationsOf(context) ? Duration.zero : const Duration(milliseconds: 160);
+
     void focusScreenshot(int index) {
       focus.value = DetailFocusScreenshot(index);
-      _scrollThumbnailIntoView(shotsScrollController, index, shotWidth);
+      _scrollThumbnailIntoView(shotsScrollController, index, shotWidth, scrollDuration);
       if (pageScrollController.hasClients && pageScrollController.offset > collapseExtent) {
-        pageScrollController.animateTo(
+        pageScrollController.position.moveTo(
           collapseExtent,
-          duration: const Duration(milliseconds: 160),
+          duration: scrollDuration,
           curve: Curves.easeOut,
         );
       }
@@ -357,7 +359,7 @@ class DetailPage extends HookConsumerWidget {
           if (focus.value is DetailFocusPrimaryAction && screenshots.isNotEmpty && currentOffset < screenshotsHiddenOffset) {
             focusScreenshot(0);
           } else {
-            final target = _nudgeScroll(pageScrollController, _pageScrollStep);
+            final target = _nudgeScroll(pageScrollController, _pageScrollStep, scrollDuration);
             if (target != null && target >= screenshotsHiddenOffset && focus.value is DetailFocusScreenshot) {
               focus.value = const DetailFocusPrimaryAction();
             }
@@ -365,7 +367,7 @@ class DetailPage extends HookConsumerWidget {
         case GamepadAction.up:
           final currentOffset = pageScrollController.hasClients ? pageScrollController.offset : 0.0;
           if (currentOffset > 0.5) {
-            _nudgeScroll(pageScrollController, -_pageScrollStep);
+            _nudgeScroll(pageScrollController, -_pageScrollStep, scrollDuration);
           } else if (focus.value is DetailFocusScreenshot) {
             focus.value = const DetailFocusPrimaryAction();
           }
@@ -709,6 +711,7 @@ class _DetailHeaderSliverDelegate extends SliverPersistentHeaderDelegate {
       ),
       child: entry.tile.iconUrl.isNotEmpty
           ? TshopTile(
+              packageName: entry.packageName,
               icon: CachedNetworkImageProvider(
                 entry.tile.iconUrl,
                 cacheManager: cacheManager,
@@ -719,16 +722,20 @@ class _DetailHeaderSliverDelegate extends SliverPersistentHeaderDelegate {
               radius: tileRadius,
               semanticLabel: appName,
             )
-          : Container(
-              width: tileSize,
-              height: tileSize,
-              decoration: BoxDecoration(
-                gradient: gradient,
-                borderRadius: BorderRadius.circular(tileRadius),
-              ),
-              foregroundDecoration: BoxDecoration(
-                gradient: tileSheen,
-                borderRadius: BorderRadius.circular(tileRadius),
+          : tileHero(
+              context,
+              entry.packageName,
+              Container(
+                width: tileSize,
+                height: tileSize,
+                decoration: BoxDecoration(
+                  gradient: gradient,
+                  borderRadius: BorderRadius.circular(tileRadius),
+                ),
+                foregroundDecoration: BoxDecoration(
+                  gradient: tileSheen,
+                  borderRadius: BorderRadius.circular(tileRadius),
+                ),
               ),
             ),
     );
@@ -1014,10 +1021,12 @@ class _DetailHeroBannerLayer extends StatelessWidget {
         final fadeRange = collapseExtent + _heroBannerExtraFadeRange;
         final fadeT = (offset / fadeRange).clamp(0.0, 1.0);
         final opacity = (1.0 - Curves.easeOut.transform(fadeT)).clamp(0.0, 1.0);
-        final translateY = -(offset * _heroBannerParallaxFactor).clamp(
-          0.0,
-          _heroBannerMaxParallax,
-        );
+        final translateY = MediaQuery.disableAnimationsOf(context)
+            ? 0.0
+            : -(offset * _heroBannerParallaxFactor).clamp(
+                0.0,
+                _heroBannerMaxParallax,
+              );
 
         return IgnorePointer(
           child: Opacity(
@@ -1131,7 +1140,7 @@ class _DetailScreenshotStrip extends StatelessWidget {
   }
 }
 
-class _ScreenshotThumb extends HookWidget {
+class _ScreenshotThumb extends StatelessWidget {
   const _ScreenshotThumb({
     required this.screenshot,
     required this.index,
@@ -1155,7 +1164,6 @@ class _ScreenshotThumb extends HookWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = context.tshop;
-    final breath = useFocusBreath(focused: focused);
     final radius = BorderRadius.circular(12);
     final placeholder = _EmptyScreenshotPlaceholder(
       width: width,
@@ -1170,38 +1178,25 @@ class _ScreenshotThumb extends HookWidget {
       child: MouseRegion(
         cursor: SystemMouseCursors.click,
         onEnter: (_) => onHover(),
-        child: GestureDetector(
+        child: TshopLift(
+          focused: focused,
           onTap: onTap,
-          child: AnimatedSlide(
-            offset: Offset(0, focused ? -2 / height : 0),
-            duration: const Duration(milliseconds: 120),
-            curve: focusLiftCurve,
-            child: AnimatedScale(
-              scale: focused ? 1.04 : 1,
-              duration: const Duration(milliseconds: 120),
-              curve: focusLiftCurve,
-              child: AnimatedBuilder(
-                animation: breath,
-                builder: (context, child) => Container(
-                  width: width,
-                  height: height,
-                  decoration: BoxDecoration(
-                    color: Colors.black,
-                    borderRadius: radius,
-                    boxShadow: focused ? tokens.focusRing(breath: breath.value) : tokens.cardShadow,
-                  ),
-                  child: child,
-                ),
-                child: ClipRRect(
-                  borderRadius: radius,
-                  child: CachedNetworkImage(
-                    imageUrl: screenshot.thumbUrl,
-                    cacheManager: cacheManager,
-                    fit: BoxFit.cover,
-                    placeholder: (context, url) => placeholder,
-                    errorWidget: (context, url, error) => placeholder,
-                  ),
-                ),
+          lift: 2,
+          radius: radius,
+          shadow: tokens.cardShadow,
+          glossy: true,
+          child: Container(
+            width: width,
+            height: height,
+            decoration: BoxDecoration(color: Colors.black, borderRadius: radius),
+            child: ClipRRect(
+              borderRadius: radius,
+              child: CachedNetworkImage(
+                imageUrl: screenshot.thumbUrl,
+                cacheManager: cacheManager,
+                fit: BoxFit.cover,
+                placeholder: (context, url) => placeholder,
+                errorWidget: (context, url, error) => placeholder,
               ),
             ),
           ),
@@ -1636,6 +1631,7 @@ void _scrollThumbnailIntoView(
   ScrollController controller,
   int index,
   double shotWidth,
+  Duration duration,
 ) {
   if (!controller.hasClients) {
     return;
@@ -1654,9 +1650,9 @@ void _scrollThumbnailIntoView(
     target = itemEnd + _headerHorizontalInsetExpanded - position.viewportDimension;
   }
   if (target != null) {
-    controller.animateTo(
+    position.moveTo(
       target.clamp(0, position.maxScrollExtent),
-      duration: const Duration(milliseconds: 160),
+      duration: duration,
       curve: Curves.easeOut,
     );
   }
@@ -1669,7 +1665,7 @@ double _scrollOffsetOf(ScrollController controller) {
   return math.max(0, controller.offset);
 }
 
-double? _nudgeScroll(ScrollController controller, double delta) {
+double? _nudgeScroll(ScrollController controller, double delta, Duration duration) {
   if (controller.positions.length != 1) {
     return null;
   }
@@ -1678,9 +1674,9 @@ double? _nudgeScroll(ScrollController controller, double delta) {
     return null;
   }
   final target = (position.pixels + delta).clamp(0.0, position.maxScrollExtent);
-  controller.animateTo(
+  position.moveTo(
     target,
-    duration: const Duration(milliseconds: 160),
+    duration: duration,
     curve: Curves.easeOutCubic,
   );
   return target;

@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:tshop/src/theme/tshop_tokens.dart';
 import 'package:tshop/src/theme/widgets/pad_glyph.dart';
 import 'package:tshop/src/theme/widgets/tshop_chip.dart';
+import 'package:tshop/src/theme/widgets/tshop_progress_fill.dart';
 
 /// 3DS-style bitmapped Wi-Fi: 9 × 7 pixel fan.
 const _wifiPixels = [
@@ -60,7 +61,7 @@ class LegendItem {
 }
 
 /// Frosted pill across the top: logo, L / tabs / R, search, status.
-class TshopTopBar extends StatelessWidget {
+class TshopTopBar extends StatefulWidget {
   /// Creates a top bar.
   const TshopTopBar({
     required this.destination,
@@ -95,15 +96,53 @@ class TshopTopBar extends StatelessWidget {
   final ValueChanged<TshopDestination>? onDestination;
 
   @override
+  State<TshopTopBar> createState() => _TshopTopBarState();
+}
+
+class _TshopTopBarState extends State<TshopTopBar> with TickerProviderStateMixin {
+  TabController? _tabs;
+  bool? _reduced;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final reduced = MediaQuery.disableAnimationsOf(context);
+    if (_reduced == reduced && _tabs != null) return;
+    _reduced = reduced;
+    _tabs?.dispose();
+    _tabs = TabController(
+      vsync: this,
+      length: TshopDestination.values.length,
+      initialIndex: widget.destination.index,
+      animationDuration: reduced ? Duration.zero : const Duration(milliseconds: 240),
+    );
+  }
+
+  @override
+  void didUpdateWidget(TshopTopBar oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.destination != widget.destination) {
+      _tabs?.animateTo(widget.destination.index);
+    }
+  }
+
+  @override
+  void dispose() {
+    _tabs?.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     final tokens = context.tshop;
     final ui = Theme.of(context).textTheme.labelMedium;
+    final pill = BorderRadius.circular(TshopMetrics.pillRadius);
     return Container(
       height: 38,
       padding: const EdgeInsets.only(left: 5, right: 6),
       decoration: BoxDecoration(
         color: tokens.shelf,
-        borderRadius: BorderRadius.circular(TshopMetrics.pillRadius),
+        borderRadius: pill,
         boxShadow: tokens.shelfShadow,
       ),
       child: Row(
@@ -111,31 +150,61 @@ class TshopTopBar extends StatelessWidget {
         children: [
           const TshopLogo(),
           const PadGlyph(PadButton.l),
-          Row(
-            mainAxisSize: MainAxisSize.min,
-            spacing: 2,
-            children: [
-              for (final item in TshopDestination.values)
-                _Tab(
-                  label: item.label,
-                  active: item == destination,
-                  count: item == TshopDestination.library ? libraryCount : 0,
-                  onTap: onDestination == null ? null : () => onDestination!(item),
+          ExcludeFocus(
+            child: IgnorePointer(
+              ignoring: widget.onDestination == null,
+              child: SizedBox(
+                height: 28,
+                child: TabBar(
+                  controller: _tabs,
+                  isScrollable: true,
+                  tabAlignment: TabAlignment.start,
+                  indicatorSize: TabBarIndicatorSize.tab,
+                  indicatorAnimation: TabIndicatorAnimation.elastic,
+                  splashBorderRadius: pill,
+                  splashFactory: NoSplash.splashFactory,
+                  overlayColor: const WidgetStatePropertyAll(Colors.transparent),
+                  indicator: BoxDecoration(
+                    color: tokens.tabActive,
+                    borderRadius: pill,
+                    boxShadow: const [
+                      BoxShadow(color: Color(0x1F141C30), offset: Offset(0, 1), blurRadius: 3),
+                    ],
+                  ),
+                  dividerHeight: 0,
+                  labelPadding: const EdgeInsets.symmetric(horizontal: 12),
+                  labelStyle: ui,
+                  unselectedLabelStyle: ui,
+                  labelColor: tokens.ink,
+                  unselectedLabelColor: tokens.ink2,
+                  onTap: (i) => widget.onDestination?.call(TshopDestination.values[i]),
+                  tabs: [
+                    for (final item in TshopDestination.values)
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        spacing: 5,
+                        children: [
+                          Text(item.label),
+                          if (item == TshopDestination.library && widget.libraryCount > 0) TshopCountBadge(widget.libraryCount),
+                        ],
+                      ),
+                  ],
                 ),
-            ],
+              ),
+            ),
           ),
           const PadGlyph(PadButton.r),
           const Spacer(),
-          if (showSearch) _SearchPill(query: query),
+          if (widget.showSearch) _SearchPill(query: widget.query),
           Padding(
             padding: const EdgeInsets.only(left: 6, right: 4),
             child: Row(
               mainAxisSize: MainAxisSize.min,
               spacing: 8,
               children: [
-                TshopWifiGlyph(online: online),
+                TshopWifiGlyph(online: widget.online),
                 Text(
-                  time,
+                  widget.time,
                   style: ui?.copyWith(
                     fontFeatures: const [FontFeature.tabularFigures()],
                   ),
@@ -293,11 +362,7 @@ class TshopDownloadsPill extends StatelessWidget {
               height: 5,
               child: ColoredBox(
                 color: tokens.chip,
-                child: FractionallySizedBox(
-                  alignment: Alignment.centerLeft,
-                  widthFactor: progress.clamp(0, 1),
-                  child: const ColoredBox(color: TshopBrand.accent),
-                ),
+                child: TshopProgressFill(value: progress),
               ),
             ),
           ),
@@ -372,59 +437,6 @@ class TshopWifiGlyph extends StatelessWidget {
       child: CustomPaint(
         size: const Size(18, 14),
         painter: _WifiPainter(online: online, ink: context.tshop.ink2),
-      ),
-    );
-  }
-}
-
-class _Tab extends StatelessWidget {
-  const _Tab({
-    required this.label,
-    required this.active,
-    required this.count,
-    this.onTap,
-  });
-
-  final String label;
-  final bool active;
-  final int count;
-  final VoidCallback? onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = context.tshop;
-    return GestureDetector(
-      onTap: onTap,
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 120),
-        height: 28,
-        padding: const EdgeInsets.symmetric(horizontal: 12),
-        decoration: BoxDecoration(
-          color: active ? tokens.tabActive : Colors.transparent,
-          borderRadius: BorderRadius.circular(TshopMetrics.pillRadius),
-          boxShadow: active
-              ? const [
-                  BoxShadow(
-                    color: Color(0x1F141C30),
-                    offset: Offset(0, 1),
-                    blurRadius: 3,
-                  ),
-                ]
-              : const [],
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          spacing: 5,
-          children: [
-            Text(
-              label,
-              style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                color: active ? tokens.ink : tokens.ink2,
-              ),
-            ),
-            if (count > 0) TshopCountBadge(count),
-          ],
-        ),
       ),
     );
   }

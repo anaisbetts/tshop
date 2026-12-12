@@ -194,7 +194,7 @@ class TshopInfoStrip extends StatelessWidget {
   /// App name (or screen title when nothing is focused).
   final String title;
 
-  /// Optional one-line subtitle: why it matters, or the failure.
+  /// Optional single-line subtitle: why it matters, or the failure.
   final String? summary;
 
   /// Category and status chips, right-aligned.
@@ -204,7 +204,8 @@ class TshopInfoStrip extends StatelessWidget {
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
     final summaryText = summary;
-    final hasSummary = summaryText != null && summaryText.isNotEmpty;
+    final hasSummary = summaryText != null;
+    final summaryStyle = text.bodyMedium?.copyWith(color: context.tshop.ink2, height: 1.3);
     return ConstrainedBox(
       constraints: BoxConstraints(minHeight: hasSummary ? 52 : 36),
       child: Padding(
@@ -228,12 +229,9 @@ class TshopInfoStrip extends StatelessWidget {
                   if (hasSummary)
                     Text(
                       summaryText,
-                      maxLines: 2,
+                      maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: text.bodyMedium?.copyWith(
-                        color: context.tshop.ink2,
-                        height: 1.3,
-                      ),
+                      style: summaryStyle,
                     ),
                 ],
               ),

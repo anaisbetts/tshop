@@ -1,8 +1,8 @@
-import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:tshop/src/theme/tshop_tokens.dart';
 import 'package:tshop/src/theme/widgets/focus_breath.dart';
 import 'package:tshop/src/theme/widgets/tshop_chip.dart';
+import 'package:tshop/src/theme/widgets/tshop_progress_fill.dart';
 import 'package:tshop/src/theme/widgets/tshop_tile.dart';
 
 const double _detailIconSize = 48;
@@ -50,7 +50,7 @@ enum _DetailMarkKind { installed, foreign, update, failed }
 
 /// Explorer-style detail tile: glossy square icon on the left, title + status
 /// badge and two-line description stacked on the right.
-class TshopDetailTile extends HookWidget {
+class TshopDetailTile extends StatelessWidget {
   /// Creates a [TshopDetailTile].
   const TshopDetailTile({
     required this.icon,
@@ -66,6 +66,7 @@ class TshopDetailTile extends HookWidget {
     this.focused = false,
     this.badge,
     this.semanticLabel,
+    this.packageName,
     this.onTap,
   });
 
@@ -108,6 +109,9 @@ class TshopDetailTile extends HookWidget {
   /// Accessible label; defaults to [title].
   final String? semanticLabel;
 
+  /// Stable identity for the flight to and from the detail header.
+  final String? packageName;
+
   /// Called on tap / A.
   final VoidCallback? onTap;
 
@@ -115,7 +119,6 @@ class TshopDetailTile extends HookWidget {
   Widget build(BuildContext context) {
     final tokens = context.tshop;
     final text = Theme.of(context).textTheme;
-    final breath = useFocusBreath(focused: focused);
     final dim = needsHardware || (this.context == TileContext.library && status == TileStatus.otherSource);
     final busy = status == TileStatus.downloading || status == TileStatus.confirm;
     final tileRadius = BorderRadius.circular(TshopMetrics.cardRadius);
@@ -126,84 +129,75 @@ class TshopDetailTile extends HookWidget {
       label: semanticLabel ?? title,
       child: MouseRegion(
         cursor: onTap == null ? SystemMouseCursors.basic : SystemMouseCursors.click,
-        child: GestureDetector(
+        child: TshopLift(
+          focused: focused,
           onTap: onTap,
-          child: AnimatedSlide(
-            offset: Offset(0, focused ? -1 / height : 0),
-            duration: const Duration(milliseconds: 120),
-            curve: focusLiftCurve,
-            child: AnimatedScale(
-              scale: focused ? 1.015 : 1,
-              duration: const Duration(milliseconds: 120),
-              curve: focusLiftCurve,
-              child: AnimatedBuilder(
-                animation: breath,
-                builder: (context, child) => Container(
-                  height: height,
-                  padding: const EdgeInsets.fromLTRB(8, 7, 11, 7),
-                  decoration: BoxDecoration(
-                    color: focused ? tokens.card : tokens.detailTile,
-                    borderRadius: tileRadius,
-                    boxShadow: focused ? tokens.focusRing(breath: breath.value) : tokens.detailTileShadow,
-                  ),
-                  child: child,
+          scale: 1.015,
+          lift: 1,
+          radius: tileRadius,
+          shadow: tokens.detailTileShadow,
+          child: Container(
+            height: height,
+            padding: const EdgeInsets.fromLTRB(8, 7, 11, 7),
+            decoration: BoxDecoration(
+              color: focused ? tokens.card : tokens.detailTile,
+              borderRadius: tileRadius,
+            ),
+            child: Row(
+              spacing: 10,
+              children: [
+                _DetailTileIcon(
+                  packageName: packageName,
+                  icon: icon,
+                  backdrop: backdrop,
+                  iconScale: iconScale,
+                  status: status,
+                  tileContext: this.context,
+                  progress: progress,
+                  dim: dim,
+                  busy: busy,
                 ),
-                child: Row(
-                  spacing: 10,
-                  children: [
-                    _DetailTileIcon(
-                      icon: icon,
-                      backdrop: backdrop,
-                      iconScale: iconScale,
-                      status: status,
-                      tileContext: this.context,
-                      progress: progress,
-                      dim: dim,
-                      busy: busy,
-                    ),
-                    Expanded(
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        spacing: 2,
+                Expanded(
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    spacing: 2,
+                    children: [
+                      Row(
+                        spacing: 6,
                         children: [
-                          Row(
-                            spacing: 6,
-                            children: [
-                              Expanded(
-                                child: Text(
-                                  title,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: text.titleSmall?.copyWith(
-                                    fontSize: 13.5,
-                                    fontWeight: FontWeight.w800,
-                                    height: 1.2,
-                                    letterSpacing: -0.14,
-                                    color: dim ? tokens.ink2 : tokens.ink,
-                                  ),
-                                ),
+                          Expanded(
+                            child: Text(
+                              title,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: text.titleSmall?.copyWith(
+                                fontSize: 13.5,
+                                fontWeight: FontWeight.w800,
+                                height: 1.2,
+                                letterSpacing: -0.14,
+                                color: dim ? tokens.ink2 : tokens.ink,
                               ),
-                              if (badge != null) _DetailBadgeView(badge: badge!),
-                            ],
-                          ),
-                          Text(
-                            description,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: text.bodySmall?.copyWith(
-                              fontSize: 11.5,
-                              fontWeight: FontWeight.w500,
-                              height: 1.28,
-                              color: dim ? tokens.ink3 : tokens.ink2,
                             ),
                           ),
+                          if (badge != null) _DetailBadgeView(badge: badge!),
                         ],
                       ),
-                    ),
-                  ],
+                      Text(
+                        description,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: text.bodySmall?.copyWith(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w500,
+                          height: 1.28,
+                          color: dim ? tokens.ink3 : tokens.ink2,
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
-              ),
+              ],
             ),
           ),
         ),
@@ -303,6 +297,7 @@ class TshopDetailFrame extends StatelessWidget {
 class _DetailTileIcon extends StatelessWidget {
   const _DetailTileIcon({
     required this.icon,
+    required this.packageName,
     required this.backdrop,
     required this.iconScale,
     required this.status,
@@ -313,6 +308,7 @@ class _DetailTileIcon extends StatelessWidget {
   });
 
   final ImageProvider icon;
+  final String? packageName;
   final Gradient backdrop;
   final double iconScale;
   final TileStatus status;
@@ -346,13 +342,17 @@ class _DetailTileIcon extends StatelessWidget {
         clipBehavior: Clip.none,
         children: [
           Positioned.fill(
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                gradient: backdrop,
-                borderRadius: radius,
-                boxShadow: _detailIconShadow,
+            child: tileHero(
+              context,
+              packageName,
+              DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: backdrop,
+                  borderRadius: radius,
+                  boxShadow: _detailIconShadow,
+                ),
+                child: ClipRRect(borderRadius: radius, child: art),
               ),
-              child: ClipRRect(borderRadius: radius, child: art),
             ),
           ),
           ..._overlay(tokens),
@@ -448,16 +448,7 @@ class _DetailProgressBar extends StatelessWidget {
         ),
         child: ClipRRect(
           borderRadius: BorderRadius.circular(TshopMetrics.pillRadius),
-          child: Align(
-            alignment: Alignment.centerLeft,
-            child: FractionallySizedBox(
-              widthFactor: value.clamp(0, 1),
-              heightFactor: 1,
-              child: ColoredBox(
-                color: done ? TshopBrand.good : TshopBrand.accent,
-              ),
-            ),
-          ),
+          child: TshopProgressFill(value: value, done: done),
         ),
       ),
     );

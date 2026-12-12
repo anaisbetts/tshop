@@ -12,6 +12,32 @@ import 'test_helpers.dart';
 
 void main() {
   group('ScreenshotViewerPage', () {
+    testWidgets('a second shoulder press retargets the slide and a slow drag follows the finger', (tester) async {
+      final entry = buildWayfinderEntry();
+      await pumpDetailApp(
+        tester,
+        entries: [entry],
+        initialLocation: '/app/${entry.packageName}/screenshots/0',
+      );
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.bracketRight);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 20));
+      await tester.sendKeyEvent(LogicalKeyboardKey.bracketRight);
+      await tester.pumpAndSettle();
+      expect(find.text('3 / 4'), findsOneWidget);
+
+      final viewer = find.byType(PageView);
+      final drag = await tester.startGesture(tester.getCenter(viewer));
+      await drag.moveBy(const Offset(30, 0));
+      await drag.moveBy(Offset(tester.getSize(viewer).width * 0.65, 0));
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(find.text('2 / 4'), findsOneWidget);
+      await drag.up();
+      await tester.pumpAndSettle();
+      expect(find.text('2 / 4'), findsOneWidget);
+    });
+
     testWidgets(
       'starts at initialIndex and updates counter and dots on button taps',
       (tester) async {

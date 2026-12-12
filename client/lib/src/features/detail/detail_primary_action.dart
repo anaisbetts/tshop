@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 import 'dart:ui' show lerpDouble;
 
+import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:tshop/src/features/detail/detail_art.dart';
 import 'package:tshop/src/install/app_install_state.dart';
@@ -20,7 +21,7 @@ const double _wideCollapsedScale = 0.9;
 const double _compactCollapsedScale = 0.86;
 
 /// Primary action pill and optional one-line explainer for an app on Detail.
-class DetailPrimaryAction extends StatelessWidget {
+class DetailPrimaryAction extends HookWidget {
   /// Creates a primary action block for [appState].
   const DetailPrimaryAction({
     required this.appState,
@@ -90,7 +91,33 @@ class DetailPrimaryAction extends StatelessWidget {
       0.0,
       1.0,
     );
-    final button = _buildButton();
+    final burst = useAnimationController(duration: const Duration(milliseconds: 560));
+    final pending = useRef<String?>(null);
+    final reduced = MediaQuery.disableAnimationsOf(context);
+    useEffect(() {
+      // The queue can clear a frame before Android's installed list refreshes.
+      if (appState.status == AppCatalogStatus.installed) {
+        if (!reduced && pending.value == appState.entry.packageName) burst.forward(from: 0);
+        pending.value = null;
+      } else if (appState.activeTask != null) {
+        pending.value = appState.status == AppCatalogStatus.failed ? null : appState.entry.packageName;
+      }
+      return null;
+    }, [appState.entry.packageName, appState.status, reduced]);
+
+    final button = Stack(
+      fit: StackFit.passthrough,
+      clipBehavior: Clip.none,
+      children: [
+        _buildButton(),
+        if (!reduced && appState.status == AppCatalogStatus.installed)
+          Positioned.fill(
+            top: -28,
+            bottom: -28,
+            child: IgnorePointer(child: CustomPaint(painter: _InstallStars(burst))),
+          ),
+      ],
+    );
     final explainer = _resolveExplainer();
 
     if (compact) {
@@ -392,6 +419,39 @@ class DetailPrimaryAction extends StatelessWidget {
         return const _Explainer(text: _otherSourceExplainer);
     }
   }
+}
+
+class _InstallStars extends CustomPainter {
+  _InstallStars(this.burst) : super(repaint: burst);
+
+  final Animation<double> burst;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (!burst.isAnimating) return;
+    final paint = Paint();
+    for (var i = 0; i < 8; i++) {
+      final t = ((burst.value - (i % 3) * 0.06) / 0.88).clamp(0.0, 1.0);
+      if (t <= 0 || t >= 1) continue;
+      final distance = Curves.easeOutCubic.transform(t);
+      final x = size.width * (0.5 + ((i % 4) - 1.5) * (0.17 + distance * 0.11));
+      final y = size.height / 2 + (i.isEven == (i < 4) ? 1 : -1) * (17 + distance * (i < 4 ? 25 : 19));
+      final r = math.sin(math.pi * math.sqrt(t)) * (i < 4 ? 5 : 3);
+      paint.color = i < 4 ? TshopBrand.accentBright : TshopBrand.good;
+      canvas.drawPath(
+        Path()
+          ..moveTo(x, y - r)
+          ..quadraticBezierTo(x, y, x + r, y)
+          ..quadraticBezierTo(x, y, x, y + r)
+          ..quadraticBezierTo(x, y, x - r, y)
+          ..quadraticBezierTo(x, y, x, y - r),
+        paint,
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(_InstallStars oldDelegate) => oldDelegate.burst != burst;
 }
 
 class _Explainer {

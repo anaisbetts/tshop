@@ -190,27 +190,30 @@ class TshopHomeShell extends HookConsumerWidget {
                           itemCount: TshopDestination.values.length,
                           onPageChanged: handlePageChanged,
                           itemBuilder: (context, index) => ClipRect(
-                            child: switch (TshopDestination.values[index]) {
-                              TshopDestination.browse => BrowsePage(
-                                embedded: true,
-                                isActive: activeDestination == TshopDestination.browse,
-                                searchQuery: searchQuery.value,
-                                isSearchOpen: isSearchOpen.value,
-                                onSearchQueryChanged: (value) => searchQuery.value = value,
-                                onSearchOpenChanged: (open) => isSearchOpen.value = open,
-                                onDestination: selectDestination,
-                              ),
-                              TshopDestination.library => LibraryPage(
-                                embedded: true,
-                                isActive: activeDestination == TshopDestination.library,
-                                onDestination: selectDestination,
-                              ),
-                              TshopDestination.settings => SettingsPage(
-                                embedded: true,
-                                isActive: activeDestination == TshopDestination.settings,
-                                onDestination: selectDestination,
-                              ),
-                            },
+                            child: HeroMode(
+                              enabled: activeDestination.index == index,
+                              child: switch (TshopDestination.values[index]) {
+                                TshopDestination.browse => BrowsePage(
+                                  embedded: true,
+                                  isActive: activeDestination == TshopDestination.browse,
+                                  searchQuery: searchQuery.value,
+                                  isSearchOpen: isSearchOpen.value,
+                                  onSearchQueryChanged: (value) => searchQuery.value = value,
+                                  onSearchOpenChanged: (open) => isSearchOpen.value = open,
+                                  onDestination: selectDestination,
+                                ),
+                                TshopDestination.library => LibraryPage(
+                                  embedded: true,
+                                  isActive: activeDestination == TshopDestination.library,
+                                  onDestination: selectDestination,
+                                ),
+                                TshopDestination.settings => SettingsPage(
+                                  embedded: true,
+                                  isActive: activeDestination == TshopDestination.settings,
+                                  onDestination: selectDestination,
+                                ),
+                              },
+                            ),
                           ),
                         ),
                       ),

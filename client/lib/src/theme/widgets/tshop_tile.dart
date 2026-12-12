@@ -1,7 +1,7 @@
-import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:tshop/src/theme/tshop_tokens.dart';
 import 'package:tshop/src/theme/widgets/focus_breath.dart';
+import 'package:tshop/src/theme/widgets/tshop_progress_fill.dart';
 
 const _tileShadow = [
   BoxShadow(color: Color(0x29141C30), offset: Offset(0, 3), blurRadius: 8),
@@ -14,6 +14,21 @@ const tileSheen = LinearGradient(
   colors: [Color(0x38FFFFFF), Color(0x0AFFFFFF), Color(0x00FFFFFF)],
   stops: [0, 0.46, 0.47],
 );
+
+/// Keeps status marks and controller focus on the shelf as the artwork flies.
+Widget tileHero(BuildContext context, String? packageName, Widget art) {
+  if (packageName == null || MediaQuery.disableAnimationsOf(context)) return art;
+  return Hero(
+    tag: packageName,
+    createRectTween: (begin, end) => MaterialRectCenterArcTween(begin: begin, end: end),
+    // Use the shelf's already decoded icon while the header image resolves.
+    flightShuttleBuilder: (_, _, direction, from, to) {
+      final shelf = direction == HeroFlightDirection.push ? from : to;
+      return (shelf.widget as Hero).child;
+    },
+    child: art,
+  );
+}
 
 /// What the client knows about one package on this device.
 enum TileStatus {
@@ -51,7 +66,7 @@ enum TileContext {
 enum _Mark { installed, foreign, update, failed }
 
 /// Unlabelled square app tile with a status mark, focus ring and lift.
-class TshopTile extends HookWidget {
+class TshopTile extends StatelessWidget {
   /// Creates a tile.
   const TshopTile({
     required this.icon,
@@ -66,6 +81,7 @@ class TshopTile extends HookWidget {
     this.size = TshopMetrics.tile,
     this.radius = TshopMetrics.tileRadius,
     this.semanticLabel,
+    this.packageName,
     this.onTap,
   });
 
@@ -102,13 +118,15 @@ class TshopTile extends HookWidget {
   /// App name for screen readers.
   final String? semanticLabel;
 
+  /// Stable identity for the flight to and from the detail header.
+  final String? packageName;
+
   /// Called on tap / A.
   final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
     final tokens = context.tshop;
-    final breath = useFocusBreath(focused: focused);
     final dim = needsHardware || (this.context == TileContext.library && status == TileStatus.otherSource);
     final busy = status == TileStatus.downloading || status == TileStatus.confirm;
     final borderRadius = BorderRadius.circular(radius);
@@ -124,56 +142,41 @@ class TshopTile extends HookWidget {
         const DecoratedBox(decoration: BoxDecoration(gradient: tileSheen)),
       ],
     );
+    if (!dim && busy) {
+      art = ColorFiltered(colorFilter: _saturate(0.7, 0.82), child: art);
+    }
+
+    var tileArt = tileHero(
+      context,
+      packageName,
+      ClipRRect(borderRadius: borderRadius, child: art),
+    );
     if (dim) {
-      art = Opacity(
-        opacity: 0.48,
-        child: ColorFiltered(
-          colorFilter: _saturate(0),
-          child: art,
+      tileArt = DecoratedBox(
+        decoration: BoxDecoration(color: tokens.card, borderRadius: borderRadius),
+        child: Opacity(
+          opacity: 0.48,
+          child: ColorFiltered(colorFilter: _saturate(0), child: tileArt),
         ),
       );
-    } else if (busy) {
-      art = ColorFiltered(colorFilter: _saturate(0.7, 0.82), child: art);
     }
 
     return Semantics(
       button: true,
       selected: focused,
       label: semanticLabel,
-      child: GestureDetector(
+      child: TshopLift(
+        focused: focused,
         onTap: onTap,
-        child: AnimatedSlide(
-          offset: Offset(0, focused ? -2 / size : 0),
-          duration: const Duration(milliseconds: 120),
-          curve: focusLiftCurve,
-          child: AnimatedScale(
-            scale: focused ? 1.07 : 1,
-            duration: const Duration(milliseconds: 120),
-            curve: focusLiftCurve,
-            child: SizedBox.square(
-              dimension: size,
-              child: Stack(
-                clipBehavior: Clip.none,
-                children: [
-                  Positioned.fill(
-                    child: AnimatedBuilder(
-                      animation: breath,
-                      builder: (context, child) => DecoratedBox(
-                        decoration: BoxDecoration(
-                          color: dim ? tokens.card : null,
-                          borderRadius: borderRadius,
-                          boxShadow: focused ? tokens.focusRing(breath: breath.value) : _tileShadow,
-                        ),
-                        child: child,
-                      ),
-                      child: ClipRRect(borderRadius: borderRadius, child: art),
-                    ),
-                  ),
-                  ..._overlay(tokens),
-                ],
-              ),
-            ),
-          ),
+        radius: borderRadius,
+        shadow: _tileShadow,
+        scale: 1.07,
+        lift: 2,
+        glossy: true,
+        overlay: _overlay(tokens),
+        child: SizedBox.square(
+          dimension: size,
+          child: tileArt,
         ),
       ),
     );
@@ -227,7 +230,7 @@ class TshopTile extends HookWidget {
 }
 
 /// Square orange tile for an action that lives in the grid (Update All).
-class TshopActionTile extends HookWidget {
+class TshopActionTile extends StatelessWidget {
   /// Creates an action tile.
   const TshopActionTile({
     required this.icon,
@@ -255,51 +258,45 @@ class TshopActionTile extends HookWidget {
 
   @override
   Widget build(BuildContext context) {
-    final tokens = context.tshop;
-    final breath = useFocusBreath(focused: focused);
     final borderRadius = BorderRadius.circular(TshopMetrics.tileRadius);
     return Semantics(
       button: true,
       selected: focused,
       label: label,
-      child: GestureDetector(
+      child: TshopLift(
+        focused: focused,
         onTap: onTap,
-        child: AnimatedScale(
-          scale: focused ? 1.07 : 1,
-          duration: const Duration(milliseconds: 120),
-          curve: focusLiftCurve,
-          child: AnimatedBuilder(
-            animation: breath,
-            builder: (context, child) => Container(
-              width: size,
-              height: size,
-              decoration: BoxDecoration(
-                gradient: TshopBrand.accentGradient,
-                borderRadius: borderRadius,
-                boxShadow: focused ? tokens.focusRing(breath: breath.value) : _tileShadow,
-              ),
-              foregroundDecoration: BoxDecoration(
-                gradient: tileSheen,
-                borderRadius: borderRadius,
-              ),
-              child: child,
-            ),
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              spacing: 4,
-              children: [
-                Icon(icon, size: 30, color: Colors.white),
-                Text(
-                  label,
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 10.5,
-                    fontWeight: FontWeight.w800,
-                    height: 1,
-                  ),
+        radius: borderRadius,
+        shadow: _tileShadow,
+        scale: 1.07,
+        lift: 2,
+        glossy: true,
+        child: Container(
+          width: size,
+          height: size,
+          decoration: BoxDecoration(
+            gradient: TshopBrand.accentGradient,
+            borderRadius: borderRadius,
+          ),
+          foregroundDecoration: BoxDecoration(
+            gradient: tileSheen,
+            borderRadius: borderRadius,
+          ),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            spacing: 4,
+            children: [
+              Icon(icon, size: 30, color: Colors.white),
+              Text(
+                label,
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 10.5,
+                  fontWeight: FontWeight.w800,
+                  height: 1,
                 ),
-              ],
-            ),
+              ),
+            ],
           ),
         ),
       ),
@@ -332,16 +329,7 @@ class _TileProgress extends StatelessWidget {
         ),
         child: ClipRRect(
           borderRadius: BorderRadius.circular(TshopMetrics.pillRadius),
-          child: Align(
-            alignment: Alignment.centerLeft,
-            child: FractionallySizedBox(
-              widthFactor: value.clamp(0, 1),
-              heightFactor: 1,
-              child: ColoredBox(
-                color: done ? TshopBrand.good : TshopBrand.accent,
-              ),
-            ),
-          ),
+          child: TshopProgressFill(value: value, done: done),
         ),
       ),
     );

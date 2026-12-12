@@ -23,6 +23,7 @@ import 'package:tshop/src/platform/app_services.dart';
 import 'package:tshop/src/theme/tshop_tokens.dart';
 import 'package:tshop/src/theme/widgets/pad_glyph.dart';
 import 'package:tshop/src/theme/widgets/tshop_button.dart';
+import 'package:tshop/src/theme/widgets/tshop_chip.dart';
 import 'package:tshop/src/theme/widgets/tshop_chrome.dart';
 import 'package:tshop/src/theme/widgets/tshop_detail_tile.dart';
 import 'package:tshop/src/theme/widgets/tshop_surfaces.dart';
@@ -436,7 +437,6 @@ class BrowsePage extends HookConsumerWidget {
       activeQuery: activeQuery,
       catalog: catalogState?.catalog,
       focusedResolved: focusedResolved,
-      compact: compact,
       locale: locale,
     );
     final leftHints = _buildLegendHints(
@@ -807,6 +807,7 @@ class BrowsePage extends HookConsumerWidget {
     return KeyedSubtree(
       key: tileKey,
       child: TshopDetailTile(
+        packageName: entry.packageName,
         icon: iconProvider,
         backdrop: parseTileBackdrop(entry.tile),
         iconScale: entry.tile.iconScale,
@@ -837,6 +838,7 @@ class BrowsePage extends HookConsumerWidget {
     return KeyedSubtree(
       key: tileKey,
       child: TshopTile(
+        packageName: entry.packageName,
         icon: iconProvider,
         backdrop: parseTileBackdrop(entry.tile),
         iconScale: entry.tile.iconScale,
@@ -1011,7 +1013,6 @@ TshopInfoStrip _buildInfoStrip({
   required String activeQuery,
   required CatalogDocument? catalog,
   required ResolvedAppState? focusedResolved,
-  required bool compact,
   required String locale,
 }) {
   if (isInitialLoading) {
@@ -1026,7 +1027,7 @@ TshopInfoStrip _buildInfoStrip({
       summary: 'Check your connection and retry to fetch the catalog.',
     );
   }
-  if (focusedResolved == null || catalog == null) {
+  if (focusedResolved == null) {
     return TshopInfoStrip(
       title: activeQuery.isNotEmpty ? 'No apps match “$activeQuery”' : 'Browse',
       summary: activeQuery.isNotEmpty ? 'Try a shorter word, or clear the search.' : 'No apps are currently available in this catalog.',
@@ -1036,12 +1037,16 @@ TshopInfoStrip _buildInfoStrip({
   return TshopInfoStrip(
     title: focusedResolved.entry.name.resolve(locale),
     summary: buildBrowseInfoSummary(focusedResolved, locale: locale),
-    chips: buildBrowseInfoChips(
-      focusedResolved,
-      catalog,
-      compact: compact,
-      locale: locale,
-    ),
+    chips: [
+      ?appStatusChip(
+        focusedResolved,
+        unmetCapabilityLabels: resolveBrowseCapabilityLabels(
+          focusedResolved.unmetCapabilities,
+          catalog,
+          locale: locale,
+        ),
+      ),
+    ],
   );
 }
 
@@ -1126,14 +1131,14 @@ void _ensureTileVisible({
     Scrollable.ensureVisible(
       tileContext,
       alignment: 0.08,
-      duration: const Duration(milliseconds: 160),
+      duration: MediaQuery.disableAnimationsOf(tileContext) ? Duration.zero : const Duration(milliseconds: 160),
       curve: Curves.easeOutCubic,
     );
   } else if (rightEdge > stripWidth - _scrollRevealPadding) {
     Scrollable.ensureVisible(
       tileContext,
       alignment: 0.92,
-      duration: const Duration(milliseconds: 160),
+      duration: MediaQuery.disableAnimationsOf(tileContext) ? Duration.zero : const Duration(milliseconds: 160),
       curve: Curves.easeOutCubic,
     );
   }
@@ -1177,14 +1182,14 @@ void _ensureDetailTileVisible({
     Scrollable.ensureVisible(
       tileContext,
       alignment: 0.16,
-      duration: const Duration(milliseconds: 160),
+      duration: MediaQuery.disableAnimationsOf(tileContext) ? Duration.zero : const Duration(milliseconds: 160),
       curve: Curves.easeOutCubic,
     );
   } else if (bottomEdge > listHeight - _detailScrollRevealBottomPadding) {
     Scrollable.ensureVisible(
       tileContext,
       alignment: 0.9,
-      duration: const Duration(milliseconds: 160),
+      duration: MediaQuery.disableAnimationsOf(tileContext) ? Duration.zero : const Duration(milliseconds: 160),
       curve: Curves.easeOutCubic,
     );
   }

@@ -207,7 +207,7 @@ class LibraryPage extends HookConsumerWidget {
         unawaited(
           Scrollable.ensureVisible(
             tileContext,
-            duration: const Duration(milliseconds: 160),
+            duration: MediaQuery.disableAnimationsOf(tileContext) ? Duration.zero : const Duration(milliseconds: 160),
             curve: Curves.easeOutCubic,
             alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
           ).then((_) {
@@ -216,7 +216,7 @@ class LibraryPage extends HookConsumerWidget {
             }
             return Scrollable.ensureVisible(
               tileContext,
-              duration: const Duration(milliseconds: 160),
+              duration: MediaQuery.disableAnimationsOf(tileContext) ? Duration.zero : const Duration(milliseconds: 160),
               curve: Curves.easeOutCubic,
               alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtStart,
             );
@@ -602,6 +602,7 @@ class _LibraryShelvesStrip extends StatelessWidget {
                     child: MouseRegion(
                       onEnter: (_) => onFocus(item.entry.packageName),
                       child: TshopTile(
+                        packageName: item.entry.packageName,
                         icon: resolveIcon(item.entry),
                         backdrop: _tileBackdropGradient(
                           item.entry.tile,
@@ -841,16 +842,17 @@ TshopInfoStrip _buildInfoStrip({
   }
 
   final entry = focusedItem.entry;
-  final statusChip = _statusChipForItem(focusedItem);
-  final chips = <TshopChip>[
-    if (!isSquare || statusChip == null) TshopChip(focusedItem.categoryLabel),
-    ?statusChip,
-  ];
-
+  final statusChip = appStatusChip(
+    focusedItem.state,
+    unmetCapabilityLabels: focusedItem.unmetCapabilityLabels,
+  );
   return TshopInfoStrip(
     title: entry.name.resolve(locale),
     summary: _summaryLineForItem(focusedItem, locale),
-    chips: chips,
+    chips: <TshopChip>[
+      if (!isSquare || statusChip == null) TshopChip(focusedItem.categoryLabel),
+      ?statusChip,
+    ],
   );
 }
 
@@ -866,49 +868,6 @@ String _summaryLineForItem(LibraryEntryItem item, String locale) {
     return otherSourceFailureMessage;
   }
   return item.entry.summary.resolve(locale);
-}
-
-TshopChip? _statusChipForItem(LibraryEntryItem item) {
-  if (item.unmetCapabilityLabels.isNotEmpty) {
-    return TshopChip(
-      'Needs ${item.unmetCapabilityLabels.join(', ')}',
-      tone: TshopChipTone.bad,
-    );
-  }
-  if (item.entry.rehostMode == RehostMode.landing) {
-    return const TshopChip('From the publisher');
-  }
-  switch (item.status) {
-    case AppCatalogStatus.available:
-      final sizeBytes = item.state.selectedVariant?.sizeBytes;
-      return sizeBytes == null ? null : TshopChip(formatByteSize(sizeBytes));
-    case AppCatalogStatus.landing:
-      return const TshopChip('From the publisher');
-    case AppCatalogStatus.installed:
-      return const TshopChip('Installed', tone: TshopChipTone.good);
-    case AppCatalogStatus.updateAvailable:
-      final targetVersion = item.entry.release?.versionName;
-      final label = (targetVersion != null && targetVersion.isNotEmpty) ? 'Update to $targetVersion' : 'Update available';
-      return TshopChip(label, tone: TshopChipTone.accent);
-    case AppCatalogStatus.queued:
-      return const TshopChip('Queued', tone: TshopChipTone.accent);
-    case AppCatalogStatus.downloading:
-      final percent = (libraryTileProgress(item) * 100).round();
-      return TshopChip('Downloading $percent%', tone: TshopChipTone.accent);
-    case AppCatalogStatus.verifying:
-      return const TshopChip('Verifying', tone: TshopChipTone.accent);
-    case AppCatalogStatus.installing:
-      return const TshopChip('Installing', tone: TshopChipTone.accent);
-    case AppCatalogStatus.awaitingConfirm:
-      return const TshopChip('Confirm with Android', tone: TshopChipTone.good);
-    case AppCatalogStatus.failed:
-      return TshopChip(
-        item.activeTask?.failureChipLabel ?? 'Install failed',
-        tone: TshopChipTone.bad,
-      );
-    case AppCatalogStatus.otherSource:
-      return const TshopChip('Installed from another source');
-  }
 }
 
 List<LegendItem> _legendForFocus({

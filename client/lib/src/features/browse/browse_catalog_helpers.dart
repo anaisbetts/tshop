@@ -429,33 +429,6 @@ double tileProgressForState(ResolvedAppState state) {
   };
 }
 
-/// Builds the 1–2 [TshopChip] pills displayed in the Browse info strip.
-///
-/// On [compact] widths, omits the category chip when a status chip is also
-/// present to preserve title/summary legibility.
-List<TshopChip> buildBrowseInfoChips(
-  ResolvedAppState state,
-  CatalogDocument catalog, {
-  required bool compact,
-  String locale = defaultCatalogLocale,
-}) {
-  final categoryLabel = _resolveCategoryLabel(
-    state.entry.category,
-    catalog,
-    locale: locale,
-  );
-  final categoryChip = TshopChip(categoryLabel);
-  final statusChip = _buildStatusChip(state, catalog, locale: locale);
-
-  if (statusChip == null) {
-    return <TshopChip>[categoryChip];
-  }
-  if (compact) {
-    return <TshopChip>[statusChip];
-  }
-  return <TshopChip>[categoryChip, statusChip];
-}
-
 /// Builds the one-line summary shown in the Browse info strip for [state].
 String buildBrowseInfoSummary(
   ResolvedAppState state, {
@@ -702,66 +675,6 @@ final class _TransparentFallbackCompleter extends ImageStreamCompleter {
   }
 }
 
-TshopChip? _buildStatusChip(
-  ResolvedAppState state,
-  CatalogDocument catalog, {
-  required String locale,
-}) {
-  if (state.unmetCapabilities.isNotEmpty) {
-    final labels = <String>[
-      for (final tag in state.unmetCapabilities) _resolveCapabilityLabel(tag, catalog, locale: locale),
-    ];
-    return TshopChip('Needs ${labels.join(', ')}', tone: TshopChipTone.bad);
-  }
-
-  return switch (state.status) {
-    AppCatalogStatus.installed => const TshopChip(
-      'Installed',
-      tone: TshopChipTone.good,
-    ),
-    AppCatalogStatus.updateAvailable => TshopChip(
-      _formatUpdateChipLabel(state),
-      tone: TshopChipTone.accent,
-    ),
-    AppCatalogStatus.otherSource => const TshopChip('Other source'),
-    AppCatalogStatus.landing => const TshopChip('From the publisher'),
-    AppCatalogStatus.queued => const TshopChip(
-      'Queued',
-      tone: TshopChipTone.accent,
-    ),
-    AppCatalogStatus.downloading => TshopChip(
-      'Downloading '
-      '${((state.activeTask?.progress ?? 0).clamp(0.0, 1.0) * 100).round()}%',
-      tone: TshopChipTone.accent,
-    ),
-    AppCatalogStatus.verifying => const TshopChip(
-      'Verifying…',
-      tone: TshopChipTone.accent,
-    ),
-    AppCatalogStatus.installing => const TshopChip(
-      'Installing…',
-      tone: TshopChipTone.accent,
-    ),
-    AppCatalogStatus.awaitingConfirm => const TshopChip(
-      'Confirm in Library',
-      tone: TshopChipTone.good,
-    ),
-    AppCatalogStatus.failed => TshopChip(
-      state.activeTask?.failureChipLabel ?? 'Install failed',
-      tone: TshopChipTone.bad,
-    ),
-    AppCatalogStatus.available => _buildSizeChip(state),
-  };
-}
-
-TshopChip? _buildSizeChip(ResolvedAppState state) {
-  final sizeLabel = _resolveVariantSizeLabel(state);
-  if (sizeLabel == null) {
-    return null;
-  }
-  return TshopChip(sizeLabel);
-}
-
 TshopDetailBadge? _buildDetailSizeBadge(ResolvedAppState state) {
   final sizeLabel = _resolveVariantSizeLabel(state);
   if (sizeLabel == null) {
@@ -793,18 +706,6 @@ String? _resolveInstalledVersionName(ResolvedAppState state) {
   return null;
 }
 
-String _formatUpdateChipLabel(ResolvedAppState state) {
-  final latestVersion = state.entry.release?.versionName;
-  final installedVersion = _resolveInstalledVersionName(state);
-  if (installedVersion != null && latestVersion != null) {
-    return 'Update $installedVersion → $latestVersion';
-  }
-  if (latestVersion != null && latestVersion.isNotEmpty) {
-    return 'Update to $latestVersion';
-  }
-  return 'Update available';
-}
-
 String _formatDetailUpdateLabel(ResolvedAppState state) {
   final latestVersion = state.entry.release?.versionName;
   final installedVersion = _resolveInstalledVersionName(state);
@@ -817,17 +718,21 @@ String _formatDetailUpdateLabel(ResolvedAppState state) {
   return 'Update';
 }
 
-String _resolveCategoryLabel(
-  String categoryId,
-  CatalogDocument catalog, {
-  required String locale,
+/// Resolves localized display labels for capability [tags] against [catalog].
+List<String> resolveBrowseCapabilityLabels(
+  List<String> tags,
+  CatalogDocument? catalog, {
+  String locale = defaultCatalogLocale,
 }) {
-  for (final frame in catalog.categories) {
-    if (frame.id == categoryId) {
-      return frame.name.resolve(locale);
-    }
+  if (tags.isEmpty) {
+    return const <String>[];
   }
-  return categoryId;
+  if (catalog == null) {
+    return tags;
+  }
+  return <String>[
+    for (final tag in tags) _resolveCapabilityLabel(tag, catalog, locale: locale),
+  ];
 }
 
 String _resolveCapabilityLabel(

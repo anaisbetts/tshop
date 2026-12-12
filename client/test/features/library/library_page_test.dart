@@ -526,7 +526,7 @@ void main() {
     );
 
     testWidgets(
-      'awaitingConfirm renders green bar, chip, footer note, auto-triggers '
+      'awaitingConfirm renders green bar, footer note, auto-triggers '
       'confirmation once, and [X] cancels it',
       (tester) async {
         _setThorViewport(tester);
@@ -578,7 +578,6 @@ void main() {
         final tile = tester.widget<TshopTile>(find.byType(TshopTile));
         expect(tile.status, TileStatus.confirm);
 
-        // Info strip shows "Confirm with Android" good chip.
         expect(find.text('Unciv'), findsOneWidget);
         final confirmChipFinder = find.widgetWithText(
           TshopChip,
@@ -680,7 +679,7 @@ void main() {
           ),
           findsOneWidget,
         );
-        expect(find.text('Download failed'), findsOneWidget);
+        expect(find.widgetWithText(TshopChip, 'Download failed'), findsOneWidget);
         expect(find.text('Retry'), findsOneWidget);
         expect(find.text('Dismiss'), findsOneWidget);
 
@@ -694,7 +693,7 @@ void main() {
     );
 
     testWidgets(
-      'other-source failed task shows Other source chip, Play Store reason, and [Y] Uninstall',
+      'other-source failed task shows Play Store reason and [Y] Uninstall',
       (tester) async {
         _setThorViewport(tester);
 
@@ -740,7 +739,7 @@ void main() {
         await tester.pump();
         await tester.pump();
 
-        expect(find.text('Other source'), findsOneWidget);
+        expect(find.widgetWithText(TshopChip, 'Other source'), findsOneWidget);
         expect(find.text(otherSourceFailureMessage), findsOneWidget);
         expect(find.text('Uninstall'), findsOneWidget);
 
@@ -940,13 +939,13 @@ void main() {
         await _pressKey(tester, LogicalKeyboardKey.arrowDown);
         await tester.pump();
         expect(find.text('PPSSPP'), findsOneWidget);
-        expect(find.text('Update to 1.0.118'), findsOneWidget);
+        expect(find.widgetWithText(TshopChip, 'Update to 1.0.118'), findsOneWidget);
 
         // ArrowRight crosses into Up to date shelf (Dolphin).
         await _pressKey(tester, LogicalKeyboardKey.arrowRight);
         await tester.pump();
         expect(find.text('Dolphin'), findsOneWidget);
-        expect(find.text('Installed'), findsOneWidget);
+        expect(find.widgetWithText(TshopChip, 'Installed'), findsOneWidget);
       },
     );
 

@@ -110,7 +110,7 @@ class SettingsPage extends HookConsumerWidget {
       if (rowContext != null) {
         Scrollable.ensureVisible(
           rowContext,
-          duration: const Duration(milliseconds: 140),
+          duration: MediaQuery.disableAnimationsOf(rowContext) ? Duration.zero : const Duration(milliseconds: 140),
           curve: Curves.easeOut,
           alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
         );

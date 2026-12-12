@@ -1,7 +1,8 @@
-import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:tshop/src/theme/tshop_tokens.dart';
+import 'package:tshop/src/theme/widgets/focus_breath.dart';
 import 'package:tshop/src/theme/widgets/pad_glyph.dart';
+import 'package:tshop/src/theme/widgets/tshop_progress_fill.dart';
 
 /// Visual role of a [TshopButton].
 enum TshopButtonTone {
@@ -25,7 +26,7 @@ enum TshopButtonTone {
 }
 
 /// Pill button with a leading [PadGlyph], as on Detail.
-class TshopButton extends HookWidget {
+class TshopButton extends StatelessWidget {
   /// Creates a button.
   const TshopButton({
     required this.label,
@@ -62,7 +63,6 @@ class TshopButton extends HookWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = context.tshop;
-    final pressed = useState(false);
     final style = _ToneStyle.of(tone, tokens);
     final enabled = tone != TshopButtonTone.disabled && onPressed != null;
     final fontSize = small ? 12.0 : 14.0;
@@ -112,30 +112,25 @@ class TshopButton extends HookWidget {
       selected: focused,
       child: MouseRegion(
         cursor: enabled ? SystemMouseCursors.click : MouseCursor.defer,
-        child: GestureDetector(
-          onTapDown: enabled ? (_) => pressed.value = true : null,
-          onTapUp: enabled ? (_) => pressed.value = false : null,
-          onTapCancel: enabled ? () => pressed.value = false : null,
+        child: TshopLift(
+          focused: focused,
           onTap: enabled ? onPressed : null,
-          child: AnimatedScale(
-            scale: pressed.value ? 0.97 : (focused ? 1.04 : 1),
-            duration: const Duration(milliseconds: 120),
-            child: Container(
-              height: small ? 26 : 40,
-              constraints: BoxConstraints(minWidth: small ? 0 : 132),
-              padding: pad == null
-                  ? EdgeInsets.symmetric(horizontal: small ? 10 : 18)
-                  : EdgeInsets.only(
-                      left: small ? 5 : 12,
-                      right: small ? 10 : 18,
-                    ),
-              decoration: BoxDecoration(
-                color: style.fill,
-                borderRadius: BorderRadius.circular(TshopMetrics.pillRadius),
-                boxShadow: focused ? tokens.focusRing() : style.shadow,
-              ),
-              child: Center(widthFactor: 1, child: content),
+          radius: BorderRadius.circular(TshopMetrics.pillRadius),
+          shadow: style.shadow,
+          child: Container(
+            height: small ? 26 : 40,
+            constraints: BoxConstraints(minWidth: small ? 0 : 132),
+            padding: pad == null
+                ? EdgeInsets.symmetric(horizontal: small ? 10 : 18)
+                : EdgeInsets.only(
+                    left: small ? 5 : 12,
+                    right: small ? 10 : 18,
+                  ),
+            decoration: BoxDecoration(
+              color: style.fill,
+              borderRadius: BorderRadius.circular(TshopMetrics.pillRadius),
             ),
+            child: Center(widthFactor: 1, child: content),
           ),
         ),
       ),
@@ -169,16 +164,16 @@ class TshopProgressButton extends StatelessWidget {
     return Semantics(
       label: label,
       value: '${(value * 100).round()}%',
-      child: AnimatedScale(
-        scale: focused ? 1.04 : 1,
-        duration: const Duration(milliseconds: 120),
+      child: TshopLift(
+        focused: focused,
+        radius: radius,
+        shadow: tokens.cardShadow,
         child: Container(
           height: 40,
           constraints: const BoxConstraints(minWidth: 132),
           decoration: BoxDecoration(
             color: tokens.ink,
             borderRadius: radius,
-            boxShadow: focused ? tokens.focusRing() : tokens.cardShadow,
           ),
           child: ClipRRect(
             borderRadius: radius,
@@ -186,11 +181,7 @@ class TshopProgressButton extends StatelessWidget {
               alignment: Alignment.center,
               children: [
                 Positioned.fill(
-                  child: FractionallySizedBox(
-                    alignment: Alignment.centerLeft,
-                    widthFactor: value.clamp(0, 1),
-                    child: const ColoredBox(color: TshopBrand.accent),
-                  ),
+                  child: TshopProgressFill(value: value),
                 ),
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 18),

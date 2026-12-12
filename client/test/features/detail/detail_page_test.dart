@@ -221,6 +221,39 @@ void main() {
       },
     );
 
+    testWidgets('Open is immediately tappable during the install celebration', (tester) async {
+      final entry = buildWayfinderEntry();
+      final harness = await pumpDetailApp(
+        tester,
+        entries: [entry],
+        initialLocation: '/app/${entry.packageName}',
+        initialQueueState: InstallQueueState(
+          tasks: {
+            entry.packageName: InstallTask(
+              packageName: entry.packageName,
+              appName: 'Wayfinder',
+              variant: entry.release!.variants.single,
+              intent: installIntentInstall,
+              stage: InstallTaskStage.installing,
+              progress: 1,
+            ),
+          },
+          order: [entry.packageName],
+        ),
+      );
+      expect(find.text('Installing…'), findsOneWidget);
+      harness.services
+        ..installedPackages = [
+          InstalledPackage(packageName: entry.packageName, versionCode: 320, signingSha256: 'aabbccdd'),
+        ]
+        ..emitInstallEvent(InstallSucceeded(packageName: entry.packageName, sessionId: 42));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      await tester.tap(find.text('Open'));
+      await tester.pumpAndSettle();
+      expect(harness.services.openedPackages, [entry.packageName]);
+    });
+
     testWidgets(
       'shows Open when installed and launches or uninstalls app',
       (tester) async {
