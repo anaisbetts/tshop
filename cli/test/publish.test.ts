@@ -71,16 +71,10 @@ describe("tshop publish end-to-end pipeline", () => {
     expect(state.publishHistory).toHaveLength(1);
   });
 
-  it("publishes to R2, stages --out-dir, uploads --backup, and updates publish job via TSHOP_JOB_TOKEN", async () => {
+  it("publishes to R2, stages --out-dir, and uploads --backup via TSHOP_TOKEN", async () => {
     const prodKey = generateEd25519KeyPair();
     const { fetchFn, state } = createMockAdminHarness({
       cliToken: TEST_TOKEN,
-      job: {
-        id: "job-pub-42",
-        token: "tshop_job_prod_secret",
-        actor: "signer@tshop.example",
-        status: "running",
-      },
     });
     seedPublishableApp(state);
 
@@ -92,8 +86,6 @@ describe("tshop publish end-to-end pipeline", () => {
         "--url",
         PROD_ADMIN_URL,
         "publish",
-        "--job",
-        "job-pub-42",
         "--out-dir",
         outDir,
         "--backup",
@@ -104,7 +96,7 @@ describe("tshop publish end-to-end pipeline", () => {
         fetch: fetchFn,
         configDir: join(tempDir, "cfg"),
         env: {
-          TSHOP_JOB_TOKEN: "tshop_job_prod_secret",
+          TSHOP_TOKEN: TEST_TOKEN,
           TSHOP_SIGNING_KEY_ID: "prod-2026-11",
           TSHOP_SIGNING_PRIVATE_KEY: prodKey.privateSeedBase64,
         },
@@ -118,12 +110,13 @@ describe("tshop publish end-to-end pipeline", () => {
       uploadedR2Keys: Array<string>;
       syncedArtFiles: number;
       backupKeys: Array<string>;
-      receipt: { jobUpdated: boolean };
+      receipt: { alertsCreated: number };
     };
-    expect(parsed.trigger).toBe("job");
+    expect(parsed.trigger).toBe("cli");
     expect(parsed.uploadedR2Keys).toContain("public/pointer.json");
+    expect(parsed.uploadedR2Keys).not.toContain("public/stats/index.html");
     expect(parsed.syncedArtFiles).toBe(1);
-    expect(parsed.receipt.jobUpdated).toBe(true);
+    expect(parsed.receipt.alertsCreated).toBe(0);
     expect(parsed.backupKeys).toEqual([
       "backups/2026-11-30/catalog.json",
       "backups/2026-11-30/analytics.json",
@@ -146,19 +139,11 @@ describe("tshop publish end-to-end pipeline", () => {
       join(outDir, "stats", "stats.json"),
       "utf8",
     );
-    const stagedStatsHtml = await readFile(
-      join(outDir, "stats", "index.html"),
-      "utf8",
-    );
 
     expect(verifyPointer(stagedPointer, prodKey.publicKeyBase64)).toBe(true);
     expect(sha256Hex(stagedCatalog)).toBe(parsed.catalogSha256);
     expect(stagedArt).toEqual(ART_BYTES);
     expect(JSON.parse(stagedStatsJson)).toHaveProperty("totals");
-    expect(stagedStatsHtml).toContain("tShop download counts");
-
-    // Verify job status transitioned to succeeded.
-    expect(state.jobs.get("tshop_job_prod_secret")?.status).toBe("succeeded");
   });
 
   it("supports --dry-run without deploying or posting a receipt", async () => {

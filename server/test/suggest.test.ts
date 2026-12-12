@@ -8,8 +8,8 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vite-plus/test";
 import SuggestPage from "../pages/suggest";
-import worker from "../src/index";
 import { createTestHarness } from "./mocks";
+import worker from "./void-worker";
 
 const BASE_URL = "https://tshop.example";
 

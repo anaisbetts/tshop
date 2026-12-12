@@ -21,7 +21,6 @@ import {
   handleAppAssetsCollection,
   handleDeleteAppAsset,
   handleReorderAppAssets,
-  handleStreamAdminArt,
 } from "./routes/assets";
 import {
   handleCategoriesCollection,
@@ -80,7 +79,6 @@ import {
 const ADMIN_API_PREFIX = "/api/admin/";
 const APPS_PREFIX = "/api/admin/apps/";
 const UPLOAD_APK_PREFIX = "/api/admin/uploads/apk/";
-const ASSET_ART_PREFIX = "/api/admin/assets/art/";
 const CATEGORIES_PREFIX = "/api/admin/categories/";
 const CAPABILITY_TAGS_PREFIX = "/api/admin/capability-tags/";
 const CLIENT_RELEASES_PREFIX = "/api/admin/client-releases/";
@@ -178,8 +176,7 @@ function isPublishScopedPath(pathname: string): boolean {
     pathname === ADMIN_PATHS.PUBLISH_VERIFY_APKS ||
     pathname === ADMIN_PATHS.PUBLISH_R2_ARTIFACTS ||
     pathname === ADMIN_PATHS.PUBLISH_RECEIPT ||
-    pathname.startsWith(PUBLISH_BACKUP_PREFIX) ||
-    pathname.startsWith(ASSET_ART_PREFIX)
+    pathname.startsWith(PUBLISH_BACKUP_PREFIX)
   );
 }
 
@@ -323,17 +320,6 @@ async function dispatchPublishRoute(
         return adminError("bad_request", "Malformed backup date path.", 400);
       }
       return handlePublishBackup(request, env, auth, date);
-    }
-  }
-
-  if (pathname.startsWith(ASSET_ART_PREFIX)) {
-    const rawFilename = pathname.slice(ASSET_ART_PREFIX.length);
-    if (!rawFilename.includes("/")) {
-      const filename = decodePathSegment(rawFilename);
-      if (filename === null) {
-        return adminError("bad_request", "Malformed art filename.", 400);
-      }
-      return handleStreamAdminArt(request, env, filename);
     }
   }
 

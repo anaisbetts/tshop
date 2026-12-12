@@ -2,12 +2,12 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vite-plus/test";
 import securityHeaders from "../middleware/00.security-headers";
 import { jsonResponse } from "../src/http";
-import worker from "../src/index";
 import {
   CURRENT_CLIENT_APK_POINTER_KEY,
   writeCurrentClientApkPointer,
 } from "../src/routes/apk";
 import { createTestHarness } from "./mocks";
+import worker from "./void-worker";
 
 const BASE_URL = "https://dev.tshop.local";
 const SAMPLE_APK_SHA =
@@ -511,7 +511,7 @@ describe("APK download route (/apk/<sha256>.apk)", () => {
   });
 });
 
-describe("public current client APK route (/tshop.apk and /apk/tshop.apk)", () => {
+describe("public current client APK route (/tshop.apk)", () => {
   it("returns 404 when no current client release has been registered", async () => {
     const { env, ctx } = createTestHarness();
 
@@ -522,16 +522,9 @@ describe("public current client APK route (/tshop.apk and /apk/tshop.apk)", () =
     );
     expect(res.status).toBe(404);
     expect(await res.json()).toEqual({ error: "not_found" });
-
-    const aliasRes = await worker.fetch(
-      new Request(`${BASE_URL}/apk/tshop.apk`, { method: "HEAD" }),
-      env,
-      ctx.asExecutionContext(),
-    );
-    expect(aliasRes.status).toBe(404);
   });
 
-  it("serves the current client APK on /tshop.apk and /apk/tshop.apk with short cache and friendly filename", async () => {
+  it("serves the current client APK on /tshop.apk with short cache and friendly filename and rejects /apk/tshop.apk", async () => {
     const { env, ctx, apksBucket, analyticsDb } = createTestHarness();
     apksBucket.seed(`${SAMPLE_APK_SHA}.apk`, SAMPLE_APK_BYTES);
     await writeCurrentClientApkPointer(env.APKS_BUCKET, {
@@ -567,7 +560,7 @@ describe("public current client APK route (/tshop.apk and /apk/tshop.apk)", () =
     expect(completions[0]?.intent).toBe("install");
 
     const headRes = await worker.fetch(
-      new Request(`${BASE_URL}/apk/tshop.apk`, { method: "HEAD" }),
+      new Request(`${BASE_URL}/tshop.apk`, { method: "HEAD" }),
       env,
       ctx.asExecutionContext(),
     );
@@ -576,6 +569,13 @@ describe("public current client APK route (/tshop.apk and /apk/tshop.apk)", () =
       String(SAMPLE_APK_BYTES.byteLength),
     );
     expect(headRes.headers.get("X-Tshop-Client-Sha256")).toBe(SAMPLE_APK_SHA);
+
+    const legacyAliasRes = await worker.fetch(
+      new Request(`${BASE_URL}/apk/tshop.apk`, { method: "HEAD" }),
+      env,
+      ctx.asExecutionContext(),
+    );
+    expect(legacyAliasRes.status).toBe(404);
   });
 
   it("updates /tshop.apk automatically when admin registers or promotes a client release", async () => {

@@ -233,15 +233,9 @@ describe("CLI auth, credentials permissions, and global overrides", () => {
     expect(conflicting.exitCode).toBe(2);
   });
 
-  it("supports login --token and global env/flag overrides (--token, --job-token)", async () => {
+  it("supports login --token and global env/flag overrides (--token, TSHOP_TOKEN)", async () => {
     const { fetchFn } = createMockAdminHarness({
       cliToken: TEST_TOKEN,
-      job: {
-        id: "job-7",
-        token: "tshop_job_xyz",
-        actor: "signer@tshop.example",
-        status: "running",
-      },
     });
     const configDir = join(tempDir, "cfg-token");
 
@@ -251,20 +245,18 @@ describe("CLI auth, credentials permissions, and global overrides", () => {
     );
     expect(loginToken.exitCode).toBe(0);
 
-    const jobWhoami = await runCliCapture(["--json", "whoami"], {
+    const tokenWhoami = await runCliCapture(["--json", "whoami"], {
       fetch: fetchFn,
       configDir,
-      env: { TSHOP_JOB_TOKEN: "tshop_job_xyz" },
+      env: { TSHOP_TOKEN: TEST_TOKEN },
     });
-    expect(jobWhoami.exitCode).toBe(0);
-    const parsed = JSON.parse(jobWhoami.stdout) as {
+    expect(tokenWhoami.exitCode).toBe(0);
+    const parsed = JSON.parse(tokenWhoami.stdout) as {
       authKind: string;
       authSource: string;
-      jobId: string;
     };
-    expect(parsed.authKind).toBe("job_token");
-    expect(parsed.authSource).toBe("job-token");
-    expect(parsed.jobId).toBe("job-7");
+    expect(parsed.authKind).toBe("cli_token");
+    expect(parsed.authSource).toBe("token");
   });
 
   it("stores per-origin credentials without clobbering or leaking tokens and migrates v1 format", async () => {

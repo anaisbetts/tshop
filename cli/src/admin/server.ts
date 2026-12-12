@@ -526,27 +526,10 @@ async function handleLocalApiRoute(ctx: {
     return jsonResponse({ taskId: task.id, task }, 202);
   }
 
-  if (path === "/local-api/tasks" && method === "GET") {
-    return jsonResponse({ tasks: ctx.tasks.listTasks() });
-  }
-
   const taskEventsMatch = /^\/local-api\/tasks\/([^/]+)\/events$/.exec(path);
   if (taskEventsMatch && method === "GET") {
     const taskId = decodeURIComponent(taskEventsMatch[1]);
     return ctx.tasks.createSseResponse(taskId);
-  }
-
-  const taskGetMatch = /^\/local-api\/tasks\/([^/]+)$/.exec(path);
-  if (taskGetMatch && method === "GET") {
-    const taskId = decodeURIComponent(taskGetMatch[1]);
-    const task = ctx.tasks.getTask(taskId);
-    if (!task) {
-      return jsonResponse(
-        { error: "not_found", message: `Task "${taskId}" not found.` },
-        404,
-      );
-    }
-    return jsonResponse({ task });
   }
 
   return jsonResponse(

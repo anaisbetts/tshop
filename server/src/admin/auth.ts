@@ -94,15 +94,6 @@ WHERE id = ?
   AND revoked_at IS NULL
 RETURNING id`;
 
-const SELECT_PUBLISH_JOB_TOKEN_SQL = `SELECT id, created_by, token_expires_at
-FROM jobs
-WHERE token_hash = ?
-  AND kind = 'publish'
-  AND status IN ('pending', 'running')
-  AND token_expires_at IS NOT NULL
-  AND token_expires_at > ?
-LIMIT 1`;
-
 export type AuthScope =
   | "admin"
   | "client_release"
@@ -115,7 +106,6 @@ export interface AuthContext {
   actor: string;
   authKind: AuthKind;
   tokenId?: string;
-  jobId?: string;
   expiresAt: string | null;
 }
 
@@ -147,12 +137,6 @@ interface CliTokenRow {
   id: string;
   actor: string;
   expires_at: string;
-}
-
-interface JobTokenRow {
-  id: string;
-  created_by: string;
-  token_expires_at: string;
 }
 
 interface JwtHeader {
@@ -458,9 +442,6 @@ export async function handleAuthWhoami(
     authKind: authResult.auth.authKind,
     expiresAt: authResult.auth.expiresAt,
   };
-  if (authResult.auth.jobId !== undefined) {
-    payload.jobId = authResult.auth.jobId;
-  }
   return adminJson(payload, 200);
 }
 
@@ -607,41 +588,6 @@ async function authenticateBearerToken(
           response: adminError(
             "forbidden",
             "Catalog sync tokens are not permitted on general admin or client release endpoints.",
-            403,
-          ),
-        };
-      default:
-        return assertNever(scope);
-    }
-  }
-
-  const jobToken = await queryOne<JobTokenRow>(
-    env.CATALOG_DB,
-    SELECT_PUBLISH_JOB_TOKEN_SQL,
-    [tokenHash, now],
-  );
-  if (jobToken !== null) {
-    switch (scope) {
-      case "publish":
-      case "auth":
-        return {
-          ok: true,
-          auth: {
-            actor: jobToken.created_by,
-            authKind: "job_token",
-            jobId: jobToken.id,
-            expiresAt: jobToken.token_expires_at,
-          },
-        };
-      case "admin":
-      case "client_release":
-      case "apk_upload":
-      case "catalog_sync":
-        return {
-          ok: false,
-          response: adminError(
-            "forbidden",
-            "Publish job tokens are not permitted on admin endpoints.",
             403,
           ),
         };

@@ -491,11 +491,21 @@ export class AdminClient {
   }
 
   downloadArtFile(filename: string): Promise<Uint8Array> {
-    return this.requestBytes("GET", ADMIN_PATHS.assetArt(filename));
+    return this.requestBytes(
+      "GET",
+      `/art/${encodeURIComponent(filename)}`,
+      undefined,
+      false,
+    );
   }
 
   downloadArtResponse(filename: string): Promise<Response> {
-    return this.requestStream("GET", ADMIN_PATHS.assetArt(filename));
+    return this.requestStream(
+      "GET",
+      `/art/${encodeURIComponent(filename)}`,
+      undefined,
+      false,
+    );
   }
 
   listCategories(): Promise<ListCategoriesResponse> {
@@ -900,8 +910,9 @@ export class AdminClient {
     method: string,
     path: string,
     query?: Record<string, string | undefined>,
+    includeAuth = true,
   ): Promise<Uint8Array> {
-    const response = await this.requestStream(method, path, query);
+    const response = await this.requestStream(method, path, query, includeAuth);
     return new Uint8Array(await response.arrayBuffer());
   }
 
@@ -909,12 +920,13 @@ export class AdminClient {
     method: string,
     path: string,
     query?: Record<string, string | undefined>,
+    includeAuth = true,
   ): Promise<Response> {
-    const headers = this.buildHeaders();
+    const headers = this.buildHeaders(includeAuth);
     const response = await this.fetchFn(this.buildUrl(path, query), {
       method,
       headers,
-      credentials: this.credentials,
+      credentials: includeAuth ? this.credentials : "omit",
     });
     if (!response.ok) {
       throw await parseErrorResponse(response);
@@ -922,10 +934,10 @@ export class AdminClient {
     return response;
   }
 
-  private buildHeaders(): Headers {
+  private buildHeaders(includeAuth = true): Headers {
     const headers = new Headers();
     headers.set("User-Agent", USER_AGENT);
-    if (this.token) {
+    if (includeAuth && this.token) {
       headers.set("Authorization", `Bearer ${this.token}`);
     }
     if (this.extraHeaders) {
@@ -1453,8 +1465,7 @@ function isPublishReceiptResponse(
   return (
     isPlainRecord(value) &&
     isPlainRecord(value.publishHistory) &&
-    typeof value.alertsCreated === "number" &&
-    typeof value.jobUpdated === "boolean"
+    typeof value.alertsCreated === "number"
   );
 }
 

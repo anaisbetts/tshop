@@ -17,7 +17,7 @@ const LOOPBACK_HOSTS = new Set([
   "[::1]",
 ]);
 
-export type AuthSource = "job-token" | "token" | "credentials" | "none";
+export type AuthSource = "token" | "credentials" | "none";
 
 export interface StoredCredentials {
   url: string;
@@ -35,7 +35,6 @@ export interface CredentialsStore {
 export interface GlobalCliOptions {
   url?: string;
   token?: string;
-  jobToken?: string;
   json: boolean;
 }
 
@@ -267,16 +266,6 @@ export async function resolveConnection(
     explicitRawUrl || store?.defaultUrl || DEFAULT_LOCAL_ADMIN_URL,
   );
   const storedCredentials = store?.origins[url] ?? null;
-
-  const jobToken = globalOpts.jobToken?.trim() || env.TSHOP_JOB_TOKEN?.trim();
-  if (jobToken) {
-    return {
-      url,
-      token: jobToken,
-      authSource: "job-token",
-      storedCredentials,
-    };
-  }
 
   const explicitToken = globalOpts.token?.trim() || env.TSHOP_TOKEN?.trim();
   if (explicitToken) {

@@ -143,8 +143,7 @@ export interface PublishWorkflowOptions {
   dryRun?: boolean;
   outDir?: string;
   generatedAt?: string;
-  jobId?: string;
-  trigger?: "cli" | "job" | "admin";
+  trigger?: "cli" | "admin";
   cwd: string;
   env: Record<string, string | undefined>;
   runCommand: CommandRunner;
@@ -269,8 +268,7 @@ export async function runPublishWorkflow(
   const includeBackup = options.includeBackup ?? false;
   const dryRun = options.dryRun ?? false;
   const explicitOutDir = options.outDir?.trim() || undefined;
-  const jobId = options.jobId?.trim() || options.env.TSHOP_JOB_ID?.trim();
-  const trigger = options.trigger ?? (jobId ? "job" : "cli");
+  const trigger = options.trigger ?? "cli";
   const generatedAt = options.generatedAt
     ? validateGeneratedAt(options.generatedAt)
     : (options.now?.() ?? new Date()).toISOString();
@@ -382,7 +380,6 @@ export async function runPublishWorkflow(
       signed.catalogBytes,
       signed.pointerJson,
       stats.statsJson,
-      stats.statsHtml,
       compiled.referencedArtFiles,
       options.client,
     );
@@ -420,7 +417,6 @@ export async function runPublishWorkflow(
     catalogJson,
     pointerJson: signed.pointerJson,
     statsJson: stats.statsJson,
-    statsHtml: stats.statsHtml,
   });
   const uploadedR2Keys = r2Res.uploadedKeys;
 
@@ -466,7 +462,6 @@ export async function runPublishWorkflow(
     entryCount: compiled.catalog.entries.length,
     trigger,
     anomalies: anomalyInputs.length > 0 ? anomalyInputs : undefined,
-    jobId: jobId || undefined,
   });
 
   return {
@@ -507,7 +502,6 @@ export async function handlePublish(
   }
 
   const parsed = parseCommandArgs(argv, {
-    job: { type: "string" },
     "key-id": { type: "string" },
     "key-file": { type: "string" },
     op: { type: "boolean" },
@@ -524,9 +518,6 @@ export async function handlePublish(
   });
 
   const connection = await ctx.getConnection();
-  const jobId = parsed.strings.job?.trim() || ctx.env.TSHOP_JOB_ID?.trim();
-  const trigger =
-    jobId || connection.authSource === "job-token" ? "job" : "cli";
 
   const client = await ctx.getClient();
   const result = await runPublishWorkflow({
@@ -545,8 +536,7 @@ export async function handlePublish(
     dryRun: parsed.booleans["dry-run"],
     outDir: parsed.strings["out-dir"]?.trim(),
     generatedAt: parsed.strings["generated-at"]?.trim(),
-    jobId,
-    trigger,
+    trigger: "cli",
     cwd: ctx.cwd,
     env: ctx.env,
     runCommand: ctx.runCommand,
@@ -859,7 +849,6 @@ async function stageStaticDirectory(
   catalogBytes: Uint8Array,
   pointerJson: string,
   statsJson: string,
-  statsHtml: string,
   referencedArtFiles: ReadonlyArray<string>,
   client: AdminClient,
 ): Promise<number> {
@@ -877,7 +866,6 @@ async function stageStaticDirectory(
     writeFile(join(stageDir, "pointer.json"), pointerJson, "utf8"),
     writeFile(join(catalogDir, `catalog-${catalogSha256}.json`), catalogBytes),
     writeFile(join(statsDir, "stats.json"), statsJson, "utf8"),
-    writeFile(join(statsDir, "index.html"), statsHtml, "utf8"),
   ]);
 
   for (const filename of referencedArtFiles) {

@@ -5,10 +5,10 @@ import type {
   RestoreCheckBlobsResponse,
 } from "@tshop/shared";
 import { describe, expect, it } from "vite-plus/test";
-import worker from "../src/index";
 import { CURRENT_CLIENT_APK_POINTER_KEY } from "../src/routes/apk";
 import { createTestHarness } from "./mocks";
 import type { TestHarness } from "./mocks";
+import worker from "./void-worker";
 
 const ADMIN_BASE = "https://admin.tshop.example";
 const CLI_TOKEN = "tshop_cli_dump_restore_test_token";
@@ -339,7 +339,7 @@ describe("Admin Worker catalog dump and restore API", () => {
     harness.catalogDb.exec("PRAGMA foreign_keys = ON;");
     seedPopulatedCatalog(harness);
 
-    // Publish job tokens must NOT be allowed on dump/restore endpoints.
+    // Legacy jobs.token_hash values are no longer accepted for authentication (401).
     harness.catalogDb.exec(
       `INSERT INTO jobs (id, kind, status, token_hash, token_expires_at, payload_json, created_by, created_at)
        VALUES ('job-pub', 'publish', 'running', '${sha256Hex(JOB_TOKEN)}', '2099-01-01T00:00:00.000Z', '{}', 'ci@example', '2026-11-30T00:00:00.000Z')`,
@@ -352,7 +352,7 @@ describe("Admin Worker catalog dump and restore API", () => {
       undefined,
       JOB_TOKEN,
     );
-    expect(jobDumpRes.status).toBe(403);
+    expect(jobDumpRes.status).toBe(401);
 
     const jobRestoreRes = await rawRequest(
       harness,
@@ -366,7 +366,7 @@ describe("Admin Worker catalog dump and restore API", () => {
       }),
       JOB_TOKEN,
     );
-    expect(jobRestoreRes.status).toBe(403);
+    expect(jobRestoreRes.status).toBe(401);
 
     // Attempting to restore an app referencing a missing category must fail 400 and keep existing data intact.
     const badRestoreRes = await apiJson<{ error: string }>(

@@ -9,7 +9,7 @@ import type {
 import type { GlobalCliOptions, ResolvedConnection } from "./config";
 import type { OutputWriter } from "./output";
 
-const GLOBAL_VALUE_FLAGS = new Set(["--url", "--token", "--job-token"]);
+const GLOBAL_VALUE_FLAGS = new Set(["--url", "--token"]);
 const GLOBAL_BOOL_FLAGS = new Set(["--json"]);
 
 export type FlagType = "string" | "string[]" | "boolean";
@@ -154,8 +154,6 @@ export function extractGlobalOptions(
         globalOpts.url = value;
       } else if (flagName === "--token") {
         globalOpts.token = value;
-      } else if (flagName === "--job-token") {
-        globalOpts.jobToken = value;
       }
       continue;
     }

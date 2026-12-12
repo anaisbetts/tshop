@@ -39,9 +39,9 @@ import type {
   VerifyApksResponse,
 } from "@tshop/shared";
 import { describe, expect, it } from "vite-plus/test";
-import worker from "../src/index";
 import { createTestHarness } from "./mocks";
 import type { TestHarness } from "./mocks";
+import worker from "./void-worker";
 
 const ADMIN_BASE = "https://admin.tshop.example";
 const CLI_TOKEN = "tshop_cli_admin_api_test_token";
@@ -550,15 +550,22 @@ describe("Admin Worker API: apps, certs, releases, uploads, assets", () => {
     expect(createAssetRes.status).toBe(201);
 
     const streamArt = await worker.fetch(
-      new Request(`${ADMIN_BASE}/api/admin/assets/art/${webpSha}.webp`, {
-        headers: { Authorization: `Bearer ${CLI_TOKEN}` },
-      }),
+      new Request(`${ADMIN_BASE}/art/${webpSha}.webp`),
       harness.env,
       harness.ctx.asExecutionContext(),
     );
     expect(streamArt.status).toBe(200);
     expect(streamArt.headers.get("Content-Type")).toBe("image/webp");
     expect(new Uint8Array(await streamArt.arrayBuffer())).toEqual(webpBytes);
+
+    const removedAdminArt = await worker.fetch(
+      new Request(`${ADMIN_BASE}/api/admin/assets/art/${webpSha}.webp`, {
+        headers: { Authorization: `Bearer ${CLI_TOKEN}` },
+      }),
+      harness.env,
+      harness.ctx.asExecutionContext(),
+    );
+    expect(removedAdminArt.status).toBe(404);
   });
 });
 
@@ -748,7 +755,6 @@ describe("Admin Worker API: store-wide ops and 5 publish endpoints", () => {
         catalogJson,
         pointerJson: JSON.stringify({ catalogSha256: catalogSha }),
         statsJson: JSON.stringify({ totals: { apps: 0 } }),
-        statsHtml: "<html>stats</html>",
       },
     );
     expect(r2Res.status).toBe(200);
@@ -780,20 +786,12 @@ describe("Admin Worker API: store-wide ops and 5 publish endpoints", () => {
       "backups/2026-11-30/analytics.sql",
     ]);
 
-    // 5. receipt (invoked via publish job token so jobs row transitions to succeeded + creates anomaly alert)
-    const jobToken = "tshop_job_receipt_token";
-    const now = new Date().toISOString();
-    const future = new Date(Date.now() + 3_600_000).toISOString();
-    harness.catalogDb.exec(`
-      INSERT INTO jobs (id, kind, status, created_by, created_at, token_hash, token_expires_at)
-      VALUES ('job-pub-99', 'publish', 'running', 'signer@tshop.example', '${now}', '${sha256Hex(jobToken)}', '${future}');
-    `);
-
+    // 5. receipt (records publish_history + creates anomaly alert)
     const receiptRaw = await worker.fetch(
       new Request(`${ADMIN_BASE}/api/admin/publish/receipt`, {
         method: "POST",
         headers: {
-          Authorization: `Bearer ${jobToken}`,
+          Authorization: `Bearer ${CLI_TOKEN}`,
           "Content-Type": "application/json",
         },
         body: JSON.stringify({
@@ -805,7 +803,7 @@ describe("Admin Worker API: store-wide ops and 5 publish endpoints", () => {
           pagesDeploymentId: "deploy-xyz",
           apkBaseUrl: "https://fallback.tshop.example/apk",
           entryCount: 1,
-          trigger: "job",
+          trigger: "cli",
           anomalies: [
             {
               packageName: "org.example.cap",
@@ -826,13 +824,8 @@ describe("Admin Worker API: store-wide ops and 5 publish endpoints", () => {
     expect(receiptRaw.status).toBe(201);
     const receiptBody = await receiptRaw.json<PublishReceiptResponse>();
     expect(receiptBody.alertsCreated).toBe(1);
-    expect(receiptBody.jobUpdated).toBe(true);
 
-    // Verify job marked succeeded, publish_history recorded, and alert can be acked & resolved.
-    const jobRows = harness.catalogDb.queryRows<{ status: string }>(
-      "SELECT status FROM jobs WHERE id = 'job-pub-99'",
-    );
-    expect(jobRows[0]?.status).toBe("succeeded");
+    // Verify publish_history recorded, and alert can be acked & resolved.
 
     const history = await apiJson<ListPublishHistoryResponse>(
       harness,

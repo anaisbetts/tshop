@@ -47,13 +47,6 @@ import type {
 import type { CliDeps } from "../src/args";
 import { runCli } from "../src/bin";
 
-export interface MockJobRecord {
-  id: string;
-  token: string;
-  actor: string;
-  status: "pending" | "running" | "succeeded" | "failed";
-}
-
 export interface MockAdminState {
   validTokens: Map<
     string,
@@ -61,7 +54,6 @@ export interface MockAdminState {
   >;
   revokedTokens: Set<string>;
   authCodes: Map<string, { state: string; actor: string; used: boolean }>;
-  jobs: Map<string, MockJobRecord>;
   apps: Map<string, AdminApp>;
   categories: Map<string, AdminCategory>;
   certs: Map<string, Array<AdminAppCert>>;
@@ -105,7 +97,6 @@ export function createMockAdminHarness(
   options: {
     cliToken?: string;
     actor?: string;
-    job?: MockJobRecord;
   } = {},
 ): MockAdminHarness {
   const cliToken = options.cliToken ?? "tshop_cli_test_token";
@@ -117,7 +108,6 @@ export function createMockAdminHarness(
     validTokens: new Map([[cliToken, { tokenId: "tok-1", actor, expiresAt }]]),
     revokedTokens: new Set(),
     authCodes: new Map(),
-    jobs: new Map(),
     apps: new Map(),
     categories: new Map([
       [
@@ -193,10 +183,6 @@ export function createMockAdminHarness(
     nextId: 1,
     requests: [],
   };
-
-  if (options.job) {
-    state.jobs.set(options.job.token, options.job);
-  }
 
   const fetchImpl = async (
     input: string | URL | Request,
@@ -290,6 +276,19 @@ async function handleMockRequest(
     return okJson({ token, tokenId, actor: rec.actor, expiresAt });
   }
 
+  // Public artwork route (no Bearer auth required).
+  if (path.startsWith("/art/") && method === "GET") {
+    const filename = decodeURIComponent(path.slice("/art/".length));
+    const obj = state.assetObjects.get(`public/art/${filename}`);
+    if (!obj) {
+      return errJson("not_found", `Art file ${filename} not found.`, 404);
+    }
+    return new Response(new Uint8Array(obj.bytes), {
+      status: 200,
+      headers: { "Content-Type": obj.contentType },
+    });
+  }
+
   // Authenticate Bearer token for all remaining routes.
   const authHeader = request.headers.get("Authorization") ?? "";
   const bearer = authHeader.startsWith("Bearer ")
@@ -297,10 +296,6 @@ async function handleMockRequest(
     : "";
 
   const cliAuth = state.validTokens.get(bearer);
-  const jobAuth = state.jobs.get(bearer);
-  const isPublishPath =
-    path.startsWith("/api/admin/publish/") ||
-    path.startsWith("/api/admin/assets/art/");
 
   if (path === "/api/auth/whoami" && method === "GET") {
     if (cliAuth && !state.revokedTokens.has(bearer)) {
@@ -308,14 +303,6 @@ async function handleMockRequest(
         actor: cliAuth.actor,
         authKind: "cli_token",
         expiresAt: cliAuth.expiresAt,
-      });
-    }
-    if (jobAuth) {
-      return okJson({
-        actor: jobAuth.actor,
-        authKind: "job_token",
-        jobId: jobAuth.id,
-        expiresAt: "2027-01-01T00:00:00.000Z",
       });
     }
     return errJson("unauthorized", "Invalid bearer token.", 401);
@@ -329,23 +316,10 @@ async function handleMockRequest(
     return errJson("unauthorized", "Invalid bearer token.", 401);
   }
 
-  let actor: string;
-  let activeJob: MockJobRecord | undefined;
-  if (cliAuth && !state.revokedTokens.has(bearer)) {
-    actor = cliAuth.actor;
-  } else if (jobAuth) {
-    if (!isPublishPath) {
-      return errJson(
-        "forbidden",
-        "Publish job tokens are not permitted on admin endpoints.",
-        403,
-      );
-    }
-    actor = jobAuth.actor;
-    activeJob = jobAuth;
-  } else {
+  if (!cliAuth || state.revokedTokens.has(bearer)) {
     return errJson("unauthorized", "Authentication required.", 401);
   }
+  const actor = cliAuth.actor;
 
   // --- Publish routes ---
   if (path === "/api/admin/publish/bundle" && method === "POST") {
@@ -388,18 +362,15 @@ async function handleMockRequest(
       catalogJson: string;
       pointerJson: string;
       statsJson: string;
-      statsHtml: string;
     };
     const keys = [
       `public/catalog/catalog-${body.catalogSha256}.json`,
       "public/stats/stats.json",
-      "public/stats/index.html",
       "public/pointer.json",
     ];
     state.r2Artifacts.set(keys[0], body.catalogJson);
     state.r2Artifacts.set(keys[1], body.statsJson);
-    state.r2Artifacts.set(keys[2], body.statsHtml);
-    state.r2Artifacts.set(keys[3], body.pointerJson);
+    state.r2Artifacts.set(keys[2], body.pointerJson);
     return okJson({ ok: true, uploadedKeys: keys });
   }
 
@@ -439,7 +410,6 @@ async function handleMockRequest(
       entryCount: number;
       trigger: string;
       anomalies?: Array<JsonObject>;
-      jobId?: string;
     };
     const record: PublishHistoryRecord = {
       id: state.nextId++,
@@ -455,32 +425,8 @@ async function handleMockRequest(
       createdAt: new Date().toISOString(),
     };
     state.publishHistory.unshift(record);
-    let jobUpdated = false;
-    const targetJobId = activeJob?.id ?? body.jobId;
-    if (targetJobId) {
-      for (const job of state.jobs.values()) {
-        if (job.id === targetJobId) {
-          job.status = "succeeded";
-          jobUpdated = true;
-        }
-      }
-    }
     const alertsCreated = body.anomalies?.length ?? 0;
-    return okJson({ publishHistory: record, alertsCreated, jobUpdated }, 201);
-  }
-
-  if (path.startsWith("/api/admin/assets/art/") && method === "GET") {
-    const filename = decodeURIComponent(
-      path.slice("/api/admin/assets/art/".length),
-    );
-    const obj = state.assetObjects.get(`public/art/${filename}`);
-    if (!obj) {
-      return errJson("not_found", `Art file ${filename} not found.`, 404);
-    }
-    return new Response(new Uint8Array(obj.bytes), {
-      status: 200,
-      headers: { "Content-Type": obj.contentType },
-    });
+    return okJson({ publishHistory: record, alertsCreated }, 201);
   }
 
   // --- Apps ---

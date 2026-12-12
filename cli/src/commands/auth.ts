@@ -324,9 +324,6 @@ export async function handleWhoami(
         `Auth kind: ${res.authKind} (via ${res.authSource})`,
         `Expires:   ${res.expiresAt ?? "n/a"}`,
       ];
-      if (res.jobId) {
-        lines.push(`Job ID:    ${res.jobId}`);
-      }
       return lines;
     },
   );

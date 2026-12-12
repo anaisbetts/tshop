@@ -10,10 +10,10 @@ import type {
   RunGcResponse,
 } from "@tshop/shared";
 import { describe, expect, it } from "vite-plus/test";
-import worker from "../src/index";
 import { CURRENT_CLIENT_APK_POINTER_KEY } from "../src/routes/apk";
 import { createTestHarness } from "./mocks";
 import type { TestHarness } from "./mocks";
+import worker from "./void-worker";
 
 const ADMIN_BASE = "https://admin.tshop.example";
 const CLI_TOKEN = "tshop_cli_gc_test_token";
@@ -550,7 +550,6 @@ describe("GC & deletion cleanup", () => {
       JSON.stringify({ catalogSha256: catalogShas[0] }),
     );
     harness.assetsBucket.seed("public/stats/stats.json", "{}");
-    harness.assetsBucket.seed("public/stats/index.html", "<html></html>");
 
     // Unlisted stale catalog snapshot -> should be pruned along with snapshot #2 (11th oldest not in pointer).
     const orphanCatalogSha = sha256Hex("orphan-catalog");
@@ -687,9 +686,6 @@ describe("GC & deletion cleanup", () => {
     ).not.toBeNull();
     expect(
       await harness.assetsBucket.head("public/stats/stats.json"),
-    ).not.toBeNull();
-    expect(
-      await harness.assetsBucket.head("public/stats/index.html"),
     ).not.toBeNull();
     expect(
       await harness.assetsBucket.head(
