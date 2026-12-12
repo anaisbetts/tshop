@@ -133,26 +133,7 @@ object PServiceBridge {
             return Result.failure(IllegalArgumentException("Invalid APK path"))
         }
 
-        val quotedPath = shellSingleQuote(rawPath)
-        val script = buildString {
-            append("#!/system/bin/sh\n")
-            append("OUT=$(cat ").append(quotedPath)
-            append(" | pm install -r -d -S ").append(apkSize).append(" 2>&1)\n")
-            append("RC=$?\n")
-            append("case \"\$OUT\" in\n")
-            append("  *Success*)\n")
-            append("    if [ \"\$RC\" -eq 0 ]; then\n")
-            append("      echo '").append(OK_MARKER).append("'\n")
-            append("      exit 0\n")
-            append("    fi\n")
-            append("    ;;\n")
-            append("esac\n")
-            append("LAST=$(echo \"\$OUT\" | tr '\\r' '\\n' | grep -v '^[ ]*\$' | tail -n 1)\n")
-            append("if [ -z \"\$LAST\" ]; then\n")
-            append("  LAST=\"exit \$RC\"\n")
-            append("fi\n")
-            append("echo \"").append(ERR_PREFIX).append("\$LAST\"\n")
-        }
+        val script = buildInstallScript(rawPath, apkSize)
 
         val scriptResult = runScript(context, script)
         val reply = scriptResult.getOrElse { return Result.failure(it) }
@@ -278,6 +259,30 @@ object PServiceBridge {
 private fun shellSingleQuote(value: String): String =
     "'" + value.replace("'", "'\\''") + "'"
 
+private fun shellScript(template: String): String = template.trimIndent() + "\n"
+
+internal fun buildInstallScript(apkPath: String, apkSize: Long): String {
+    val quotedPath = shellSingleQuote(apkPath)
+    return shellScript("""
+        #!/system/bin/sh
+        OUT=${'$'}(cat $quotedPath | pm install -r -d -S $apkSize 2>&1)
+        RC=${'$'}?
+        case "${'$'}OUT" in
+          *Success*)
+            if [ "${'$'}RC" -eq 0 ]; then
+              echo '$OK_MARKER'
+              exit 0
+            fi
+            ;;
+        esac
+        LAST=${'$'}(echo "${'$'}OUT" | tr '\r' '\n' | grep -v '^[ ]*${'$'}' | tail -n 1)
+        if [ -z "${'$'}LAST" ]; then
+          LAST="exit ${'$'}RC"
+        fi
+        echo "$ERR_PREFIX${'$'}LAST"
+    """)
+}
+
 internal fun buildLogcatScript(
     outPath: String,
     uid: Int,
@@ -288,33 +293,25 @@ internal fun buildLogcatScript(
     val safeMaxLines = maxLines.coerceIn(50, 5000)
     val safeCrashLines = crashLines.coerceIn(50, 1000)
     val quotedOut = shellSingleQuote(outPath)
-    return buildString {
-        append("#!/system/bin/sh\n")
-        append("OUT=").append(quotedOut).append('\n')
-        append("echo \"=== app logcat (uid=").append(safeUid).append(") ===\" > \"\$OUT\"\n")
-        append("logcat -b main,system,crash -d -v threadtime --uid=")
-            .append(safeUid)
-            .append(" -t ")
-            .append(safeMaxLines)
-            .append(" >> \"\$OUT\" 2>&1\n")
-        append("RC=\$?\n")
-        append("if [ \"\$RC\" -ne 0 ]; then\n")
-        append("  echo '").append(ERR_PREFIX).append("uid-scoped logcat failed'\n")
-        append("  exit 0\n")
-        append("fi\n")
-        append("echo \"\" >> \"\$OUT\"\n")
-        append("echo \"=== crash buffer (uid=").append(safeUid).append(") ===\" >> \"\$OUT\"\n")
-        append("logcat -b crash -d -v threadtime --uid=")
-            .append(safeUid)
-            .append(" -t ")
-            .append(safeCrashLines)
-            .append(" >> \"\$OUT\" 2>&1\n")
-        append("if [ -s \"\$OUT\" ]; then\n")
-        append("  echo '").append(OK_MARKER).append("'\n")
-        append("else\n")
-        append("  echo '").append(ERR_PREFIX).append("empty logcat output'\n")
-        append("fi\n")
-    }
+    return shellScript("""
+        #!/system/bin/sh
+        OUT=$quotedOut
+        echo "=== app logcat (uid=$safeUid) ===" > "${'$'}OUT"
+        logcat -b main,system,crash -d -v threadtime --uid=$safeUid -t $safeMaxLines >> "${'$'}OUT" 2>&1
+        RC=${'$'}?
+        if [ "${'$'}RC" -ne 0 ]; then
+          echo '${ERR_PREFIX}uid-scoped logcat failed'
+          exit 0
+        fi
+        echo "" >> "${'$'}OUT"
+        echo "=== crash buffer (uid=$safeUid) ===" >> "${'$'}OUT"
+        logcat -b crash -d -v threadtime --uid=$safeUid -t $safeCrashLines >> "${'$'}OUT" 2>&1
+        if [ -s "${'$'}OUT" ]; then
+          echo '$OK_MARKER'
+        else
+          echo '${ERR_PREFIX}empty logcat output'
+        fi
+    """)
 }
 
 internal fun tailUtf8Text(bytes: ByteArray, maxBytes: Int): String {

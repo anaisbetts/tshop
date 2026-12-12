@@ -26,6 +26,30 @@ class PServiceLogcatTest {
     }
 
     @Test
+    fun buildsRootInstallScriptStreamingApkThroughStdin() {
+        val script = buildInstallScript(
+            apkPath = "/data/user/0/dev.anais.tshop/cache/app.apk",
+            apkSize = 12345L,
+        )
+
+        assertTrue(script.startsWith("#!/system/bin/sh\n"))
+        assertTrue(
+            script.contains(
+                "OUT=\$(cat '/data/user/0/dev.anais.tshop/cache/app.apk' | pm install -r -d -S 12345 2>&1)",
+            ),
+        )
+        assertTrue(script.contains("echo 'OK'"))
+        assertTrue(script.contains("echo \"ERR:\$LAST\""))
+        assertTrue(script.contains("grep -v '^[ ]*\$'"))
+    }
+
+    @Test
+    fun installScriptEscapesSingleQuotesInApkPath() {
+        val script = buildInstallScript("/tmp/it's.apk", 10L)
+        assertTrue(script.contains("cat '/tmp/it'\\''s.apk'"))
+    }
+
+    @Test
     fun clampsScriptLineLimitsAndEscapesSingleQuotesInOutputPath() {
         val script = buildLogcatScript(
             outPath = "/tmp/it's/out.log",
