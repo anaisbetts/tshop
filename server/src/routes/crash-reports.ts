@@ -11,6 +11,8 @@ import {
   CRASH_REPORT_MAX_STACK_CHARS,
   CRASH_REPORT_MAX_SUMMARY_CHARS,
 } from "@tshop/shared";
+import { compilePolicy } from "flare-redact/lite";
+import type { Detector } from "flare-redact/lite";
 import {
   adminError,
   adminJson,
@@ -29,6 +31,22 @@ import type { AdminEnv } from "../types";
 
 const MAX_SHORT_FIELD_CHARS = 128;
 const MAX_ABIS = 16;
+
+const TSHOP_TOKEN_DETECTOR: Detector = {
+  id: "tshop_token",
+  label: "tShop token",
+  why: "tShop authentication token or login code.",
+  pattern: /\btshop_(?:cli|code|ci|catalog_sync)_[A-Za-z0-9_-]{8,}\b/g,
+  mask: () => "tshop_***",
+  default: true,
+  risk: "critical",
+  tags: ["secret"],
+  prefilter: ["tshop_"],
+};
+
+const CRASH_REPORT_REDACTOR = compilePolicy({
+  custom: [TSHOP_TOKEN_DETECTOR],
+});
 
 const INSERT_CRASH_REPORT_SQL = `INSERT INTO crash_reports (
   crash_kind,
@@ -120,7 +138,7 @@ export async function handlePublicCrashReport(
     );
   }
   const errorMessage = truncateHead(
-    rawErrorMessage.trim(),
+    redactCrashReportText(rawErrorMessage.trim()),
     CRASH_REPORT_MAX_MESSAGE_CHARS,
   );
 
@@ -281,6 +299,14 @@ export async function handlePublicCrashReport(
   return adminJson(payload, 201);
 }
 
+/**
+ * Scrubs credentials, tokens, keys, cookies, and personal identifiers from
+ * free-form crash report text before persisting it in D1.
+ */
+export function redactCrashReportText(text: string): string {
+  return CRASH_REPORT_REDACTOR.redact(text);
+}
+
 function parseJsonObjectFromBytes(
   rawBytes: Uint8Array,
 ): ParseResult<JsonObject> {
@@ -381,7 +407,7 @@ function resolveSummary(
 ): string {
   const candidate =
     explicit !== undefined && explicit !== null && explicit.trim().length > 0
-      ? explicit.trim()
+      ? redactCrashReportText(explicit.trim())
       : (errorMessage
           .split(/\r?\n/)
           .map((line) => line.trim())
@@ -421,9 +447,10 @@ function normalizeOptionalText(
   if (value.trim().length === 0) {
     return null;
   }
+  const redacted = redactCrashReportText(value);
   return keepTail
-    ? truncateTail(value, maxChars)
-    : truncateHead(value, maxChars);
+    ? truncateTail(redacted, maxChars)
+    : truncateHead(redacted, maxChars);
 }
 
 function normalizeShortField(value: string | null | undefined): string | null {

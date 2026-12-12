@@ -173,8 +173,8 @@ object PServiceBridge {
     }
 
     /**
-     * Captures our app's logcat output (plus the system crash buffer) as root
-     * via `PServerBinder`.
+     * Captures our app's UID-scoped logcat output (including our app's crash
+     * buffer) as root via `PServerBinder`.
      *
      * Writes output to an app-owned temporary file in `context.cacheDir` because
      * `pservice` truncates stdout replies to a single line, then reads and
@@ -291,26 +291,24 @@ internal fun buildLogcatScript(
     return buildString {
         append("#!/system/bin/sh\n")
         append("OUT=").append(quotedOut).append('\n')
-        append("{\n")
-        append("  echo \"=== app logcat (uid=").append(safeUid).append(") ===\"\n")
-        append("  logcat -b main,system,crash -d -v threadtime --uid=")
+        append("echo \"=== app logcat (uid=").append(safeUid).append(") ===\" > \"\$OUT\"\n")
+        append("logcat -b main,system,crash -d -v threadtime --uid=")
             .append(safeUid)
             .append(" -t ")
             .append(safeMaxLines)
-            .append(" 2>&1\n")
-        append("  RC=\$?\n")
-        append("  if [ \"\$RC\" -ne 0 ]; then\n")
-        append("    echo \"=== fallback logcat (all buffers) ===\"\n")
-        append("    logcat -b main,system,crash -d -v threadtime -t ")
-            .append(safeMaxLines)
-            .append(" 2>&1\n")
-        append("  fi\n")
-        append("  echo \"\"\n")
-        append("  echo \"=== crash buffer ===\"\n")
-        append("  logcat -b crash -d -v threadtime -t ")
+            .append(" >> \"\$OUT\" 2>&1\n")
+        append("RC=\$?\n")
+        append("if [ \"\$RC\" -ne 0 ]; then\n")
+        append("  echo '").append(ERR_PREFIX).append("uid-scoped logcat failed'\n")
+        append("  exit 0\n")
+        append("fi\n")
+        append("echo \"\" >> \"\$OUT\"\n")
+        append("echo \"=== crash buffer (uid=").append(safeUid).append(") ===\" >> \"\$OUT\"\n")
+        append("logcat -b crash -d -v threadtime --uid=")
+            .append(safeUid)
+            .append(" -t ")
             .append(safeCrashLines)
-            .append(" 2>&1\n")
-        append("} > \"\$OUT\"\n")
+            .append(" >> \"\$OUT\" 2>&1\n")
         append("if [ -s \"\$OUT\" ]; then\n")
         append("  echo '").append(OK_MARKER).append("'\n")
         append("else\n")

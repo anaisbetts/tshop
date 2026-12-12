@@ -39,6 +39,7 @@
       "dependencies": {
         "@tshop/shared": "workspace:*",
         "@void/react": "^1.12.2",
+        "flare-redact": "^1.15.1",
         "marked": "^18.4.1",
         "react": "^19.3.1",
         "react-dom": "^19.3.1",
@@ -710,6 +711,8 @@
     "fflate": ["fflate@0.8.3", "", {}, "sha512-tbZNuJrLwGUp3zshBtdy4W+ORxZuIh8a5ilyIEQDC5rY1f3U20JMry0Ll3WBzU58EZKsEuJFXhb5gwv8CsPvgA=="],
 
     "file-selector": ["file-selector@2.1.2", "", { "dependencies": { "tslib": "^2.7.0" } }, "sha512-QgXo+mXTe8ljeqUFaX3QVHc5osSItJ/Km+xpocx0aSqWGMSCf6qYs/VnzZgS864Pjn5iceMRFigeAV7AfTlaig=="],
+
+    "flare-redact": ["flare-redact@1.15.1", "", { "bin": { "flare-redact": "bin/flare-redact.mjs", "flare-gateway": "bin/flare-gateway.mjs" } }, "sha512-Ssk64m1eg5D9XZiAKauAYoWYdRLFL56vF66nbqrMyJr15CcYk71RsE+zAWH7eM/5B6aS0stahkD86pzmj3Hkiw=="],
 
     "flatted": ["flatted@3.5.0", "", {}, "sha512-H1rcmGe7Uf0PeYcuqKoc+/0+b1QX5QEya1kPyJhx4JnZcQateq0R0MGBi6aHSPuptJ/EtnnP94/saw0M3pOJTw=="],
 
