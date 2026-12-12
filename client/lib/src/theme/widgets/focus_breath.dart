@@ -475,34 +475,34 @@ class _GlidingRingPainter extends CustomPainter {
       width: base.width * punchScale,
       height: base.height * punchScale,
     );
+    if (shifted.isEmpty) return;
     final inner = RRect.fromRectAndRadius(shifted, Radius.circular(math.max(0, r * punchScale)));
     final b = breath().clamp(0.0, 1.0);
     final glowColor = Color.lerp(TshopBrand.accentSoft, const Color(0x80FF7A1A), b)!;
     final ringColor = Color.lerp(TshopBrand.accent, TshopBrand.accentBright, b)!;
     final blurSigma = lerpDouble(24, 30, b)! * 0.57735 + 0.5;
 
-    var cutout = Path()..addRRect(inner);
-    for (final badgeRect in cutouts()) {
-      cutout = Path.combine(PathOperation.union, cutout, Path()..addOval(badgeRect));
-    }
-    final clipBounds = (Offset.zero & size).inflate(80);
-    final ringClip = Path.combine(
-      PathOperation.difference,
-      Path()..addRect(clipBounds),
-      cutout,
-    );
+    // Composite in an isolated layer and erase the tile interior + overhanging
+    // badges with BlendMode.clear instead of Path.combine(difference), whose
+    // CanvasKit implementation resets the result's fillType to nonZero and fills
+    // the cutout solid on web.
+    final layerBounds = inner.outerRect.inflate(6 + blurSigma * 3 + 12);
+    final clear = Paint()..blendMode = BlendMode.clear;
     canvas
-      ..save()
-      ..clipPath(ringClip)
+      ..saveLayer(layerBounds, Paint())
       ..drawRRect(
         inner.shift(const Offset(0, 10)),
         Paint()
           ..color = glowColor
           ..maskFilter = MaskFilter.blur(BlurStyle.normal, blurSigma),
       )
-      ..drawRRect(inner.inflate(6), Paint()..color = ringColor)
-      ..drawRRect(inner.inflate(3), Paint()..color = tokens.focusGap)
-      ..restore();
+      ..drawDRRect(inner.inflate(6), inner.inflate(3), Paint()..color = ringColor)
+      ..drawDRRect(inner.inflate(3), inner, Paint()..color = tokens.focusGap)
+      ..drawRRect(inner, clear);
+    for (final badgeRect in cutouts()) {
+      canvas.drawOval(badgeRect, clear);
+    }
+    canvas.restore();
   }
 
   @override

@@ -1335,5 +1335,47 @@ void main() {
         await tester.pump();
       },
     );
+
+    testWidgets(
+      'wide primary CTA reserves two explainer lines so Open aligns vertically with landing CTAs',
+      (tester) async {
+        final installedEntry = buildWayfinderEntry();
+        await pumpDetailApp(
+          tester,
+          entries: <CatalogEntry>[installedEntry],
+          initialLocation: '/app/${installedEntry.packageName}',
+          services: FakeAppServices(
+            installedPackages: <InstalledPackage>[
+              InstalledPackage(
+                packageName: installedEntry.packageName,
+                versionCode: 320,
+                signingSha256: 'aabbccdd',
+              ),
+            ],
+          ),
+        );
+        expect(find.text('Open'), findsOneWidget);
+        final openRect = tester.getRect(find.byType(TshopButton));
+        final tileRect = tester.getRect(find.byType(TshopTile));
+        expect(tileRect.bottom - openRect.bottom, greaterThan(25));
+
+        final landingEntry = buildWayfinderEntry(
+          rehostMode: RehostMode.landing,
+          landing: CatalogLanding(
+            reason: LocalizedText(const <String, String>{
+              'en': 'Distributed directly by the publisher on their own storefront.',
+            }),
+            url: 'https://publisher.example.com/download',
+          ),
+        );
+        await pumpDetailApp(
+          tester,
+          entries: <CatalogEntry>[landingEntry],
+          initialLocation: '/app/${landingEntry.packageName}',
+        );
+        final landingRect = tester.getRect(find.byType(TshopButton));
+        expect(openRect.top, closeTo(landingRect.top, 2));
+      },
+    );
   });
 }
