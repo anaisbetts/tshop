@@ -1,6 +1,8 @@
+import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' show ImageFilter;
 
+import 'package:flutter/services.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -96,16 +98,29 @@ class VariantChoiceDialog extends HookConsumerWidget {
       switch (action) {
         case GamepadAction.up:
           if (variants.isNotEmpty) {
-            selectedIndex.value = math.max(0, selectedIndex.value - 1);
+            final next = math.max(0, selectedIndex.value - 1);
+            if (next != selectedIndex.value) {
+              selectedIndex.value = next;
+              unawaited(HapticFeedback.selectionClick());
+            } else {
+              unawaited(HapticFeedback.lightImpact());
+            }
           }
         case GamepadAction.down:
           if (variants.isNotEmpty) {
-            selectedIndex.value = math.min(
+            final next = math.min(
               variants.length - 1,
               selectedIndex.value + 1,
             );
+            if (next != selectedIndex.value) {
+              selectedIndex.value = next;
+              unawaited(HapticFeedback.selectionClick());
+            } else {
+              unawaited(HapticFeedback.lightImpact());
+            }
           }
         case GamepadAction.confirm:
+          unawaited(HapticFeedback.lightImpact());
           trySelect(selectedIndex.value);
         case GamepadAction.back:
           onCancel();
@@ -144,113 +159,130 @@ class VariantChoiceDialog extends HookConsumerWidget {
                   sigmaX: _backdropBlurSigma,
                   sigmaY: _backdropBlurSigma,
                 ),
-                child: const ColoredBox(color: _scrimOverlayColor),
+                child: TweenAnimationBuilder<Color?>(
+                  tween: ColorTween(
+                    begin: _scrimOverlayColor.withValues(alpha: 0),
+                    end: _scrimOverlayColor,
+                  ),
+                  duration: MediaQuery.disableAnimationsOf(context) ? Duration.zero : const Duration(milliseconds: 150),
+                  builder: (context, color, _) => ColoredBox(color: color!),
+                ),
               ),
             ),
             SafeArea(
               child: Center(
-                child: GestureDetector(
-                  onTap: () {},
-                  child: Container(
-                    width: cardWidth,
-                    padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
-                    decoration: BoxDecoration(
-                      color: tokens.card,
-                      borderRadius: BorderRadius.circular(
-                        TshopMetrics.shelfRadius,
-                      ),
-                      boxShadow: <BoxShadow>[
-                        ...tokens.cardShadow,
-                        _dialogLiftShadow,
-                      ],
-                    ),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      spacing: 8,
-                      children: [
-                        Column(
-                          mainAxisSize: MainAxisSize.min,
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          spacing: 4,
-                          children: [
-                            Text(
-                              'INSTALL ${appName.toUpperCase()}',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: textTheme.labelMedium?.copyWith(
-                                color: tokens.ink3,
-                                fontWeight: FontWeight.w800,
-                                letterSpacing: 0.48,
-                              ),
-                            ),
-                            Text(
-                              'Which build?',
-                              style: textTheme.headlineSmall?.copyWith(
-                                fontSize: 20,
-                                fontWeight: FontWeight.w900,
-                                color: tokens.ink,
-                              ),
-                            ),
-                          ],
+                child: TweenAnimationBuilder<double>(
+                  duration: MediaQuery.disableAnimationsOf(context) ? Duration.zero : const Duration(milliseconds: 210),
+                  curve: Curves.easeOutBack,
+                  tween: Tween(begin: 0, end: 1),
+                  builder: (context, t, child) => Transform.scale(
+                    scale: 0.94 + t * 0.06,
+                    alignment: Alignment.topCenter,
+                    child: child,
+                  ),
+                  child: GestureDetector(
+                    onTap: () {},
+                    child: Container(
+                      width: cardWidth,
+                      padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+                      decoration: BoxDecoration(
+                        color: tokens.card,
+                        borderRadius: BorderRadius.circular(
+                          TshopMetrics.shelfRadius,
                         ),
-                        Flexible(
-                          child: SingleChildScrollView(
-                            clipBehavior: Clip.none,
-                            child: Column(
-                              mainAxisSize: MainAxisSize.min,
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              spacing: 2,
-                              children: [
-                                for (var i = 0; i < variants.length; i++) ...[
-                                  if (i > 0)
-                                    Divider(
-                                      height: 1,
-                                      indent: 14,
-                                      endIndent: 14,
-                                      color: i == selectedIndex.value || i - 1 == selectedIndex.value
-                                          ? Colors.transparent
-                                          : tokens.hairline,
+                        boxShadow: <BoxShadow>[
+                          ...tokens.cardShadow,
+                          _dialogLiftShadow,
+                        ],
+                      ),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        spacing: 8,
+                        children: [
+                          Column(
+                            mainAxisSize: MainAxisSize.min,
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            spacing: 4,
+                            children: [
+                              Text(
+                                'INSTALL ${appName.toUpperCase()}',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: textTheme.labelMedium?.copyWith(
+                                  color: tokens.ink3,
+                                  fontWeight: FontWeight.w800,
+                                  letterSpacing: 0.48,
+                                ),
+                              ),
+                              Text(
+                                'Which build?',
+                                style: textTheme.headlineSmall?.copyWith(
+                                  fontSize: 20,
+                                  fontWeight: FontWeight.w900,
+                                  color: tokens.ink,
+                                ),
+                              ),
+                            ],
+                          ),
+                          Flexible(
+                            child: SingleChildScrollView(
+                              clipBehavior: Clip.none,
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                spacing: 2,
+                                children: [
+                                  for (var i = 0; i < variants.length; i++) ...[
+                                    if (i > 0)
+                                      Divider(
+                                        height: 1,
+                                        indent: 14,
+                                        endIndent: 14,
+                                        color: i == selectedIndex.value || i - 1 == selectedIndex.value
+                                            ? Colors.transparent
+                                            : tokens.hairline,
+                                      ),
+                                    _VariantOptionRow(
+                                      title: _variantLabel(variants[i], i),
+                                      note: _isSelectable(variants[i])
+                                          ? _variantNote(variants[i])
+                                          : "Can't install in Privacy Mode: upstream download is not an APK.",
+                                      sizeLabel: formatByteSize(
+                                        variants[i].sizeBytes,
+                                      ),
+                                      focused: i == selectedIndex.value,
+                                      enabled: _isSelectable(variants[i]),
+                                      onHover: () => selectedIndex.value = i,
+                                      onTap: () {
+                                        selectedIndex.value = i;
+                                        trySelect(i);
+                                      },
                                     ),
-                                  _VariantOptionRow(
-                                    title: _variantLabel(variants[i], i),
-                                    note: _isSelectable(variants[i])
-                                        ? _variantNote(variants[i])
-                                        : "Can't install in Privacy Mode: upstream download is not an APK.",
-                                    sizeLabel: formatByteSize(
-                                      variants[i].sizeBytes,
-                                    ),
-                                    focused: i == selectedIndex.value,
-                                    enabled: _isSelectable(variants[i]),
-                                    onHover: () => selectedIndex.value = i,
-                                    onTap: () {
-                                      selectedIndex.value = i;
-                                      trySelect(i);
-                                    },
-                                  ),
+                                  ],
                                 ],
-                              ],
+                              ),
                             ),
                           ),
-                        ),
-                        TshopLegend(
-                          left: <LegendItem>[
-                            if (variants.isNotEmpty && _isSelectable(variants[selectedIndex.value]))
+                          TshopLegend(
+                            left: <LegendItem>[
+                              if (variants.isNotEmpty && _isSelectable(variants[selectedIndex.value]))
+                                LegendItem(
+                                  button: PadButton.a,
+                                  label: 'Install',
+                                  onTap: () => trySelect(selectedIndex.value),
+                                ),
+                            ],
+                            right: <LegendItem>[
                               LegendItem(
-                                button: PadButton.a,
-                                label: 'Install',
-                                onTap: () => trySelect(selectedIndex.value),
+                                button: PadButton.b,
+                                label: 'Cancel',
+                                onTap: onCancel,
                               ),
-                          ],
-                          right: <LegendItem>[
-                            LegendItem(
-                              button: PadButton.b,
-                              label: 'Cancel',
-                              onTap: onCancel,
-                            ),
-                          ],
-                        ),
-                      ],
+                            ],
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                 ),
@@ -263,7 +295,7 @@ class VariantChoiceDialog extends HookConsumerWidget {
   }
 }
 
-class _VariantOptionRow extends HookWidget {
+class _VariantOptionRow extends StatelessWidget {
   const _VariantOptionRow({
     required this.title,
     required this.sizeLabel,
@@ -286,7 +318,6 @@ class _VariantOptionRow extends HookWidget {
   Widget build(BuildContext context) {
     final tokens = context.tshop;
     final textTheme = Theme.of(context).textTheme;
-    final breath = useFocusBreath(focused: focused);
 
     return Semantics(
       button: true,
@@ -296,22 +327,20 @@ class _VariantOptionRow extends HookWidget {
       child: MouseRegion(
         cursor: enabled ? SystemMouseCursors.click : SystemMouseCursors.basic,
         onEnter: (_) => onHover(),
-        child: GestureDetector(
-          onTap: enabled ? onTap : null,
-          behavior: HitTestBehavior.opaque,
-          child: Opacity(
-            opacity: enabled ? 1.0 : 0.48,
-            child: AnimatedBuilder(
-              animation: breath,
-              builder: (context, child) => Container(
-                constraints: const BoxConstraints(minHeight: 52),
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                decoration: BoxDecoration(
-                  color: focused ? tokens.card : Colors.transparent,
-                  borderRadius: BorderRadius.circular(TshopMetrics.cardRadius),
-                  boxShadow: focused ? tokens.focusRing(breath: breath.value) : const <BoxShadow>[],
-                ),
-                child: child,
+        child: Opacity(
+          opacity: enabled ? 1.0 : 0.48,
+          child: TshopLift(
+            focused: focused,
+            onTap: enabled ? onTap : null,
+            radius: BorderRadius.circular(TshopMetrics.cardRadius),
+            scale: 1.01,
+            shadow: const [],
+            child: Container(
+              constraints: const BoxConstraints(minHeight: 52),
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+              decoration: BoxDecoration(
+                color: focused ? tokens.card : Colors.transparent,
+                borderRadius: BorderRadius.circular(TshopMetrics.cardRadius),
               ),
               child: Row(
                 spacing: 16,

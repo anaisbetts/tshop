@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:go_router/go_router.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -107,10 +108,12 @@ class SettingsPage extends HookConsumerWidget {
     void focusRow(_SettingsRowId id) {
       focusedRow.value = id;
       final rowContext = rowKeys[id]?.currentContext;
-      if (rowContext != null) {
-        Scrollable.ensureVisible(
-          rowContext,
-          duration: const Duration(milliseconds: 140),
+      final rowObject = rowContext?.findRenderObject();
+      final scrollable = rowContext == null ? null : Scrollable.maybeOf(rowContext);
+      if (rowContext != null && rowObject != null && rowObject.attached && scrollable != null) {
+        scrollable.position.ensureVisible(
+          rowObject,
+          duration: MediaQuery.disableAnimationsOf(rowContext) ? Duration.zero : const Duration(milliseconds: 140),
           curve: Curves.easeOut,
           alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
         );
@@ -127,6 +130,7 @@ class SettingsPage extends HookConsumerWidget {
 
     void setPrivacyMode(bool enabled) {
       focusedRow.value = _SettingsRowId.privacyMode;
+      unawaited(HapticFeedback.lightImpact());
       ref.read(privacyModeProvider.notifier).setEnabled(enabled: enabled);
     }
 
@@ -136,6 +140,7 @@ class SettingsPage extends HookConsumerWidget {
 
     void cycleButtonLabels() {
       focusedRow.value = _SettingsRowId.buttonLabels;
+      unawaited(HapticFeedback.lightImpact());
       ref.read(padGlyphOverrideProvider.notifier).cycle();
     }
 
@@ -195,6 +200,9 @@ class SettingsPage extends HookConsumerWidget {
       final nextIndex = (currentIndex + delta).clamp(0, rowIds.length - 1);
       if (nextIndex != currentIndex) {
         focusRow(rowIds[nextIndex]);
+        unawaited(HapticFeedback.selectionClick());
+      } else {
+        unawaited(HapticFeedback.lightImpact());
       }
     }
 

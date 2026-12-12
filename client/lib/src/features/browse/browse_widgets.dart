@@ -23,6 +23,7 @@ class BrowseTopBar extends StatelessWidget {
     this.destination = TshopDestination.browse,
     this.query,
     this.time = '9:41',
+    this.pageController,
     this.onOpenSearch,
     this.onClearSearch,
   });
@@ -48,6 +49,9 @@ class BrowseTopBar extends StatelessWidget {
   /// Formatted clock string displayed in the status cluster.
   final String time;
 
+  /// Optional top-level [PageView] controller forwarded to [TshopTopBar].
+  final PageController? pageController;
+
   /// Called when a destination tab is tapped.
   final ValueChanged<TshopDestination> onDestination;
 
@@ -64,19 +68,17 @@ class BrowseTopBar extends StatelessWidget {
       libraryCount: libraryCount,
       online: online,
       time: time,
+      pageController: pageController,
       onDestination: onDestination,
     );
 
-    final Widget bar;
-    if (!showSearch) {
-      bar = topBar;
-    } else {
-      final activeQuery = query?.trim() ?? '';
-      final isActive = activeQuery.isNotEmpty;
-      bar = Stack(
-        alignment: Alignment.centerRight,
-        children: [
-          topBar,
+    final activeQuery = query?.trim() ?? '';
+    final isActive = activeQuery.isNotEmpty;
+    final bar = Stack(
+      alignment: Alignment.centerRight,
+      children: [
+        topBar,
+        if (showSearch)
           Padding(
             padding: const EdgeInsets.only(right: 6),
             child: Row(
@@ -99,9 +101,8 @@ class BrowseTopBar extends StatelessWidget {
               ],
             ),
           ),
-        ],
-      );
-    }
+      ],
+    );
 
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -374,122 +375,136 @@ class BrowseSearchOverlay extends HookWidget {
           GestureDetector(
             behavior: HitTestBehavior.opaque,
             onTap: onCancel,
-            child: const ColoredBox(color: Color(0x6B0A0E18)),
+            child: TweenAnimationBuilder<Color?>(
+              tween: ColorTween(begin: const Color(0x000A0E18), end: const Color(0x6B0A0E18)),
+              duration: MediaQuery.disableAnimationsOf(context) ? Duration.zero : const Duration(milliseconds: 150),
+              builder: (context, color, _) => ColoredBox(color: color!),
+            ),
           ),
           SafeArea(
             child: Center(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 440),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 20),
-                  child: Material(
-                    color: Colors.transparent,
-                    child: Container(
-                      padding: const EdgeInsets.fromLTRB(18, 16, 18, 14),
-                      decoration: BoxDecoration(
-                        color: tokens.card,
-                        borderRadius: BorderRadius.circular(
-                          TshopMetrics.shelfRadius,
+              child: TweenAnimationBuilder<double>(
+                duration: MediaQuery.disableAnimationsOf(context) ? Duration.zero : const Duration(milliseconds: 210),
+                curve: Curves.easeOutBack,
+                tween: Tween(begin: 0, end: 1),
+                builder: (context, t, child) => Transform.scale(
+                  scale: 0.94 + t * 0.06,
+                  alignment: Alignment.topCenter,
+                  child: child,
+                ),
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 440),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 20),
+                    child: Material(
+                      color: Colors.transparent,
+                      child: Container(
+                        padding: const EdgeInsets.fromLTRB(18, 16, 18, 14),
+                        decoration: BoxDecoration(
+                          color: tokens.card,
+                          borderRadius: BorderRadius.circular(
+                            TshopMetrics.shelfRadius,
+                          ),
+                          boxShadow: <BoxShadow>[
+                            ...tokens.cardShadow,
+                            const BoxShadow(
+                              color: Color(0x590A0E18),
+                              offset: Offset(0, 24),
+                              blurRadius: 60,
+                            ),
+                          ],
                         ),
-                        boxShadow: <BoxShadow>[
-                          ...tokens.cardShadow,
-                          const BoxShadow(
-                            color: Color(0x590A0E18),
-                            offset: Offset(0, 24),
-                            blurRadius: 60,
-                          ),
-                        ],
-                      ),
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        spacing: 10,
-                        children: [
-                          Text(
-                            'SEARCH CATALOG',
-                            style: textTheme.labelMedium?.copyWith(
-                              color: tokens.ink3,
-                              fontWeight: FontWeight.w800,
-                              letterSpacing: 0.48,
-                            ),
-                          ),
-                          Text(
-                            'Find an app',
-                            style: textTheme.headlineSmall?.copyWith(
-                              fontSize: 20,
-                              fontWeight: FontWeight.w900,
-                            ),
-                          ),
-                          TextField(
-                            key: const ValueKey<String>('browse-search-input'),
-                            controller: controller,
-                            focusNode: focusNode,
-                            autofocus: true,
-                            textInputAction: TextInputAction.search,
-                            onSubmitted: (_) => submit(),
-                            style: textTheme.bodyMedium?.copyWith(
-                              color: tokens.ink,
-                              fontSize: 14,
-                              fontWeight: FontWeight.w700,
-                            ),
-                            decoration: InputDecoration(
-                              hintText: 'App name, genre, or tag…',
-                              hintStyle: textTheme.bodyMedium?.copyWith(
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          spacing: 10,
+                          children: [
+                            Text(
+                              'SEARCH CATALOG',
+                              style: textTheme.labelMedium?.copyWith(
                                 color: tokens.ink3,
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: 0.48,
                               ),
-                              prefixIcon: Icon(
-                                Icons.search_rounded,
-                                size: 20,
-                                color: tokens.ink2,
+                            ),
+                            Text(
+                              'Find an app',
+                              style: textTheme.headlineSmall?.copyWith(
+                                fontSize: 20,
+                                fontWeight: FontWeight.w900,
                               ),
-                              filled: true,
-                              fillColor: tokens.chip,
-                              contentPadding: const EdgeInsets.symmetric(
-                                horizontal: 14,
-                                vertical: 10,
+                            ),
+                            TextField(
+                              key: const ValueKey<String>('browse-search-input'),
+                              controller: controller,
+                              focusNode: focusNode,
+                              autofocus: true,
+                              textInputAction: TextInputAction.search,
+                              onSubmitted: (_) => submit(),
+                              style: textTheme.bodyMedium?.copyWith(
+                                color: tokens.ink,
+                                fontSize: 14,
+                                fontWeight: FontWeight.w700,
                               ),
-                              border: OutlineInputBorder(
-                                borderRadius: BorderRadius.circular(
-                                  TshopMetrics.pillRadius,
+                              decoration: InputDecoration(
+                                hintText: 'App name, genre, or tag…',
+                                hintStyle: textTheme.bodyMedium?.copyWith(
+                                  color: tokens.ink3,
                                 ),
-                                borderSide: BorderSide(color: tokens.hairline),
-                              ),
-                              enabledBorder: OutlineInputBorder(
-                                borderRadius: BorderRadius.circular(
-                                  TshopMetrics.pillRadius,
+                                prefixIcon: Icon(
+                                  Icons.search_rounded,
+                                  size: 20,
+                                  color: tokens.ink2,
                                 ),
-                                borderSide: BorderSide(color: tokens.hairline),
-                              ),
-                              focusedBorder: OutlineInputBorder(
-                                borderRadius: BorderRadius.circular(
-                                  TshopMetrics.pillRadius,
+                                filled: true,
+                                fillColor: tokens.chip,
+                                contentPadding: const EdgeInsets.symmetric(
+                                  horizontal: 14,
+                                  vertical: 10,
                                 ),
-                                borderSide: const BorderSide(
-                                  color: TshopBrand.accent,
-                                  width: 2,
+                                border: OutlineInputBorder(
+                                  borderRadius: BorderRadius.circular(
+                                    TshopMetrics.pillRadius,
+                                  ),
+                                  borderSide: BorderSide(color: tokens.hairline),
+                                ),
+                                enabledBorder: OutlineInputBorder(
+                                  borderRadius: BorderRadius.circular(
+                                    TshopMetrics.pillRadius,
+                                  ),
+                                  borderSide: BorderSide(color: tokens.hairline),
+                                ),
+                                focusedBorder: OutlineInputBorder(
+                                  borderRadius: BorderRadius.circular(
+                                    TshopMetrics.pillRadius,
+                                  ),
+                                  borderSide: const BorderSide(
+                                    color: TshopBrand.accent,
+                                    width: 2,
+                                  ),
                                 ),
                               ),
                             ),
-                          ),
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.end,
-                            spacing: 8,
-                            children: [
-                              TshopButton(
-                                label: 'Cancel',
-                                pad: PadButton.b,
-                                tone: TshopButtonTone.ghost,
-                                small: true,
-                                onPressed: onCancel,
-                              ),
-                              TshopButton(
-                                label: 'Search',
-                                small: true,
-                                onPressed: submit,
-                              ),
-                            ],
-                          ),
-                        ],
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.end,
+                              spacing: 8,
+                              children: [
+                                TshopButton(
+                                  label: 'Cancel',
+                                  pad: PadButton.b,
+                                  tone: TshopButtonTone.ghost,
+                                  small: true,
+                                  onPressed: onCancel,
+                                ),
+                                TshopButton(
+                                  label: 'Search',
+                                  small: true,
+                                  onPressed: submit,
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
                       ),
                     ),
                   ),

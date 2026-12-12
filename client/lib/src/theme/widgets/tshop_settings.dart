@@ -1,7 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:tshop/src/theme/tshop_tokens.dart';
 
-const _switchDuration = Duration(milliseconds: 140);
+const _switchDuration = Duration(milliseconds: 185);
 
 /// Frosted panel of [TshopSettingsRow]s with hairlines between them.
 class TshopSettingsPanel extends StatelessWidget {
@@ -77,7 +77,8 @@ class TshopSettingsRow extends StatelessWidget {
       onTap: onTap,
       behavior: HitTestBehavior.opaque,
       child: AnimatedContainer(
-        duration: const Duration(milliseconds: 120),
+        duration: MediaQuery.disableAnimationsOf(context) ? Duration.zero : const Duration(milliseconds: 120),
+        curve: Curves.easeOutCubic,
         constraints: const BoxConstraints(minHeight: 52),
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
         decoration: BoxDecoration(
@@ -144,12 +145,13 @@ class TshopSwitch extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = context.tshop;
+    final duration = MediaQuery.disableAnimationsOf(context) ? Duration.zero : _switchDuration;
     return Semantics(
       toggled: value,
       child: GestureDetector(
         onTap: onChanged == null ? null : () => onChanged!(!value),
         child: AnimatedContainer(
-          duration: _switchDuration,
+          duration: duration,
           width: 44,
           height: 26,
           padding: const EdgeInsets.all(3),
@@ -163,10 +165,18 @@ class TshopSwitch extends StatelessWidget {
               color: value ? Colors.transparent : tokens.hairline,
             ),
           ),
-          child: AnimatedAlign(
-            duration: _switchDuration,
-            curve: Curves.easeOut,
-            alignment: value ? Alignment.centerRight : Alignment.centerLeft,
+          child: TweenAnimationBuilder<double>(
+            tween: Tween(end: value ? 1 : 0),
+            duration: duration,
+            curve: Curves.easeInOut,
+            builder: (context, t, child) => Align(
+              alignment: Alignment(2 * t - 1, 0),
+              child: Transform.scale(
+                scaleX: 1 + t * (1 - t) * 0.85,
+                scaleY: 1 - t * (1 - t) * 0.32,
+                child: child,
+              ),
+            ),
             child: Container(
               width: 20,
               height: 20,

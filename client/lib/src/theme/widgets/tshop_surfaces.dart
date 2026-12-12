@@ -1,3 +1,5 @@
+import 'dart:ui' show lerpDouble;
+
 import 'package:material_ui/material_ui.dart';
 import 'package:tshop/src/theme/tshop_tokens.dart';
 import 'package:tshop/src/theme/widgets/tshop_chip.dart';
@@ -182,72 +184,119 @@ class TshopFacts extends StatelessWidget {
 }
 
 /// Top-screen strip naming the focused app, its summary and state chips.
-class TshopInfoStrip extends StatelessWidget {
+class TshopInfoStrip extends StatefulWidget {
   /// Creates an info strip.
   const TshopInfoStrip({
     required this.title,
     super.key,
     this.summary,
     this.chips = const [],
+    this.slideDirection = Offset.zero,
   });
 
   /// App name (or screen title when nothing is focused).
   final String title;
 
-  /// Optional one-line subtitle: why it matters, or the failure.
+  /// Optional single-line subtitle: why it matters, or the failure.
   final String? summary;
 
   /// Category and status chips, right-aligned.
   final List<TshopChip> chips;
 
+  /// Directional nudge applied briefly when [title] changes.
+  final Offset slideDirection;
+
+  @override
+  State<TshopInfoStrip> createState() => _TshopInfoStripState();
+}
+
+class _TshopInfoStripState extends State<TshopInfoStrip> with SingleTickerProviderStateMixin {
+  late final AnimationController _enter = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 110),
+    value: 1,
+  );
+  late final CurvedAnimation _curved = CurvedAnimation(
+    parent: _enter,
+    curve: Curves.easeOutCubic,
+  );
+
+  @override
+  void didUpdateWidget(TshopInfoStrip oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.title != widget.title) {
+      if (MediaQuery.disableAnimationsOf(context)) {
+        _enter.value = 1;
+      } else {
+        _enter.forward(from: 0);
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    _curved.dispose();
+    _enter.dispose();
+    super.dispose();
+  }
+
   @override
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
-    final summaryText = summary;
-    final hasSummary = summaryText != null && summaryText.isNotEmpty;
+    final summaryText = widget.summary;
+    final hasSummary = summaryText != null;
+    final summaryStyle = text.bodyMedium?.copyWith(color: context.tshop.ink2, height: 1.3);
     return ConstrainedBox(
       constraints: BoxConstraints(minHeight: hasSummary ? 52 : 36),
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 6),
-        child: Row(
-          crossAxisAlignment: hasSummary ? CrossAxisAlignment.end : CrossAxisAlignment.center,
-          spacing: 16,
-          children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                spacing: 2,
-                children: [
-                  Text(
-                    title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: text.headlineSmall,
-                  ),
-                  if (hasSummary)
-                    Text(
-                      summaryText,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: text.bodyMedium?.copyWith(
-                        color: context.tshop.ink2,
-                        height: 1.3,
-                      ),
-                    ),
-                ],
-              ),
-            ),
-            if (chips.isNotEmpty)
-              Padding(
-                padding: EdgeInsets.only(bottom: hasSummary ? 8 : 0),
-                child: Row(
+        child: AnimatedBuilder(
+          animation: _curved,
+          builder: (context, child) {
+            final t = _curved.value;
+            final delta = widget.slideDirection * (5 * (1 - t));
+            return Opacity(
+              opacity: lerpDouble(0.35, 1, t)!,
+              child: Transform.translate(offset: delta, child: child),
+            );
+          },
+          child: Row(
+            crossAxisAlignment: hasSummary ? CrossAxisAlignment.end : CrossAxisAlignment.center,
+            spacing: 16,
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   mainAxisSize: MainAxisSize.min,
-                  spacing: 6,
-                  children: chips,
+                  spacing: 2,
+                  children: [
+                    Text(
+                      widget.title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: text.headlineSmall,
+                    ),
+                    if (hasSummary)
+                      Text(
+                        summaryText,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: summaryStyle,
+                      ),
+                  ],
                 ),
               ),
-          ],
+              if (widget.chips.isNotEmpty)
+                Padding(
+                  padding: EdgeInsets.only(bottom: hasSummary ? 8 : 0),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    spacing: 6,
+                    children: widget.chips,
+                  ),
+                ),
+            ],
+          ),
         ),
       ),
     );

@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:tshop/src/install/app_install_state.dart';
 import 'package:tshop/src/theme/tshop_tokens.dart';
 
 /// Colour role of a [TshopChip].
@@ -61,6 +62,44 @@ class TshopChip extends StatelessWidget {
         ),
       ),
     );
+  }
+}
+
+/// The focused app's unmet-hardware warning, download size, or install status.
+TshopChip? appStatusChip(
+  ResolvedAppState state, {
+  List<String> unmetCapabilityLabels = const [],
+}) {
+  final unmet = unmetCapabilityLabels.isNotEmpty ? unmetCapabilityLabels : state.unmetCapabilities;
+  if (unmet.isNotEmpty) {
+    return TshopChip('Needs ${unmet.join(', ')}', tone: TshopChipTone.bad);
+  }
+  switch (state.status) {
+    case AppCatalogStatus.available:
+      final variant = state.selectedVariant ?? state.entry.release?.variants.firstOrNull;
+      return variant == null ? null : TshopChip(formatByteSize(variant.sizeBytes));
+    case AppCatalogStatus.installed:
+      return const TshopChip('Installed', tone: TshopChipTone.good);
+    case AppCatalogStatus.updateAvailable:
+      final version = state.entry.release?.versionName;
+      return TshopChip(version == null || version.isEmpty ? 'Update available' : 'Update to $version', tone: TshopChipTone.accent);
+    case AppCatalogStatus.landing:
+      return const TshopChip('From the publisher');
+    case AppCatalogStatus.otherSource:
+      return const TshopChip('Other source');
+    case AppCatalogStatus.queued:
+      return const TshopChip('Queued', tone: TshopChipTone.accent);
+    case AppCatalogStatus.downloading:
+      final percent = ((state.activeTask?.progress ?? 0).clamp(0, 1) * 100).round();
+      return TshopChip('Downloading $percent%', tone: TshopChipTone.accent);
+    case AppCatalogStatus.verifying:
+      return const TshopChip('Verifying…', tone: TshopChipTone.accent);
+    case AppCatalogStatus.installing:
+      return const TshopChip('Installing…', tone: TshopChipTone.accent);
+    case AppCatalogStatus.awaitingConfirm:
+      return const TshopChip('Confirm with Android', tone: TshopChipTone.good);
+    case AppCatalogStatus.failed:
+      return TshopChip(state.activeTask?.failureChipLabel ?? 'Install failed', tone: TshopChipTone.bad);
   }
 }
 

@@ -298,9 +298,87 @@ void main() {
       expect(find.byType(BrowsePage), findsOneWidget);
       expect(router.routeInformationProvider.value.uri.path, '/');
 
+      // Controller R/L switches tabs cleanly and keeps focus responsive.
+      await tester.sendKeyEvent(LogicalKeyboardKey.gameButtonRight1);
+      await _pumpRouteTransition(tester);
+      expect(find.byType(LibraryPage), findsOneWidget);
+      expect(router.routeInformationProvider.value.uri.path, '/library');
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.gameButtonRight1);
+      await _pumpRouteTransition(tester);
+      expect(find.byType(SettingsPage), findsOneWidget);
+      expect(router.routeInformationProvider.value.uri.path, '/settings');
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.gameButtonRight1);
+      await _pumpRouteTransition(tester);
+      expect(find.byType(BrowsePage), findsOneWidget);
+      expect(router.routeInformationProvider.value.uri.path, '/');
+
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets('controller R switches cleanly to non-empty Library and back without bouncing', (tester) async {
+    await _pumpTshopApp(
+      tester,
+      installedPackages: const <String, InstalledPackage>{
+        _samplePackageName: InstalledPackage(
+          packageName: _samplePackageName,
+          versionCode: 100,
+          signingSha256: 'aabbccdd',
+        ),
+      },
+    );
+    final router = _routerOf(tester);
+    final pageView = tester.widget<PageView>(find.byType(PageView));
+    final pageController = pageView.controller!;
+
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.gameButtonRight1);
+    for (var i = 0; i < 4; i++) {
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.gameButtonRight1);
+    for (var i = 4; i < 30; i++) {
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    expect(router.routeInformationProvider.value.uri.path, '/library');
+    expect(pageController.page, closeTo(1.0, 0.01));
+    expect(find.byType(LibraryPage), findsOneWidget);
+    expect(find.byType(BrowsePage), findsNothing);
+
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.gameButtonRight1);
+    for (var i = 0; i < 4; i++) {
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.gameButtonRight1);
+    for (var i = 4; i < 30; i++) {
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    expect(router.routeInformationProvider.value.uri.path, '/settings');
+    expect(pageController.page, closeTo(2.0, 0.01));
+    expect(find.byType(SettingsPage), findsOneWidget);
+
+    // D-pad navigation remains responsive after tab switches.
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    await tester.pump(const Duration(milliseconds: 50));
+
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.gameButtonRight1);
+    for (var i = 0; i < 4; i++) {
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.gameButtonRight1);
+    for (var i = 4; i < 30; i++) {
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    expect(router.routeInformationProvider.value.uri.path, '/');
+    expect(pageController.page, closeTo(0.0, 0.01));
+    expect(find.byType(BrowsePage), findsOneWidget);
+
+    // D-pad right on Browse moves selection cleanly after returning.
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets('refreshes catalog silently on periodic timer while resumed and pauses while backgrounded', (tester) async {
     const interval = Duration(minutes: 5);
@@ -470,6 +548,7 @@ Future<void> _pumpRouteTransition(WidgetTester tester) async {
 Future<_FixedCatalogNotifier> _pumpTshopApp(
   WidgetTester tester, {
   Duration? refreshInterval,
+  Map<String, InstalledPackage> installedPackages = const <String, InstalledPackage>{},
 }) async {
   tester.view.physicalSize = _testViewport;
   tester.view.devicePixelRatio = 1;
@@ -491,9 +570,7 @@ Future<_FixedCatalogNotifier> _pumpTshopApp(
         imageCacheProvider.overrideWithValue(_NoOpCacheManager()),
         catalogProvider.overrideWith(() => catalogNotifier),
         installedPackagesProvider.overrideWith(
-          () => _FixedInstalledPackagesNotifier(
-            const <String, InstalledPackage>{},
-          ),
+          () => _FixedInstalledPackagesNotifier(installedPackages),
         ),
         deviceInfoProvider.overrideWith(
           (ref) async => const DeviceInfo(

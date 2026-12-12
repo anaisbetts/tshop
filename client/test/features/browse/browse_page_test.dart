@@ -75,18 +75,18 @@ void main() {
           findsOneWidget,
         );
 
-        // Initial focus is on the first tile (Dolphin) with Installed chip.
+        // Initial focus is on the first tile (Dolphin).
         expect(_infoStrip(tester).title, 'Dolphin');
         expect(
           _infoStrip(tester).summary,
           'GameCube and Wii games in HD, with netplay and save states.',
         );
-        expect(find.text('Installed'), findsOneWidget);
+        expect(_infoStrip(tester).chips.single.label, 'Installed');
 
-        // Move down to PPSSPP (update available with version arrow).
+        // Move down to PPSSPP.
         await _pressKey(tester, LogicalKeyboardKey.arrowDown);
         expect(_infoStrip(tester).title, 'PPSSPP');
-        expect(find.text('Update 1.17.1 → 1.18.1'), findsOneWidget);
+        expect(_infoStrip(tester).chips.single.label, 'Update to 1.18.1');
 
         // Move right into Utilities shelf -> focuses Wayfinder.
         await _pressKey(tester, LogicalKeyboardKey.arrowRight);
@@ -95,7 +95,7 @@ void main() {
           _infoStrip(tester).summary,
           'Dual-screen handheld launcher for AYN Thor.',
         );
-        expect(find.text('8.0 MB'), findsOneWidget);
+        expect(_infoStrip(tester).chips.single.label, '8.0 MB');
 
         expect(tester.takeException(), isNull);
       },
@@ -368,7 +368,7 @@ void main() {
     );
 
     testWidgets(
-      'uses 4-row layout and omits category chip on compact square screens',
+      'uses 4-row layout and only the status chip on compact square screens',
       (tester) async {
         _setViewport(tester, _squareSize);
         final catalog = _buildSampleCatalog();
@@ -391,10 +391,8 @@ void main() {
         );
         expect(firstFrame.rows, 4);
 
-        final strip = _infoStrip(tester);
-        expect(strip.chips.length, 1);
-        expect(strip.chips.single.label, 'Installed');
-        expect(strip.chips.single.tone, TshopChipTone.good);
+        expect(_infoStrip(tester).chips.single.label, 'Installed');
+        expect(_infoStrip(tester).chips.single.tone, TshopChipTone.good);
         expect(tester.takeException(), isNull);
       },
     );
@@ -1061,79 +1059,28 @@ void main() {
     );
 
     test(
-      'builds info chips for unmet, landing, otherSource, confirm, failed',
+      'shows failure messages in the info strip and download summary',
       () {
         final catalog = _buildSampleCatalog();
         final wayfinder = catalog.entryByPackageName('app.wayfinder')!;
 
-        final unmetChips = buildBrowseInfoChips(
-          ResolvedAppState(
-            entry: wayfinder,
-            status: AppCatalogStatus.available,
-            installedPackage: null,
-            activeTask: null,
-            selectedVariant: wayfinder.release!.variants.first,
-            unmetCapabilities: const <String>['vulkan-1.1'],
-          ),
-          catalog,
-          compact: false,
+        final unmetState = ResolvedAppState(
+          entry: wayfinder,
+          status: AppCatalogStatus.available,
+          installedPackage: null,
+          activeTask: null,
+          selectedVariant: wayfinder.release!.variants.first,
+          unmetCapabilities: const <String>['vulkan-1.1'],
         );
-        expect(unmetChips.last.label, 'Needs Vulkan 1.1 GPU driver');
-        expect(unmetChips.last.tone, TshopChipTone.bad);
-
-        final otherSourceChips = buildBrowseInfoChips(
-          ResolvedAppState(
-            entry: wayfinder,
-            status: AppCatalogStatus.otherSource,
-            installedPackage: const InstalledPackage(
-              packageName: 'app.wayfinder',
-              versionCode: 42,
-              signingSha256: 'other-cert',
-            ),
-            activeTask: null,
-            selectedVariant: wayfinder.release!.variants.first,
-            unmetCapabilities: const <String>[],
+        final unmetChip = appStatusChip(
+          unmetState,
+          unmetCapabilityLabels: resolveBrowseCapabilityLabels(
+            unmetState.unmetCapabilities,
+            catalog,
           ),
-          catalog,
-          compact: false,
         );
-        expect(otherSourceChips.last.label, 'Other source');
-
-        final landingChips = buildBrowseInfoChips(
-          ResolvedAppState(
-            entry: wayfinder,
-            status: AppCatalogStatus.landing,
-            installedPackage: null,
-            activeTask: null,
-            selectedVariant: null,
-            unmetCapabilities: const <String>[],
-          ),
-          catalog,
-          compact: false,
-        );
-        expect(landingChips.last.label, 'From the publisher');
-
-        final confirmChips = buildBrowseInfoChips(
-          ResolvedAppState(
-            entry: wayfinder,
-            status: AppCatalogStatus.awaitingConfirm,
-            installedPackage: null,
-            activeTask: InstallTask(
-              packageName: wayfinder.packageName,
-              appName: 'Wayfinder',
-              variant: wayfinder.release!.variants.first,
-              intent: installIntentInstall,
-              stage: InstallTaskStage.awaitingConfirm,
-              progress: 1,
-            ),
-            selectedVariant: wayfinder.release!.variants.first,
-            unmetCapabilities: const <String>[],
-          ),
-          catalog,
-          compact: false,
-        );
-        expect(confirmChips.last.label, 'Confirm in Library');
-        expect(confirmChips.last.tone, TshopChipTone.good);
+        expect(unmetChip?.label, 'Needs Vulkan 1.1 GPU driver');
+        expect(unmetChip?.tone, TshopChipTone.bad);
 
         final failedState = ResolvedAppState(
           entry: wayfinder,
@@ -1150,13 +1097,6 @@ void main() {
           selectedVariant: wayfinder.release!.variants.first,
           unmetCapabilities: const <String>[],
         );
-        final failedChips = buildBrowseInfoChips(
-          failedState,
-          catalog,
-          compact: false,
-        );
-        expect(failedChips.last.label, 'Install failed');
-        expect(failedChips.last.tone, TshopChipTone.bad);
         expect(
           buildBrowseInfoSummary(failedState),
           'Publisher host unreachable.',
@@ -1179,12 +1119,8 @@ void main() {
           unmetCapabilities: const <String>[],
         );
         expect(
-          buildBrowseInfoChips(
-            otherSourceFailedState,
-            catalog,
-            compact: false,
-          ).last.label,
-          'Other source',
+          buildBrowseInfoSummary(otherSourceFailedState),
+          otherSourceFailureMessage,
         );
         expect(
           buildDownloadSummary(

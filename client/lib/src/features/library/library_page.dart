@@ -3,6 +3,7 @@ import 'dart:math' as math;
 
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:go_router/go_router.dart';
@@ -11,6 +12,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:tshop/src/catalog/catalog_models.dart';
 import 'package:tshop/src/catalog/catalog_provider.dart';
 import 'package:tshop/src/config/tshop_config.dart';
+import 'package:tshop/src/features/browse/browse_catalog_helpers.dart' show parseTileAmbientTint;
 import 'package:tshop/src/features/library/library_shelf_model.dart';
 import 'package:tshop/src/images/app_image_cache.dart';
 import 'package:tshop/src/input/gamepad_action.dart';
@@ -20,6 +22,7 @@ import 'package:tshop/src/install/app_install_state.dart';
 import 'package:tshop/src/install/install_queue_provider.dart';
 import 'package:tshop/src/platform/app_services.dart';
 import 'package:tshop/src/theme/tshop_tokens.dart';
+import 'package:tshop/src/theme/widgets/focus_breath.dart';
 import 'package:tshop/src/theme/widgets/pad_glyph.dart';
 import 'package:tshop/src/theme/widgets/tshop_chip.dart';
 import 'package:tshop/src/theme/widgets/tshop_chrome.dart';
@@ -93,6 +96,7 @@ class LibraryPage extends HookConsumerWidget {
     this.embedded = false,
     this.isActive = true,
     this.onDestination,
+    this.onFocusedTintChanged,
   });
 
   /// Optional cell id (`packageName` or [libraryUpdateAllFocusId]) to focus
@@ -111,6 +115,9 @@ class LibraryPage extends HookConsumerWidget {
 
   /// Optional callback for top-level tab navigation.
   final ValueChanged<TshopDestination>? onDestination;
+
+  /// Optional callback reporting the focused tile's ambient wallpaper tint.
+  final ValueChanged<Color?>? onFocusedTintChanged;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -197,30 +204,37 @@ class LibraryPage extends HookConsumerWidget {
         return null;
       }
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (disposedRef.value) {
+        if (disposedRef.value || !stripScrollController.hasClients) {
           return;
         }
         final tileContext = tileKeys[focusedId]?.currentContext;
         if (tileContext == null || !tileContext.mounted) {
           return;
         }
+        final tileObject = tileContext.findRenderObject();
+        if (tileObject == null || !tileObject.attached) {
+          return;
+        }
+        final duration = MediaQuery.disableAnimationsOf(tileContext) ? Duration.zero : const Duration(milliseconds: 160);
         unawaited(
-          Scrollable.ensureVisible(
-            tileContext,
-            duration: const Duration(milliseconds: 160),
-            curve: Curves.easeOutCubic,
-            alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
-          ).then((_) {
-            if (disposedRef.value || !tileContext.mounted) {
-              return Future<void>.value();
-            }
-            return Scrollable.ensureVisible(
-              tileContext,
-              duration: const Duration(milliseconds: 160),
-              curve: Curves.easeOutCubic,
-              alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtStart,
-            );
-          }),
+          stripScrollController.position
+              .ensureVisible(
+                tileObject,
+                duration: duration,
+                curve: Curves.easeOutCubic,
+                alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
+              )
+              .then((_) {
+                if (disposedRef.value || !stripScrollController.hasClients || !tileObject.attached) {
+                  return Future<void>.value();
+                }
+                return stripScrollController.position.ensureVisible(
+                  tileObject,
+                  duration: duration,
+                  curve: Curves.easeOutCubic,
+                  alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtStart,
+                );
+              }),
         );
       });
       return null;
@@ -307,7 +321,29 @@ class LibraryPage extends HookConsumerWidget {
       }
     }
 
+    final bumpDirection = useState<Offset>(Offset.zero);
+    final bumpTick = useState<int>(0);
+    final punchTick = useState<int>(0);
+    final slideDirection = useState<Offset>(Offset.zero);
+
+    final focusedTint = focusedId == libraryUpdateAllFocusId
+        ? TshopBrand.accent
+        : (focusedItem == null ? null : parseTileAmbientTint(focusedItem.entry.tile));
+    useEffect(() {
+      if (onFocusedTintChanged == null) {
+        return null;
+      }
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (context.mounted) {
+          onFocusedTintChanged!(focusedTint);
+        }
+      });
+      return null;
+    }, <Object?>[focusedTint, onFocusedTintChanged]);
+
     void handleConfirm() {
+      punchTick.value++;
+      unawaited(HapticFeedback.lightImpact());
       if (focusedId == libraryUpdateAllFocusId) {
         unawaited(activateUpdateAll());
       } else if (focusedItem != null) {
@@ -374,7 +410,15 @@ class LibraryPage extends HookConsumerWidget {
               focusController.focus(initial);
             }
           }
-          focusController.move(action);
+          final direction = _libraryDirectionForAction(action);
+          if (focusController.move(action)) {
+            slideDirection.value = direction;
+            unawaited(HapticFeedback.selectionClick());
+          } else {
+            bumpDirection.value = direction;
+            bumpTick.value++;
+            unawaited(HapticFeedback.lightImpact());
+          }
         case GamepadAction.confirm:
           handleConfirm();
         case GamepadAction.secondary:
@@ -409,6 +453,7 @@ class LibraryPage extends HookConsumerWidget {
       focusedItem: focusedItem,
       locale: locale,
       isSquare: metrics.isSquare,
+      slideDirection: slideDirection.value,
     );
     final legendItems = _legendForFocus(
       hasShelves: viewModel.isNotEmpty,
@@ -447,26 +492,35 @@ class LibraryPage extends HookConsumerWidget {
                   ),
                 );
               }
-              return _LibraryShelvesStrip(
+              return TshopFocusStage(
+                focusedKey: focusedId == null ? null : keyFor(focusedId),
+                radius: metrics.tileRadius,
                 scrollController: stripScrollController,
-                shelves: viewModel.shelves,
-                focusedId: focusedId,
-                rows: metrics.rows,
-                tileSize: fittedTileSize,
-                gap: metrics.gap,
-                tileRadius: metrics.tileRadius,
-                locale: locale,
-                keyFor: keyFor,
-                resolveIcon: resolveIcon,
-                onFocus: focusController.focus,
-                onActivateUpdateAll: () {
-                  focusController.focus(libraryUpdateAllFocusId);
-                  unawaited(activateUpdateAll());
-                },
-                onActivateItem: (item) {
-                  focusController.focus(item.entry.packageName);
-                  unawaited(activateItem(item));
-                },
+                bumpDirection: bumpDirection.value,
+                bumpTick: bumpTick.value,
+                punchTick: punchTick.value,
+                layoutKey: sections.length,
+                child: _LibraryShelvesStrip(
+                  scrollController: stripScrollController,
+                  shelves: viewModel.shelves,
+                  focusedId: focusedId,
+                  rows: metrics.rows,
+                  tileSize: fittedTileSize,
+                  gap: metrics.gap,
+                  tileRadius: metrics.tileRadius,
+                  locale: locale,
+                  keyFor: keyFor,
+                  resolveIcon: resolveIcon,
+                  onFocus: focusController.focus,
+                  onActivateUpdateAll: () {
+                    focusController.focus(libraryUpdateAllFocusId);
+                    unawaited(activateUpdateAll());
+                  },
+                  onActivateItem: (item) {
+                    focusController.focus(item.entry.packageName);
+                    unawaited(activateItem(item));
+                  },
+                ),
               );
             },
           ),
@@ -504,6 +558,7 @@ class LibraryPage extends HookConsumerWidget {
       onAction: handleAction,
       child: Scaffold(
         body: TshopWallpaper(
+          ambientTint: focusedTint,
           child: SafeArea(
             child: Padding(
               padding: const EdgeInsets.only(top: 10, bottom: 8),
@@ -602,6 +657,7 @@ class _LibraryShelvesStrip extends StatelessWidget {
                     child: MouseRegion(
                       onEnter: (_) => onFocus(item.entry.packageName),
                       child: TshopTile(
+                        packageName: item.entry.packageName,
                         icon: resolveIcon(item.entry),
                         backdrop: _tileBackdropGradient(
                           item.entry.tile,
@@ -824,6 +880,7 @@ TshopInfoStrip _buildInfoStrip({
   required LibraryEntryItem? focusedItem,
   required String locale,
   required bool isSquare,
+  required Offset slideDirection,
 }) {
   if (viewModel.isEmpty) {
     return const TshopInfoStrip(
@@ -837,22 +894,33 @@ TshopInfoStrip _buildInfoStrip({
     return TshopInfoStrip(
       title: 'Update all $updatesCount apps',
       summary: _updateAllSummary,
+      slideDirection: slideDirection,
     );
   }
 
   final entry = focusedItem.entry;
-  final statusChip = _statusChipForItem(focusedItem);
-  final chips = <TshopChip>[
-    if (!isSquare || statusChip == null) TshopChip(focusedItem.categoryLabel),
-    ?statusChip,
-  ];
-
+  final statusChip = appStatusChip(
+    focusedItem.state,
+    unmetCapabilityLabels: focusedItem.unmetCapabilityLabels,
+  );
   return TshopInfoStrip(
     title: entry.name.resolve(locale),
     summary: _summaryLineForItem(focusedItem, locale),
-    chips: chips,
+    slideDirection: slideDirection,
+    chips: <TshopChip>[
+      if (!isSquare || statusChip == null) TshopChip(focusedItem.categoryLabel),
+      ?statusChip,
+    ],
   );
 }
+
+Offset _libraryDirectionForAction(GamepadAction action) => switch (action) {
+  GamepadAction.left => const Offset(-1, 0),
+  GamepadAction.right => const Offset(1, 0),
+  GamepadAction.up => const Offset(0, -1),
+  GamepadAction.down => const Offset(0, 1),
+  _ => Offset.zero,
+};
 
 String _summaryLineForItem(LibraryEntryItem item, String locale) {
   if (item.status == AppCatalogStatus.failed) {
@@ -866,49 +934,6 @@ String _summaryLineForItem(LibraryEntryItem item, String locale) {
     return otherSourceFailureMessage;
   }
   return item.entry.summary.resolve(locale);
-}
-
-TshopChip? _statusChipForItem(LibraryEntryItem item) {
-  if (item.unmetCapabilityLabels.isNotEmpty) {
-    return TshopChip(
-      'Needs ${item.unmetCapabilityLabels.join(', ')}',
-      tone: TshopChipTone.bad,
-    );
-  }
-  if (item.entry.rehostMode == RehostMode.landing) {
-    return const TshopChip('From the publisher');
-  }
-  switch (item.status) {
-    case AppCatalogStatus.available:
-      final sizeBytes = item.state.selectedVariant?.sizeBytes;
-      return sizeBytes == null ? null : TshopChip(formatByteSize(sizeBytes));
-    case AppCatalogStatus.landing:
-      return const TshopChip('From the publisher');
-    case AppCatalogStatus.installed:
-      return const TshopChip('Installed', tone: TshopChipTone.good);
-    case AppCatalogStatus.updateAvailable:
-      final targetVersion = item.entry.release?.versionName;
-      final label = (targetVersion != null && targetVersion.isNotEmpty) ? 'Update to $targetVersion' : 'Update available';
-      return TshopChip(label, tone: TshopChipTone.accent);
-    case AppCatalogStatus.queued:
-      return const TshopChip('Queued', tone: TshopChipTone.accent);
-    case AppCatalogStatus.downloading:
-      final percent = (libraryTileProgress(item) * 100).round();
-      return TshopChip('Downloading $percent%', tone: TshopChipTone.accent);
-    case AppCatalogStatus.verifying:
-      return const TshopChip('Verifying', tone: TshopChipTone.accent);
-    case AppCatalogStatus.installing:
-      return const TshopChip('Installing', tone: TshopChipTone.accent);
-    case AppCatalogStatus.awaitingConfirm:
-      return const TshopChip('Confirm with Android', tone: TshopChipTone.good);
-    case AppCatalogStatus.failed:
-      return TshopChip(
-        item.activeTask?.failureChipLabel ?? 'Install failed',
-        tone: TshopChipTone.bad,
-      );
-    case AppCatalogStatus.otherSource:
-      return const TshopChip('Installed from another source');
-  }
 }
 
 List<LegendItem> _legendForFocus({

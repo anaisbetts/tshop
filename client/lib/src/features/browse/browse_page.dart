@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:go_router/go_router.dart';
@@ -21,8 +22,10 @@ import 'package:tshop/src/install/app_install_state.dart';
 import 'package:tshop/src/install/install_queue_provider.dart';
 import 'package:tshop/src/platform/app_services.dart';
 import 'package:tshop/src/theme/tshop_tokens.dart';
+import 'package:tshop/src/theme/widgets/focus_breath.dart';
 import 'package:tshop/src/theme/widgets/pad_glyph.dart';
 import 'package:tshop/src/theme/widgets/tshop_button.dart';
+import 'package:tshop/src/theme/widgets/tshop_chip.dart';
 import 'package:tshop/src/theme/widgets/tshop_chrome.dart';
 import 'package:tshop/src/theme/widgets/tshop_detail_tile.dart';
 import 'package:tshop/src/theme/widgets/tshop_surfaces.dart';
@@ -83,6 +86,7 @@ class BrowsePage extends HookConsumerWidget {
     this.onSearchQueryChanged,
     this.onSearchOpenChanged,
     this.onDestination,
+    this.onFocusedTintChanged,
   });
 
   /// Whether this page is hosted inside the shared top-level tab shell.
@@ -108,6 +112,9 @@ class BrowsePage extends HookConsumerWidget {
 
   /// Optional callback for top-level tab navigation.
   final ValueChanged<TshopDestination>? onDestination;
+
+  /// Optional callback reporting the focused app's ambient wallpaper tint.
+  final ValueChanged<Color?>? onFocusedTintChanged;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -270,11 +277,13 @@ class BrowsePage extends HookConsumerWidget {
             _ensureTileVisible(
               tileKey: tileKeysRef.value[effectiveFocusedId],
               stripKey: stripKey,
+              scrollController: scrollController,
             );
           case BrowseViewMode.details:
             _ensureDetailTileVisible(
               tileKey: detailTileKeysRef.value[effectiveFocusedId],
               listKey: detailListKey,
+              scrollController: detailScrollController,
             );
         }
       });
@@ -282,6 +291,24 @@ class BrowsePage extends HookConsumerWidget {
     }, <Object?>[effectiveFocusedId, sectionsSignature, detailSectionsSignature, viewMode]);
 
     final focusedEntry = effectiveFocusedId == null ? null : entryByPackage[effectiveFocusedId];
+    final focusedTint = focusedEntry == null ? null : parseTileAmbientTint(focusedEntry.tile);
+    final bumpDirection = useState<Offset>(Offset.zero);
+    final bumpTick = useState<int>(0);
+    final punchTick = useState<int>(0);
+    final slideDirection = useState<Offset>(Offset.zero);
+
+    useEffect(() {
+      if (onFocusedTintChanged == null) {
+        return null;
+      }
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (context.mounted) {
+          onFocusedTintChanged!(focusedTint);
+        }
+      });
+      return null;
+    }, <Object?>[focusedTint, onFocusedTintChanged]);
+
     final focusedResolved = focusedEntry == null
         ? null
         : resolveAppInstallState(
@@ -383,19 +410,32 @@ class BrowsePage extends HookConsumerWidget {
         case GamepadAction.down:
         case GamepadAction.left:
         case GamepadAction.right:
-          switch (viewMode) {
-            case BrowseViewMode.grid:
+          final direction = _directionForAction(action);
+          final moved = switch (viewMode) {
+            BrowseViewMode.grid => () {
               if (!listEquals(focusController.sections, latestSections.value)) {
                 focusController.updateSections(latestSections.value);
               }
-              focusController.move(action);
-            case BrowseViewMode.details:
+              return focusController.move(action);
+            }(),
+            BrowseViewMode.details => () {
               if (!listEquals(detailFocusController.sections, latestDetailSections.value)) {
                 detailFocusController.updateSections(latestDetailSections.value);
               }
-              detailFocusController.move(action);
+              return detailFocusController.move(action);
+            }(),
+          };
+          if (moved) {
+            slideDirection.value = direction;
+            unawaited(HapticFeedback.selectionClick());
+          } else {
+            bumpDirection.value = direction;
+            bumpTick.value++;
+            unawaited(HapticFeedback.lightImpact());
           }
         case GamepadAction.confirm:
+          punchTick.value++;
+          unawaited(HapticFeedback.lightImpact());
           if (isOfflineEmpty) {
             retryCatalog();
           } else if (focusedEntry != null) {
@@ -436,8 +476,8 @@ class BrowsePage extends HookConsumerWidget {
       activeQuery: activeQuery,
       catalog: catalogState?.catalog,
       focusedResolved: focusedResolved,
-      compact: compact,
       locale: locale,
+      slideDirection: slideDirection.value,
     );
     final leftHints = _buildLegendHints(
       isInitialLoading: isInitialLoading,
@@ -534,54 +574,63 @@ class BrowsePage extends HookConsumerWidget {
                   );
                 }
 
-                return SingleChildScrollView(
-                  key: stripKey,
-                  controller: scrollController,
-                  scrollDirection: Axis.horizontal,
-                  clipBehavior: Clip.none,
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: _stripHorizontalPadding,
-                  ),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    spacing: 10,
-                    children: [
-                      for (final shelf in shelves)
-                        TshopFrame(
-                          label: shelf.label,
-                          count: shelf.entries.length,
-                          rows: rows,
-                          tileSize: tileSize,
-                          gap: gap,
-                          tiles: <Widget>[
-                            for (final entry in shelf.entries)
-                              _buildEntryTile(
-                                entry: entry,
-                                tileKey: keyForPackage(
-                                  entry.packageName,
-                                ),
-                                state: resolveAppInstallState(
+                return TshopFocusStage(
+                  focusedKey: effectiveFocusedId == null ? null : keyForPackage(effectiveFocusedId),
+                  radius: tileRadius,
+                  scrollController: scrollController,
+                  bumpDirection: bumpDirection.value,
+                  bumpTick: bumpTick.value,
+                  punchTick: punchTick.value,
+                  layoutKey: sectionsSignature,
+                  child: SingleChildScrollView(
+                    key: stripKey,
+                    controller: scrollController,
+                    scrollDirection: Axis.horizontal,
+                    clipBehavior: Clip.none,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: _stripHorizontalPadding,
+                    ),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      spacing: 10,
+                      children: [
+                        for (final shelf in shelves)
+                          TshopFrame(
+                            label: shelf.label,
+                            count: shelf.entries.length,
+                            rows: rows,
+                            tileSize: tileSize,
+                            gap: gap,
+                            tiles: <Widget>[
+                              for (final entry in shelf.entries)
+                                _buildEntryTile(
                                   entry: entry,
-                                  installedPackages: installedMap,
-                                  activeTask: installQueue.taskFor(
+                                  tileKey: keyForPackage(
                                     entry.packageName,
                                   ),
-                                  metCapabilities: metCapabilities,
-                                  deviceInfo: deviceInfo,
+                                  state: resolveAppInstallState(
+                                    entry: entry,
+                                    installedPackages: installedMap,
+                                    activeTask: installQueue.taskFor(
+                                      entry.packageName,
+                                    ),
+                                    metCapabilities: metCapabilities,
+                                    deviceInfo: deviceInfo,
+                                  ),
+                                  focused: effectiveFocusedId == entry.packageName,
+                                  tileSize: tileSize,
+                                  tileRadius: tileRadius,
+                                  locale: locale,
+                                  iconProvider: ResilientTileIconProvider(
+                                    entry.tile.iconUrl,
+                                    cacheManager: cacheManager,
+                                  ),
+                                  onTap: () => openEntryDetail(entry),
                                 ),
-                                focused: effectiveFocusedId == entry.packageName,
-                                tileSize: tileSize,
-                                tileRadius: tileRadius,
-                                locale: locale,
-                                iconProvider: ResilientTileIconProvider(
-                                  entry.tile.iconUrl,
-                                  cacheManager: cacheManager,
-                                ),
-                                onTap: () => openEntryDetail(entry),
-                              ),
-                          ],
-                        ),
-                    ],
+                            ],
+                          ),
+                      ],
+                    ),
                   ),
                 );
               },
@@ -604,6 +653,10 @@ class BrowsePage extends HookConsumerWidget {
               cacheManager: cacheManager,
               serverUrl: config.catalogBaseUrl.toString(),
               detailKeyForPackage: detailKeyForPackage,
+              bumpDirection: bumpDirection.value,
+              bumpTick: bumpTick.value,
+              punchTick: punchTick.value,
+              detailSectionsSignature: detailSectionsSignature,
               onOpenEntry: openEntryDetail,
               onRetry: retryCatalog,
               onClearSearch: clearSearch,
@@ -646,6 +699,7 @@ class BrowsePage extends HookConsumerWidget {
           fit: StackFit.expand,
           children: [
             TshopWallpaper(
+              ambientTint: focusedTint,
               child: SafeArea(
                 child: Padding(
                   padding: const EdgeInsets.only(top: 10, bottom: 8),
@@ -708,6 +762,10 @@ class BrowsePage extends HookConsumerWidget {
     required BaseCacheManager? cacheManager,
     required String serverUrl,
     required GlobalKey Function(String packageName) detailKeyForPackage,
+    required Offset bumpDirection,
+    required int bumpTick,
+    required int punchTick,
+    required String detailSectionsSignature,
     required ValueChanged<CatalogEntry> onOpenEntry,
     required VoidCallback onRetry,
     required VoidCallback onClearSearch,
@@ -748,48 +806,59 @@ class BrowsePage extends HookConsumerWidget {
       );
     }
 
-    return SingleChildScrollView(
-      key: detailListKey,
-      controller: detailScrollController,
-      padding: const EdgeInsets.fromLTRB(
-        _stripHorizontalPadding,
-        6,
-        _stripHorizontalPadding,
-        10,
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        spacing: 10,
-        children: [
-          for (final shelf in shelves)
-            TshopDetailFrame(
-              label: shelf.label,
-              count: shelf.entries.length,
-              columns: detailColumns,
-              tiles: <Widget>[
-                for (final entry in shelf.entries)
-                  _buildDetailEntryTile(
-                    entry: entry,
-                    catalog: catalog,
-                    tileKey: detailKeyForPackage(entry.packageName),
-                    state: resolveAppInstallState(
+    return TshopFocusStage(
+      focusedKey: effectiveFocusedId == null ? null : detailKeyForPackage(effectiveFocusedId),
+      radius: TshopMetrics.cardRadius,
+      scale: 1.015,
+      lift: 1,
+      scrollController: detailScrollController,
+      bumpDirection: bumpDirection,
+      bumpTick: bumpTick,
+      punchTick: punchTick,
+      layoutKey: detailSectionsSignature,
+      child: SingleChildScrollView(
+        key: detailListKey,
+        controller: detailScrollController,
+        padding: const EdgeInsets.fromLTRB(
+          _stripHorizontalPadding,
+          6,
+          _stripHorizontalPadding,
+          10,
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: 10,
+          children: [
+            for (final shelf in shelves)
+              TshopDetailFrame(
+                label: shelf.label,
+                count: shelf.entries.length,
+                columns: detailColumns,
+                tiles: <Widget>[
+                  for (final entry in shelf.entries)
+                    _buildDetailEntryTile(
                       entry: entry,
-                      installedPackages: installedMap,
-                      activeTask: installQueue.taskFor(entry.packageName),
-                      metCapabilities: metCapabilities,
-                      deviceInfo: deviceInfo,
+                      catalog: catalog,
+                      tileKey: detailKeyForPackage(entry.packageName),
+                      state: resolveAppInstallState(
+                        entry: entry,
+                        installedPackages: installedMap,
+                        activeTask: installQueue.taskFor(entry.packageName),
+                        metCapabilities: metCapabilities,
+                        deviceInfo: deviceInfo,
+                      ),
+                      focused: effectiveFocusedId == entry.packageName,
+                      locale: locale,
+                      iconProvider: ResilientTileIconProvider(
+                        entry.tile.iconUrl,
+                        cacheManager: cacheManager,
+                      ),
+                      onTap: () => onOpenEntry(entry),
                     ),
-                    focused: effectiveFocusedId == entry.packageName,
-                    locale: locale,
-                    iconProvider: ResilientTileIconProvider(
-                      entry.tile.iconUrl,
-                      cacheManager: cacheManager,
-                    ),
-                    onTap: () => onOpenEntry(entry),
-                  ),
-              ],
-            ),
-        ],
+                ],
+              ),
+          ],
+        ),
       ),
     );
   }
@@ -807,6 +876,7 @@ class BrowsePage extends HookConsumerWidget {
     return KeyedSubtree(
       key: tileKey,
       child: TshopDetailTile(
+        packageName: entry.packageName,
         icon: iconProvider,
         backdrop: parseTileBackdrop(entry.tile),
         iconScale: entry.tile.iconScale,
@@ -837,6 +907,7 @@ class BrowsePage extends HookConsumerWidget {
     return KeyedSubtree(
       key: tileKey,
       child: TshopTile(
+        packageName: entry.packageName,
         icon: iconProvider,
         backdrop: parseTileBackdrop(entry.tile),
         iconScale: entry.tile.iconScale,
@@ -1011,8 +1082,8 @@ TshopInfoStrip _buildInfoStrip({
   required String activeQuery,
   required CatalogDocument? catalog,
   required ResolvedAppState? focusedResolved,
-  required bool compact,
   required String locale,
+  required Offset slideDirection,
 }) {
   if (isInitialLoading) {
     return const TshopInfoStrip(
@@ -1026,7 +1097,7 @@ TshopInfoStrip _buildInfoStrip({
       summary: 'Check your connection and retry to fetch the catalog.',
     );
   }
-  if (focusedResolved == null || catalog == null) {
+  if (focusedResolved == null) {
     return TshopInfoStrip(
       title: activeQuery.isNotEmpty ? 'No apps match “$activeQuery”' : 'Browse',
       summary: activeQuery.isNotEmpty ? 'Try a shorter word, or clear the search.' : 'No apps are currently available in this catalog.',
@@ -1036,14 +1107,27 @@ TshopInfoStrip _buildInfoStrip({
   return TshopInfoStrip(
     title: focusedResolved.entry.name.resolve(locale),
     summary: buildBrowseInfoSummary(focusedResolved, locale: locale),
-    chips: buildBrowseInfoChips(
-      focusedResolved,
-      catalog,
-      compact: compact,
-      locale: locale,
-    ),
+    slideDirection: slideDirection,
+    chips: [
+      ?appStatusChip(
+        focusedResolved,
+        unmetCapabilityLabels: resolveBrowseCapabilityLabels(
+          focusedResolved.unmetCapabilities,
+          catalog,
+          locale: locale,
+        ),
+      ),
+    ],
   );
 }
+
+Offset _directionForAction(GamepadAction action) => switch (action) {
+  GamepadAction.left => const Offset(-1, 0),
+  GamepadAction.right => const Offset(1, 0),
+  GamepadAction.up => const Offset(0, -1),
+  GamepadAction.down => const Offset(0, 1),
+  _ => Offset.zero,
+};
 
 List<LegendItem> _buildLegendHints({
   required bool isInitialLoading,
@@ -1105,7 +1189,11 @@ double _fitTileSize({
 void _ensureTileVisible({
   required GlobalKey? tileKey,
   required GlobalKey stripKey,
+  required ScrollController scrollController,
 }) {
+  if (!scrollController.hasClients) {
+    return;
+  }
   final tileContext = tileKey?.currentContext;
   final stripContext = stripKey.currentContext;
   if (tileContext == null || stripContext == null) {
@@ -1113,7 +1201,7 @@ void _ensureTileVisible({
   }
   final tileBox = tileContext.findRenderObject();
   final stripBox = stripContext.findRenderObject();
-  if (tileBox is! RenderBox || stripBox is! RenderBox) {
+  if (tileBox is! RenderBox || stripBox is! RenderBox || !tileBox.attached) {
     return;
   }
 
@@ -1121,19 +1209,20 @@ void _ensureTileVisible({
   final leftEdge = topLeft.dx;
   final rightEdge = leftEdge + tileBox.size.width;
   final stripWidth = stripBox.size.width;
+  final duration = MediaQuery.disableAnimationsOf(tileContext) ? Duration.zero : const Duration(milliseconds: 160);
 
   if (leftEdge < _scrollRevealPadding) {
-    Scrollable.ensureVisible(
-      tileContext,
+    scrollController.position.ensureVisible(
+      tileBox,
       alignment: 0.08,
-      duration: const Duration(milliseconds: 160),
+      duration: duration,
       curve: Curves.easeOutCubic,
     );
   } else if (rightEdge > stripWidth - _scrollRevealPadding) {
-    Scrollable.ensureVisible(
-      tileContext,
+    scrollController.position.ensureVisible(
+      tileBox,
       alignment: 0.92,
-      duration: const Duration(milliseconds: 160),
+      duration: duration,
       curve: Curves.easeOutCubic,
     );
   }
@@ -1156,7 +1245,11 @@ String _sectionsSignature(List<ShelfSection> sections) {
 void _ensureDetailTileVisible({
   required GlobalKey? tileKey,
   required GlobalKey listKey,
+  required ScrollController scrollController,
 }) {
+  if (!scrollController.hasClients) {
+    return;
+  }
   final tileContext = tileKey?.currentContext;
   final listContext = listKey.currentContext;
   if (tileContext == null || listContext == null) {
@@ -1164,7 +1257,7 @@ void _ensureDetailTileVisible({
   }
   final tileBox = tileContext.findRenderObject();
   final listBox = listContext.findRenderObject();
-  if (tileBox is! RenderBox || listBox is! RenderBox) {
+  if (tileBox is! RenderBox || listBox is! RenderBox || !tileBox.attached) {
     return;
   }
 
@@ -1172,19 +1265,20 @@ void _ensureDetailTileVisible({
   final topEdge = topLeft.dy;
   final bottomEdge = topEdge + tileBox.size.height;
   final listHeight = listBox.size.height;
+  final duration = MediaQuery.disableAnimationsOf(tileContext) ? Duration.zero : const Duration(milliseconds: 160);
 
   if (topEdge < _detailScrollRevealTopPadding) {
-    Scrollable.ensureVisible(
-      tileContext,
+    scrollController.position.ensureVisible(
+      tileBox,
       alignment: 0.16,
-      duration: const Duration(milliseconds: 160),
+      duration: duration,
       curve: Curves.easeOutCubic,
     );
   } else if (bottomEdge > listHeight - _detailScrollRevealBottomPadding) {
-    Scrollable.ensureVisible(
-      tileContext,
+    scrollController.position.ensureVisible(
+      tileBox,
       alignment: 0.9,
-      duration: const Duration(milliseconds: 160),
+      duration: duration,
       curve: Curves.easeOutCubic,
     );
   }

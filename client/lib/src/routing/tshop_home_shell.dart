@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:go_router/go_router.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -43,6 +44,8 @@ class TshopHomeShell extends HookConsumerWidget {
     final lastSwipedDestination = useRef<TshopDestination?>(null);
     final searchQuery = useState('');
     final isSearchOpen = useState(false);
+    final browseTint = useState<Color?>(null);
+    final libraryTint = useState<Color?>(null);
     final clockText = _useShellClockText();
 
     final disableAnimations = MediaQuery.disableAnimationsOf(context);
@@ -97,6 +100,9 @@ class TshopHomeShell extends HookConsumerWidget {
     }, <Object?>[destination]);
 
     void selectDestination(TshopDestination target) {
+      if (target != selectedDestination.value) {
+        unawaited(HapticFeedback.selectionClick());
+      }
       selectedDestination.value = target;
       if (target != TshopDestination.browse && isSearchOpen.value) {
         isSearchOpen.value = false;
@@ -113,6 +119,9 @@ class TshopHomeShell extends HookConsumerWidget {
         return;
       }
       final target = TshopDestination.values[index];
+      if (target != selectedDestination.value) {
+        unawaited(HapticFeedback.selectionClick());
+      }
       selectedDestination.value = target;
       if (target != TshopDestination.browse && isSearchOpen.value) {
         isSearchOpen.value = false;
@@ -135,6 +144,11 @@ class TshopHomeShell extends HookConsumerWidget {
     }
 
     final activeDestination = selectedDestination.value;
+    final ambientTint = switch (activeDestination) {
+      TshopDestination.browse => browseTint.value,
+      TshopDestination.library => libraryTint.value,
+      TshopDestination.settings => null,
+    };
     final routeIsCurrent = ModalRoute.of(context)?.isCurrent ?? true;
     final isBrowseFocused = activeDestination == TshopDestination.browse && routeIsCurrent;
     final wasBrowseFocused = useRef<bool>(isBrowseFocused);
@@ -153,6 +167,7 @@ class TshopHomeShell extends HookConsumerWidget {
         fit: StackFit.expand,
         children: [
           TshopWallpaper(
+            ambientTint: ambientTint,
             child: SafeArea(
               child: Padding(
                 padding: const EdgeInsets.only(top: 10, bottom: 8),
@@ -172,6 +187,7 @@ class TshopHomeShell extends HookConsumerWidget {
                         compact: compact,
                         query: activeQuery,
                         time: clockText,
+                        pageController: pageController,
                         onDestination: selectDestination,
                         onOpenSearch: openSearch,
                         onClearSearch: clearSearch,
@@ -180,7 +196,7 @@ class TshopHomeShell extends HookConsumerWidget {
                     Expanded(
                       child: NotificationListener<ScrollStartNotification>(
                         onNotification: (notification) {
-                          if (notification.dragDetails != null) {
+                          if (notification.depth == 0 && notification.dragDetails != null) {
                             animatingToPage.value = null;
                           }
                           return false;
@@ -190,27 +206,32 @@ class TshopHomeShell extends HookConsumerWidget {
                           itemCount: TshopDestination.values.length,
                           onPageChanged: handlePageChanged,
                           itemBuilder: (context, index) => ClipRect(
-                            child: switch (TshopDestination.values[index]) {
-                              TshopDestination.browse => BrowsePage(
-                                embedded: true,
-                                isActive: activeDestination == TshopDestination.browse,
-                                searchQuery: searchQuery.value,
-                                isSearchOpen: isSearchOpen.value,
-                                onSearchQueryChanged: (value) => searchQuery.value = value,
-                                onSearchOpenChanged: (open) => isSearchOpen.value = open,
-                                onDestination: selectDestination,
-                              ),
-                              TshopDestination.library => LibraryPage(
-                                embedded: true,
-                                isActive: activeDestination == TshopDestination.library,
-                                onDestination: selectDestination,
-                              ),
-                              TshopDestination.settings => SettingsPage(
-                                embedded: true,
-                                isActive: activeDestination == TshopDestination.settings,
-                                onDestination: selectDestination,
-                              ),
-                            },
+                            child: HeroMode(
+                              enabled: activeDestination.index == index,
+                              child: switch (TshopDestination.values[index]) {
+                                TshopDestination.browse => BrowsePage(
+                                  embedded: true,
+                                  isActive: activeDestination == TshopDestination.browse,
+                                  searchQuery: searchQuery.value,
+                                  isSearchOpen: isSearchOpen.value,
+                                  onSearchQueryChanged: (value) => searchQuery.value = value,
+                                  onSearchOpenChanged: (open) => isSearchOpen.value = open,
+                                  onDestination: selectDestination,
+                                  onFocusedTintChanged: (color) => browseTint.value = color,
+                                ),
+                                TshopDestination.library => LibraryPage(
+                                  embedded: true,
+                                  isActive: activeDestination == TshopDestination.library,
+                                  onDestination: selectDestination,
+                                  onFocusedTintChanged: (color) => libraryTint.value = color,
+                                ),
+                                TshopDestination.settings => SettingsPage(
+                                  embedded: true,
+                                  isActive: activeDestination == TshopDestination.settings,
+                                  onDestination: selectDestination,
+                                ),
+                              },
+                            ),
                           ),
                         ),
                       ),

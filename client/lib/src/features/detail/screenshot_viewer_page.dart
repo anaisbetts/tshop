@@ -1,4 +1,5 @@
-import 'dart:ui' show ImageFilter;
+import 'dart:async';
+import 'dart:ui' show ImageFilter, PointerDeviceKind;
 
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/services.dart';
@@ -9,6 +10,7 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:tshop/src/catalog/catalog_models.dart';
 import 'package:tshop/src/catalog/catalog_provider.dart';
+import 'package:tshop/src/features/detail/detail_art.dart';
 import 'package:tshop/src/images/app_image_cache.dart';
 import 'package:tshop/src/input/gamepad_action.dart';
 import 'package:tshop/src/input/gamepad_scope.dart';
@@ -25,7 +27,6 @@ const Color _dotsBackground = Color(0x730A0E18);
 const Color _dotInactiveColor = Color(0x73FFFFFF);
 const double _blurSigma = 36;
 const double _pillBlurSigma = 14;
-const double _swipeVelocityThreshold = 200;
 const String _defaultStatusTime = '9:41';
 
 const BoxShadow _arrowShadow = BoxShadow(
@@ -71,11 +72,40 @@ class ScreenshotViewerPage extends HookConsumerWidget {
 
     final activeIndex = shots.isEmpty ? 0 : (selectedIndex.value ?? initialIndex).clamp(0, shots.length - 1);
 
-    void page(int step) {
-      if (shots.isEmpty) {
+    final reduced = MediaQuery.disableAnimationsOf(context);
+    final pages = usePageController(
+      initialPage: activeIndex,
+      keepPage: false,
+      keys: [packageName, shots.length],
+    );
+    // Repeated shoulder presses should advance from the target, not a
+    // partially scrolled page. A drag takes over at the visible page.
+    final target = useRef<int?>(null);
+
+    void select(int index) {
+      if (!pages.hasClients) return;
+      if (reduced) {
+        target.value = null;
+        pages.jumpToPage(index);
         return;
       }
-      selectedIndex.value = (activeIndex + step).clamp(0, shots.length - 1);
+      if (index == activeIndex && target.value == null) return;
+      target.value = index;
+      unawaited(
+        pages.animateToPage(index, duration: const Duration(milliseconds: 220), curve: Curves.easeOutCubic).whenComplete(() {
+          if (target.value == index) target.value = null;
+        }),
+      );
+    }
+
+    void page(int step) {
+      if (shots.isEmpty) return;
+      final from = target.value ?? activeIndex;
+      final next = (from + step).clamp(0, shots.length - 1);
+      if (next != from) {
+        unawaited(HapticFeedback.selectionClick());
+        select(next);
+      }
     }
 
     void goBack() {
@@ -120,181 +150,199 @@ class ScreenshotViewerPage extends HookConsumerWidget {
         onAction: handleAction,
         child: Scaffold(
           backgroundColor: _viewerBackground,
-          body: GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onHorizontalDragEnd: (details) {
-              final velocity = details.primaryVelocity ?? 0;
-              if (velocity < -_swipeVelocityThreshold) {
-                page(1);
-              } else if (velocity > _swipeVelocityThreshold) {
-                page(-1);
-              }
-            },
-            child: Stack(
-              fit: StackFit.expand,
-              children: [
-                if (activeShot != null)
-                  _BlurredBackdrop(
-                    imageUrl: activeShot.fullUrl,
-                    cacheManager: cacheManager,
-                  ),
-                if (activeShot != null)
-                  Positioned.fill(
-                    child: Semantics(
+          body: Stack(
+            fit: StackFit.expand,
+            children: [
+              if (activeShot != null)
+                _BlurredBackdrop(
+                  imageUrl: activeShot.fullUrl,
+                  cacheManager: cacheManager,
+                ),
+              if (activeShot != null)
+                NotificationListener<ScrollNotification>(
+                  onNotification: (event) {
+                    if (event is ScrollEndNotification || (event is ScrollStartNotification && event.dragDetails != null)) {
+                      target.value = null;
+                    }
+                    return false;
+                  },
+                  child: PageView.builder(
+                    controller: pages,
+                    scrollBehavior: ScrollConfiguration.of(context).copyWith(
+                      dragDevices: {...ScrollConfiguration.of(context).dragDevices, PointerDeviceKind.mouse},
+                    ),
+                    itemCount: shots.length,
+                    onPageChanged: (index) {
+                      if (selectedIndex.value != index) {
+                        selectedIndex.value = index;
+                      }
+                    },
+                    itemBuilder: (context, index) => Semantics(
                       image: true,
-                      label: '$appName screenshot ${activeIndex + 1}',
-                      child: CachedNetworkImage(
-                        key: ValueKey<String>(activeShot.fullUrl),
-                        imageUrl: activeShot.fullUrl,
-                        cacheManager: cacheManager,
-                        fit: BoxFit.contain,
-                        placeholder: (context, url) => const SizedBox.shrink(),
-                        errorWidget: (context, url, error) => const Center(
-                          child: Icon(
-                            Icons.broken_image_outlined,
-                            color: Colors.white54,
-                            size: 40,
+                      label: '$appName screenshot ${index + 1}',
+                      child: HeroMode(
+                        enabled: !reduced && index == activeIndex,
+                        child: screenshotHero(
+                          context,
+                          packageName: packageName,
+                          index: index,
+                          enabled: !reduced && index == activeIndex,
+                          child: CachedNetworkImage(
+                            key: ValueKey<String>(shots[index].fullUrl),
+                            imageUrl: shots[index].fullUrl,
+                            cacheManager: cacheManager,
+                            fadeInDuration: reduced ? Duration.zero : const Duration(milliseconds: 120),
+                            fadeOutDuration: reduced ? Duration.zero : const Duration(milliseconds: 120),
+                            fit: BoxFit.contain,
+                            placeholder: (context, url) => const SizedBox.shrink(),
+                            errorWidget: (context, url, error) => const Center(
+                              child: Icon(
+                                Icons.broken_image_outlined,
+                                color: Colors.white54,
+                                size: 40,
+                              ),
+                            ),
                           ),
                         ),
                       ),
                     ),
-                  )
-                else
-                  const Center(
-                    child: Text(
-                      'No screenshots available',
-                      style: TextStyle(
-                        color: Colors.white70,
-                        fontSize: 14,
-                        fontWeight: FontWeight.w700,
-                      ),
+                  ),
+                )
+              else
+                const Center(
+                  child: Text(
+                    'No screenshots available',
+                    style: TextStyle(
+                      color: Colors.white70,
+                      fontSize: 14,
+                      fontWeight: FontWeight.w700,
                     ),
                   ),
-                SafeArea(
-                  child: Stack(
-                    fit: StackFit.expand,
-                    children: [
-                      Positioned(
-                        top: 10,
-                        left: 12,
-                        right: 12,
-                        child: Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            Flexible(
-                              child: _ViewerFrostedPill(
-                                child: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  spacing: 10,
-                                  children: [
-                                    Flexible(
-                                      child: Text(
-                                        appName,
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                                          fontSize: 13,
-                                          fontWeight: FontWeight.w800,
-                                          color: context.tshop.ink,
-                                        ),
-                                      ),
-                                    ),
-                                    Text(
-                                      countText,
+                ),
+              SafeArea(
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    Positioned(
+                      top: 10,
+                      left: 12,
+                      right: 12,
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Flexible(
+                            child: _ViewerFrostedPill(
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                spacing: 10,
+                                children: [
+                                  Flexible(
+                                    child: Text(
+                                      appName,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
                                       style: Theme.of(context).textTheme.labelMedium?.copyWith(
                                         fontSize: 13,
                                         fontWeight: FontWeight.w800,
-                                        color: context.tshop.ink3,
-                                        fontFeatures: const <FontFeature>[
-                                          FontFeature.tabularFigures(),
-                                        ],
+                                        color: context.tshop.ink,
                                       ),
                                     ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                            const SizedBox(width: 10),
-                            _ViewerFrostedPill(
-                              horizontalPadding: 10,
-                              child: _ViewerStatusCluster(
-                                online: !isOffline,
-                                time: time,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      Positioned(
-                        left: 12,
-                        top: 0,
-                        bottom: 0,
-                        child: Center(
-                          child: _ViewerArrowButton(
-                            button: PadButton.l,
-                            semanticLabel: 'Previous screenshot',
-                            enabled: canPrev,
-                            onTap: () => page(-1),
-                          ),
-                        ),
-                      ),
-                      Positioned(
-                        right: 12,
-                        top: 0,
-                        bottom: 0,
-                        child: Center(
-                          child: _ViewerArrowButton(
-                            button: PadButton.r,
-                            semanticLabel: 'Next screenshot',
-                            enabled: canNext,
-                            onTap: () => page(1),
-                          ),
-                        ),
-                      ),
-                      Positioned(
-                        bottom: 8,
-                        left: 12,
-                        right: 12,
-                        child: Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            if (shots.isNotEmpty)
-                              _ViewerDotPager(
-                                count: shots.length,
-                                activeIndex: activeIndex,
-                                onSelect: (index) => selectedIndex.value = index,
-                              )
-                            else
-                              const SizedBox.shrink(),
-                            _ViewerFrostedPill(
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                spacing: 6,
-                                children: [
-                                  const TshopLegendHint(
-                                    item: LegendItem(
-                                      button: PadButton.dpad,
-                                      label: 'Page',
-                                    ),
                                   ),
-                                  TshopLegendHint(
-                                    item: LegendItem(
-                                      button: PadButton.b,
-                                      label: 'Back',
-                                      onTap: goBack,
+                                  Text(
+                                    countText,
+                                    style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.w800,
+                                      color: context.tshop.ink3,
+                                      fontFeatures: const <FontFeature>[
+                                        FontFeature.tabularFigures(),
+                                      ],
                                     ),
                                   ),
                                 ],
                               ),
                             ),
-                          ],
+                          ),
+                          const SizedBox(width: 10),
+                          _ViewerFrostedPill(
+                            horizontalPadding: 10,
+                            child: _ViewerStatusCluster(
+                              online: !isOffline,
+                              time: time,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    Positioned(
+                      left: 12,
+                      top: 0,
+                      bottom: 0,
+                      child: Center(
+                        child: _ViewerArrowButton(
+                          button: PadButton.l,
+                          semanticLabel: 'Previous screenshot',
+                          enabled: canPrev,
+                          onTap: () => page(-1),
                         ),
                       ),
-                    ],
-                  ),
+                    ),
+                    Positioned(
+                      right: 12,
+                      top: 0,
+                      bottom: 0,
+                      child: Center(
+                        child: _ViewerArrowButton(
+                          button: PadButton.r,
+                          semanticLabel: 'Next screenshot',
+                          enabled: canNext,
+                          onTap: () => page(1),
+                        ),
+                      ),
+                    ),
+                    Positioned(
+                      bottom: 8,
+                      left: 12,
+                      right: 12,
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          if (shots.isNotEmpty)
+                            _ViewerDotPager(
+                              count: shots.length,
+                              activeIndex: activeIndex,
+                              onSelect: select,
+                            )
+                          else
+                            const SizedBox.shrink(),
+                          _ViewerFrostedPill(
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              spacing: 6,
+                              children: [
+                                const TshopLegendHint(
+                                  item: LegendItem(
+                                    button: PadButton.dpad,
+                                    label: 'Page',
+                                  ),
+                                ),
+                                TshopLegendHint(
+                                  item: LegendItem(
+                                    button: PadButton.b,
+                                    label: 'Back',
+                                    onTap: goBack,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
                 ),
-              ],
-            ),
+              ),
+            ],
           ),
         ),
       ),
@@ -330,6 +378,9 @@ class _BlurredBackdrop extends StatelessWidget {
               child: CachedNetworkImage(
                 imageUrl: imageUrl,
                 cacheManager: cacheManager,
+                useOldImageOnUrlChange: true,
+                fadeInDuration: MediaQuery.disableAnimationsOf(context) ? Duration.zero : const Duration(milliseconds: 180),
+                fadeOutDuration: MediaQuery.disableAnimationsOf(context) ? Duration.zero : const Duration(milliseconds: 180),
                 fit: BoxFit.cover,
                 placeholder: (context, url) => const ColoredBox(color: _viewerBackground),
                 errorWidget: (context, url, error) => const ColoredBox(color: _viewerBackground),
@@ -488,7 +539,8 @@ class _ViewerDotPager extends StatelessWidget {
               onTap: () => onSelect(i),
               child: AnimatedContainer(
                 key: ValueKey<String>('viewer-dot-$i'),
-                duration: const Duration(milliseconds: 140),
+                duration: MediaQuery.disableAnimationsOf(context) ? Duration.zero : const Duration(milliseconds: 180),
+                curve: Curves.easeOutCubic,
                 width: i == activeIndex ? 20 : 7,
                 height: 7,
                 decoration: BoxDecoration(
