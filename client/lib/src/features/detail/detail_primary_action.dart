@@ -21,6 +21,10 @@ const double _compactExpandedButtonMaxWidth = 260;
 const double _explainerCollapseCutoff = 0.45;
 const double _wideCollapsedScale = 0.9;
 const double _compactCollapsedScale = 0.86;
+const double _explainerTopPadding = 6;
+const double _explainerLineHeightFactor = 1.3;
+const int _reservedExplainerLines = 2;
+const double _maxReservedExplainerHeight = 48;
 
 /// Primary action pill and optional one-line explainer for an app on Detail.
 class DetailPrimaryAction extends HookWidget {
@@ -189,6 +193,11 @@ class DetailPrimaryAction extends HookWidget {
       alignment: Alignment.centerRight,
       child: button,
     );
+    final labelFontSize = Theme.of(context).textTheme.labelSmall?.fontSize ?? 10.5;
+    final reservedExplainerHeight = math.min(
+      MediaQuery.textScalerOf(context).scale(labelFontSize * _explainerLineHeightFactor) * _reservedExplainerLines,
+      _maxReservedExplainerHeight,
+    );
 
     return ConstrainedBox(
       constraints: const BoxConstraints(maxWidth: _wideMaxWidth),
@@ -197,21 +206,26 @@ class DetailPrimaryAction extends HookWidget {
         crossAxisAlignment: CrossAxisAlignment.end,
         children: [
           scaledButton,
-          if (explainer != null && explainerFactor > 0.001)
+          if (explainerFactor > 0.001)
             ClipRect(
               child: Align(
                 alignment: Alignment.topRight,
                 widthFactor: 1,
                 heightFactor: explainerFactor,
-                child: Opacity(
-                  opacity: explainerFactor,
-                  child: Padding(
-                    padding: const EdgeInsets.only(top: 6),
-                    child: _ExplainerText(
-                      text: explainer.text,
-                      color: explainer.isWarning ? tokens.badInk : tokens.ink2,
-                      textAlign: TextAlign.right,
-                    ),
+                child: Padding(
+                  padding: const EdgeInsets.only(top: _explainerTopPadding),
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(minHeight: reservedExplainerHeight),
+                    child: explainer == null
+                        ? const SizedBox.shrink()
+                        : Opacity(
+                            opacity: explainerFactor,
+                            child: _ExplainerText(
+                              text: explainer.text,
+                              color: explainer.isWarning ? tokens.badInk : tokens.ink2,
+                              textAlign: TextAlign.right,
+                            ),
+                          ),
                   ),
                 ),
               ),
@@ -500,7 +514,7 @@ class _ExplainerText extends StatelessWidget {
       textAlign: textAlign,
       maxLines: 3,
       overflow: TextOverflow.ellipsis,
-      style: style?.copyWith(color: color, height: 1.3),
+      style: style?.copyWith(color: color, height: _explainerLineHeightFactor),
     );
   }
 }
