@@ -54,17 +54,63 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: _detailPath,
         name: 'detail',
-        builder: (context, state) => DetailPage(
-          packageName: state.pathParameters['packageName']!,
-        ),
+        pageBuilder: (context, state) {
+          final reduced = MediaQuery.disableAnimationsOf(context);
+          return CustomTransitionPage<void>(
+            key: state.pageKey,
+            name: state.name,
+            arguments: state.pathParameters,
+            transitionDuration: reduced ? Duration.zero : const Duration(milliseconds: 260),
+            reverseTransitionDuration: reduced ? Duration.zero : const Duration(milliseconds: 200),
+            child: DetailPage(
+              packageName: state.pathParameters['packageName']!,
+            ),
+            transitionsBuilder: (context, animation, secondaryAnimation, child) {
+              if (reduced) return child;
+              final curved = CurvedAnimation(
+                parent: animation,
+                curve: Curves.easeOutCubic,
+                reverseCurve: Curves.easeInCubic,
+              );
+              return FadeTransition(
+                opacity: curved,
+                child: ScaleTransition(
+                  scale: Tween<double>(begin: 0.975, end: 1).animate(curved),
+                  child: child,
+                ),
+              );
+            },
+          );
+        },
       ),
       GoRoute(
         path: _screenshotsPath,
         name: 'screenshots',
-        builder: (context, state) => ScreenshotViewerPage(
-          packageName: state.pathParameters['packageName']!,
-          initialIndex: int.tryParse(state.pathParameters['index'] ?? '0') ?? 0,
-        ),
+        pageBuilder: (context, state) {
+          final reduced = MediaQuery.disableAnimationsOf(context);
+          return CustomTransitionPage<void>(
+            key: state.pageKey,
+            name: state.name,
+            arguments: state.pathParameters,
+            transitionDuration: reduced ? Duration.zero : const Duration(milliseconds: 220),
+            reverseTransitionDuration: reduced ? Duration.zero : const Duration(milliseconds: 180),
+            child: ScreenshotViewerPage(
+              packageName: state.pathParameters['packageName']!,
+              initialIndex: int.tryParse(state.pathParameters['index'] ?? '0') ?? 0,
+            ),
+            transitionsBuilder: (context, animation, secondaryAnimation, child) {
+              if (reduced) return child;
+              return FadeTransition(
+                opacity: CurvedAnimation(
+                  parent: animation,
+                  curve: Curves.easeOutCubic,
+                  reverseCurve: Curves.easeInCubic,
+                ),
+                child: child,
+              );
+            },
+          );
+        },
       ),
     ],
   );

@@ -23,6 +23,7 @@ class BrowseTopBar extends StatelessWidget {
     this.destination = TshopDestination.browse,
     this.query,
     this.time = '9:41',
+    this.pageController,
     this.onOpenSearch,
     this.onClearSearch,
   });
@@ -48,6 +49,9 @@ class BrowseTopBar extends StatelessWidget {
   /// Formatted clock string displayed in the status cluster.
   final String time;
 
+  /// Optional top-level [PageView] controller forwarded to [TshopTopBar].
+  final PageController? pageController;
+
   /// Called when a destination tab is tapped.
   final ValueChanged<TshopDestination> onDestination;
 
@@ -64,6 +68,7 @@ class BrowseTopBar extends StatelessWidget {
       libraryCount: libraryCount,
       online: online,
       time: time,
+      pageController: pageController,
       onDestination: onDestination,
     );
 

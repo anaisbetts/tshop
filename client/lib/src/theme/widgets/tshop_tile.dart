@@ -208,22 +208,25 @@ class TshopTile extends StatelessWidget {
       _Mark.update => (TshopBrand.accent, Icons.arrow_upward_rounded, true),
       _Mark.failed => (TshopBrand.bad, Icons.priority_high_rounded, true),
     };
-    final badge = Container(
-      width: 22,
-      height: 22,
-      decoration: BoxDecoration(
-        color: color,
-        shape: BoxShape.circle,
-        boxShadow: [
-          const BoxShadow(
-            color: Color(0x33000000),
-            offset: Offset(0, 2),
-            blurRadius: 4,
-          ),
-          BoxShadow(color: tokens.focusGap, spreadRadius: 2),
-        ],
+    final badge = TshopFocusCutout(
+      active: focused,
+      child: Container(
+        width: 22,
+        height: 22,
+        decoration: BoxDecoration(
+          color: color,
+          shape: BoxShape.circle,
+          boxShadow: [
+            const BoxShadow(
+              color: Color(0x33000000),
+              offset: Offset(0, 2),
+              blurRadius: 4,
+            ),
+            BoxShadow(color: tokens.focusGap, spreadRadius: 2),
+          ],
+        ),
+        child: Icon(glyph, size: 14, color: Colors.white),
       ),
-      child: Icon(glyph, size: 14, color: Colors.white),
     );
     return topRight ? Positioned(top: -5, right: -5, child: badge) : Positioned(bottom: -4, right: -4, child: badge);
   }

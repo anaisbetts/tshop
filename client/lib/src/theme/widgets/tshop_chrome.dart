@@ -71,6 +71,7 @@ class TshopTopBar extends StatefulWidget {
     this.showSearch = false,
     this.query,
     this.time = '9:41',
+    this.pageController,
     this.onDestination,
   });
 
@@ -92,6 +93,9 @@ class TshopTopBar extends StatefulWidget {
   /// Clock text.
   final String time;
 
+  /// Optional top-level [PageView] controller to drive the tab pill live while swiping.
+  final PageController? pageController;
+
   /// Called when a tab is tapped.
   final ValueChanged<TshopDestination>? onDestination;
 
@@ -104,6 +108,12 @@ class _TshopTopBarState extends State<TshopTopBar> with TickerProviderStateMixin
   bool? _reduced;
 
   @override
+  void initState() {
+    super.initState();
+    widget.pageController?.addListener(_syncFromPage);
+  }
+
+  @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     final reduced = MediaQuery.disableAnimationsOf(context);
@@ -114,20 +124,42 @@ class _TshopTopBarState extends State<TshopTopBar> with TickerProviderStateMixin
       vsync: this,
       length: TshopDestination.values.length,
       initialIndex: widget.destination.index,
-      animationDuration: reduced ? Duration.zero : const Duration(milliseconds: 240),
+      animationDuration: reduced ? Duration.zero : const Duration(milliseconds: 250),
     );
   }
 
   @override
   void didUpdateWidget(TshopTopBar oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.pageController != widget.pageController) {
+      oldWidget.pageController?.removeListener(_syncFromPage);
+      widget.pageController?.addListener(_syncFromPage);
+    }
     if (oldWidget.destination != widget.destination) {
-      _tabs?.animateTo(widget.destination.index);
+      _tabs?.animateTo(
+        widget.destination.index,
+        duration: (_reduced ?? false) ? Duration.zero : const Duration(milliseconds: 250),
+        curve: Curves.easeOutCubic,
+      );
+    }
+  }
+
+  void _syncFromPage() {
+    final pc = widget.pageController;
+    final tabs = _tabs;
+    if (pc == null || tabs == null || !pc.hasClients || tabs.indexIsChanging) return;
+    final page = pc.page;
+    if (page == null) return;
+    final clamped = page.clamp(0.0, (tabs.length - 1).toDouble());
+    final offset = (clamped - tabs.index).clamp(-1.0, 1.0);
+    if ((tabs.offset - offset).abs() > 0.0005) {
+      tabs.offset = offset;
     }
   }
 
   @override
   void dispose() {
+    widget.pageController?.removeListener(_syncFromPage);
     _tabs?.dispose();
     super.dispose();
   }

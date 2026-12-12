@@ -1,6 +1,8 @@
+import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' show lerpDouble;
 
+import 'package:flutter/services.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:tshop/src/features/detail/detail_art.dart';
@@ -39,6 +41,7 @@ class DetailPrimaryAction extends HookWidget {
     this.privacyMode = false,
     this.compact = false,
     this.collapseProgress = 0,
+    this.punchTick = 0,
   });
 
   /// Resolved catalog, installed, and queue state for the entry.
@@ -83,6 +86,9 @@ class DetailPrimaryAction extends HookWidget {
   /// Header scroll collapse progress from `0` (expanded) to `1` (sticky bar).
   final double collapseProgress;
 
+  /// Increment to trigger a brief gamepad confirm punch on the button.
+  final int punchTick;
+
   @override
   Widget build(BuildContext context) {
     final tokens = context.tshop;
@@ -97,7 +103,10 @@ class DetailPrimaryAction extends HookWidget {
     useEffect(() {
       // The queue can clear a frame before Android's installed list refreshes.
       if (appState.status == AppCatalogStatus.installed) {
-        if (!reduced && pending.value == appState.entry.packageName) burst.forward(from: 0);
+        if (pending.value == appState.entry.packageName) {
+          unawaited(HapticFeedback.mediumImpact());
+          if (!reduced) burst.forward(from: 0);
+        }
         pending.value = null;
       } else if (appState.activeTask != null) {
         pending.value = appState.status == AppCatalogStatus.failed ? null : appState.entry.packageName;
@@ -223,6 +232,7 @@ class DetailPrimaryAction extends HookWidget {
         return TshopButton(
           label: 'Go to Publisher',
           focused: focused,
+          punchTick: punchTick,
           onPressed: onGoToPublisher,
         );
       case AppCatalogStatus.available:
@@ -244,6 +254,7 @@ class DetailPrimaryAction extends HookWidget {
           label: 'Install',
           sub: selectedVariant == null ? null : formatByteSize(selectedVariant.sizeBytes),
           focused: focused,
+          punchTick: punchTick,
           onPressed: onInstallOrUpdate,
         );
       case AppCatalogStatus.updateAvailable:
@@ -266,6 +277,7 @@ class DetailPrimaryAction extends HookWidget {
           label: 'Update',
           sub: targetVersion == null || targetVersion.isEmpty ? null : 'to $targetVersion',
           focused: focused,
+          punchTick: punchTick,
           onPressed: onInstallOrUpdate,
         );
       case AppCatalogStatus.installed:
@@ -273,6 +285,7 @@ class DetailPrimaryAction extends HookWidget {
           label: 'Open',
           tone: TshopButtonTone.open,
           focused: focused,
+          punchTick: punchTick,
           onPressed: onOpen,
         );
       case AppCatalogStatus.queued:
@@ -324,6 +337,7 @@ class DetailPrimaryAction extends HookWidget {
             label: 'Open Settings',
             tone: TshopButtonTone.retry,
             focused: focused,
+            punchTick: punchTick,
             onPressed: onOpenSettings,
           );
         }
@@ -332,6 +346,7 @@ class DetailPrimaryAction extends HookWidget {
             label: 'Uninstall existing app',
             tone: TshopButtonTone.retry,
             focused: focused,
+            punchTick: punchTick,
             onPressed: onUninstallOtherSource,
           );
         }
@@ -339,6 +354,7 @@ class DetailPrimaryAction extends HookWidget {
           label: 'Retry',
           tone: TshopButtonTone.retry,
           focused: focused,
+          punchTick: punchTick,
           onPressed: onRetry,
         );
       case AppCatalogStatus.otherSource:
@@ -346,6 +362,7 @@ class DetailPrimaryAction extends HookWidget {
           label: 'Installed from another source',
           tone: TshopButtonTone.quiet,
           focused: focused,
+          punchTick: punchTick,
           onPressed: onUninstallOtherSource,
         );
     }

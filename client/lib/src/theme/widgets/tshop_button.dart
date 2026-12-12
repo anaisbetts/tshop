@@ -36,6 +36,7 @@ class TshopButton extends StatelessWidget {
     this.tone = TshopButtonTone.primary,
     this.small = false,
     this.focused = false,
+    this.punchTick = 0,
     this.onPressed,
   });
 
@@ -56,6 +57,9 @@ class TshopButton extends StatelessWidget {
 
   /// Whether the d-pad cursor is on this button.
   final bool focused;
+
+  /// Increment to trigger a brief gamepad confirm punch.
+  final int punchTick;
 
   /// Called on tap / confirm. Ignored for [TshopButtonTone.disabled].
   final VoidCallback? onPressed;
@@ -117,6 +121,7 @@ class TshopButton extends StatelessWidget {
           onTap: enabled ? onPressed : null,
           radius: BorderRadius.circular(TshopMetrics.pillRadius),
           shadow: style.shadow,
+          punchTick: punchTick,
           child: Container(
             height: small ? 26 : 40,
             constraints: BoxConstraints(minWidth: small ? 0 : 132),

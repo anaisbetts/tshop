@@ -1,6 +1,8 @@
+import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' show ImageFilter;
 
+import 'package:flutter/services.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -96,16 +98,29 @@ class VariantChoiceDialog extends HookConsumerWidget {
       switch (action) {
         case GamepadAction.up:
           if (variants.isNotEmpty) {
-            selectedIndex.value = math.max(0, selectedIndex.value - 1);
+            final next = math.max(0, selectedIndex.value - 1);
+            if (next != selectedIndex.value) {
+              selectedIndex.value = next;
+              unawaited(HapticFeedback.selectionClick());
+            } else {
+              unawaited(HapticFeedback.lightImpact());
+            }
           }
         case GamepadAction.down:
           if (variants.isNotEmpty) {
-            selectedIndex.value = math.min(
+            final next = math.min(
               variants.length - 1,
               selectedIndex.value + 1,
             );
+            if (next != selectedIndex.value) {
+              selectedIndex.value = next;
+              unawaited(HapticFeedback.selectionClick());
+            } else {
+              unawaited(HapticFeedback.lightImpact());
+            }
           }
         case GamepadAction.confirm:
+          unawaited(HapticFeedback.lightImpact());
           trySelect(selectedIndex.value);
         case GamepadAction.back:
           onCancel();

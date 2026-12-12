@@ -4,6 +4,7 @@ import 'dart:ui' show lerpDouble;
 
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/foundation.dart' show listEquals;
+import 'package:flutter/services.dart';
 import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:go_router/go_router.dart';
@@ -337,6 +338,7 @@ class DetailPage extends HookConsumerWidget {
     }
 
     final scrollDuration = MediaQuery.disableAnimationsOf(context) ? Duration.zero : const Duration(milliseconds: 160);
+    final punchTick = useState<int>(0);
 
     void focusScreenshot(int index) {
       focus.value = DetailFocusScreenshot(index);
@@ -357,6 +359,7 @@ class DetailPage extends HookConsumerWidget {
         case GamepadAction.down:
           final currentOffset = pageScrollController.hasClients ? pageScrollController.offset : 0.0;
           if (focus.value is DetailFocusPrimaryAction && screenshots.isNotEmpty && currentOffset < screenshotsHiddenOffset) {
+            unawaited(HapticFeedback.selectionClick());
             focusScreenshot(0);
           } else {
             final target = _nudgeScroll(pageScrollController, _pageScrollStep, scrollDuration);
@@ -369,17 +372,32 @@ class DetailPage extends HookConsumerWidget {
           if (currentOffset > 0.5) {
             _nudgeScroll(pageScrollController, -_pageScrollStep, scrollDuration);
           } else if (focus.value is DetailFocusScreenshot) {
+            unawaited(HapticFeedback.selectionClick());
             focus.value = const DetailFocusPrimaryAction();
           }
         case GamepadAction.left:
           if (focus.value case DetailFocusScreenshot(:final index)) {
-            focusScreenshot(math.max(0, index - 1));
+            final next = math.max(0, index - 1);
+            if (next != index) {
+              unawaited(HapticFeedback.selectionClick());
+              focusScreenshot(next);
+            } else {
+              unawaited(HapticFeedback.lightImpact());
+            }
           }
         case GamepadAction.right:
           if (focus.value case DetailFocusScreenshot(:final index)) {
-            focusScreenshot(math.min(screenshots.length - 1, index + 1));
+            final next = math.min(screenshots.length - 1, index + 1);
+            if (next != index) {
+              unawaited(HapticFeedback.selectionClick());
+              focusScreenshot(next);
+            } else {
+              unawaited(HapticFeedback.lightImpact());
+            }
           }
         case GamepadAction.confirm:
+          punchTick.value++;
+          unawaited(HapticFeedback.lightImpact());
           switch (focus.value) {
             case DetailFocusPrimaryAction():
               activatePrimaryAction();
@@ -483,6 +501,7 @@ class DetailPage extends HookConsumerWidget {
                                 privacyMode: privacyMode,
                                 compact: compact,
                                 actionFocused: focus.value is DetailFocusPrimaryAction && !choosingVariant.value,
+                                punchTick: punchTick.value,
                                 unmetCapabilityLabels: unmetCapabilityLabels,
                                 cacheManager: cacheManager,
                                 onInstallOrUpdate: handleInstallOrUpdate,
@@ -495,28 +514,33 @@ class DetailPage extends HookConsumerWidget {
                               ),
                             ),
                             SliverToBoxAdapter(
-                              child: _CollapsibleScreenshotStrip(
-                                pageScrollController: pageScrollController,
-                                collapseExtent: collapseExtent,
-                                shotHeight: shotHeight,
-                                child: Padding(
-                                  padding: const EdgeInsets.only(
-                                    top: _screenshotStripTopPad,
-                                    bottom: _screenshotStripBottomPad,
-                                  ),
-                                  child: _DetailScreenshotStrip(
-                                    screenshots: screenshots,
-                                    focusedIndex: switch (focus.value) {
-                                      DetailFocusScreenshot(:final index) when !choosingVariant.value => index,
-                                      _ => null,
-                                    },
-                                    shotWidth: shotWidth,
-                                    controller: shotsScrollController,
-                                    cacheManager: cacheManager,
-                                    onHover: (index) => focus.value = DetailFocusScreenshot(
-                                      index,
+                              child: _DetailRouteReveal(
+                                start: 0.18,
+                                child: _CollapsibleScreenshotStrip(
+                                  pageScrollController: pageScrollController,
+                                  collapseExtent: collapseExtent,
+                                  shotHeight: shotHeight,
+                                  child: Padding(
+                                    padding: const EdgeInsets.only(
+                                      top: _screenshotStripTopPad,
+                                      bottom: _screenshotStripBottomPad,
                                     ),
-                                    onTap: openScreenshot,
+                                    child: _DetailScreenshotStrip(
+                                      packageName: packageName,
+                                      screenshots: screenshots,
+                                      focusedIndex: switch (focus.value) {
+                                        DetailFocusScreenshot(:final index) when !choosingVariant.value => index,
+                                        _ => null,
+                                      },
+                                      punchTick: punchTick.value,
+                                      shotWidth: shotWidth,
+                                      controller: shotsScrollController,
+                                      cacheManager: cacheManager,
+                                      onHover: (index) => focus.value = DetailFocusScreenshot(
+                                        index,
+                                      ),
+                                      onTap: openScreenshot,
+                                    ),
                                   ),
                                 ),
                               ),
@@ -529,10 +553,13 @@ class DetailPage extends HookConsumerWidget {
                                 24,
                               ),
                               sliver: SliverToBoxAdapter(
-                                child: _DetailCardsGrid(
-                                  appState: appState,
-                                  unmetCapabilityLabels: unmetCapabilityLabels,
-                                  compact: compact,
+                                child: _DetailRouteReveal(
+                                  start: 0.34,
+                                  child: _DetailCardsGrid(
+                                    appState: appState,
+                                    unmetCapabilityLabels: unmetCapabilityLabels,
+                                    compact: compact,
+                                  ),
                                 ),
                               ),
                             ),
@@ -597,6 +624,7 @@ class _DetailHeaderSliverDelegate extends SliverPersistentHeaderDelegate {
     required this.privacyMode,
     required this.compact,
     required this.actionFocused,
+    required this.punchTick,
     required this.unmetCapabilityLabels,
     required this.cacheManager,
     required this.onInstallOrUpdate,
@@ -615,6 +643,7 @@ class _DetailHeaderSliverDelegate extends SliverPersistentHeaderDelegate {
   final bool privacyMode;
   final bool compact;
   final bool actionFocused;
+  final int punchTick;
   final List<String> unmetCapabilityLabels;
   final BaseCacheManager cacheManager;
   final VoidCallback onInstallOrUpdate;
@@ -798,6 +827,7 @@ class _DetailHeaderSliverDelegate extends SliverPersistentHeaderDelegate {
       onGoToPublisher: onGoToPublisher,
       compact: compact,
       collapseProgress: t,
+      punchTick: punchTick,
     );
 
     final content = compact
@@ -985,6 +1015,7 @@ class _DetailHeaderSliverDelegate extends SliverPersistentHeaderDelegate {
         privacyMode != oldDelegate.privacyMode ||
         compact != oldDelegate.compact ||
         actionFocused != oldDelegate.actionFocused ||
+        punchTick != oldDelegate.punchTick ||
         !listEquals(unmetCapabilityLabels, oldDelegate.unmetCapabilityLabels) ||
         cacheManager != oldDelegate.cacheManager;
   }
@@ -1080,10 +1111,45 @@ class _CollapsibleScreenshotStrip extends StatelessWidget {
   }
 }
 
+class _DetailRouteReveal extends StatelessWidget {
+  const _DetailRouteReveal({
+    required this.start,
+    required this.child,
+  });
+
+  final double start;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final animation = ModalRoute.of(context)?.animation;
+    if (animation == null || MediaQuery.disableAnimationsOf(context)) {
+      return child;
+    }
+    return AnimatedBuilder(
+      animation: animation,
+      builder: (context, inner) {
+        final raw = ((animation.value - start) / (1 - start)).clamp(0.0, 1.0);
+        final t = Curves.easeOutCubic.transform(raw);
+        return Opacity(
+          opacity: t,
+          child: Transform.translate(
+            offset: Offset(0, 10 * (1 - t)),
+            child: inner,
+          ),
+        );
+      },
+      child: child,
+    );
+  }
+}
+
 class _DetailScreenshotStrip extends StatelessWidget {
   const _DetailScreenshotStrip({
+    required this.packageName,
     required this.screenshots,
     required this.focusedIndex,
+    required this.punchTick,
     required this.shotWidth,
     required this.controller,
     required this.cacheManager,
@@ -1091,8 +1157,10 @@ class _DetailScreenshotStrip extends StatelessWidget {
     required this.onTap,
   });
 
+  final String packageName;
   final List<CatalogScreenshot> screenshots;
   final int? focusedIndex;
+  final int punchTick;
   final double shotWidth;
   final ScrollController controller;
   final BaseCacheManager cacheManager;
@@ -1117,11 +1185,13 @@ class _DetailScreenshotStrip extends StatelessWidget {
               ? <Widget>[
                   for (var i = 0; i < screenshots.length; i++)
                     _ScreenshotThumb(
+                      packageName: packageName,
                       screenshot: screenshots[i],
                       index: i,
                       width: shotWidth,
                       height: shotHeight,
                       focused: focusedIndex == i,
+                      punchTick: punchTick,
                       cacheManager: cacheManager,
                       onHover: () => onHover(i),
                       onTap: () => onTap(i),
@@ -1142,21 +1212,25 @@ class _DetailScreenshotStrip extends StatelessWidget {
 
 class _ScreenshotThumb extends StatelessWidget {
   const _ScreenshotThumb({
+    required this.packageName,
     required this.screenshot,
     required this.index,
     required this.width,
     required this.height,
     required this.focused,
+    required this.punchTick,
     required this.cacheManager,
     required this.onHover,
     required this.onTap,
   });
 
+  final String packageName;
   final CatalogScreenshot screenshot;
   final int index;
   final double width;
   final double height;
   final bool focused;
+  final int punchTick;
   final BaseCacheManager cacheManager;
   final VoidCallback onHover;
   final VoidCallback onTap;
@@ -1185,18 +1259,24 @@ class _ScreenshotThumb extends StatelessWidget {
           radius: radius,
           shadow: tokens.cardShadow,
           glossy: true,
+          punchTick: punchTick,
           child: Container(
             width: width,
             height: height,
             decoration: BoxDecoration(color: Colors.black, borderRadius: radius),
             child: ClipRRect(
               borderRadius: radius,
-              child: CachedNetworkImage(
-                imageUrl: screenshot.thumbUrl,
-                cacheManager: cacheManager,
-                fit: BoxFit.cover,
-                placeholder: (context, url) => placeholder,
-                errorWidget: (context, url, error) => placeholder,
+              child: screenshotHero(
+                context,
+                packageName: packageName,
+                index: index,
+                child: CachedNetworkImage(
+                  imageUrl: screenshot.thumbUrl,
+                  cacheManager: cacheManager,
+                  fit: BoxFit.cover,
+                  placeholder: (context, url) => placeholder,
+                  errorWidget: (context, url, error) => placeholder,
+                ),
               ),
             ),
           ),

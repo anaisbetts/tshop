@@ -27,6 +27,37 @@ const List<String> _monthAbbreviations = <String>[
   'Dec',
 ];
 
+/// Shared-element [Hero] flying a screenshot thumbnail to and from fullscreen.
+Widget screenshotHero(
+  BuildContext context, {
+  required String packageName,
+  required int index,
+  required Widget child,
+  bool enabled = true,
+}) {
+  if (!enabled || MediaQuery.disableAnimationsOf(context)) return child;
+  return Hero(
+    tag: 'tshop-shot:$packageName:$index',
+    flightShuttleBuilder: (context, animation, direction, from, to) {
+      final source = direction == HeroFlightDirection.push ? from : to;
+      final shuttle = (source.widget as Hero).child;
+      return AnimatedBuilder(
+        animation: animation,
+        builder: (context, inner) {
+          final radius = BorderRadius.lerp(
+            BorderRadius.circular(12),
+            BorderRadius.zero,
+            animation.value,
+          )!;
+          return ClipRRect(borderRadius: radius, child: inner);
+        },
+        child: shuttle,
+      );
+    },
+    child: child,
+  );
+}
+
 /// Full-bleed hero banner at the top of the app detail screen.
 ///
 /// Renders [CatalogEntry.featureUrl] when available, or falls back to a

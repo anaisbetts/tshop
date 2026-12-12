@@ -10,6 +10,7 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:tshop/src/catalog/catalog_models.dart';
 import 'package:tshop/src/catalog/catalog_provider.dart';
+import 'package:tshop/src/features/detail/detail_art.dart';
 import 'package:tshop/src/images/app_image_cache.dart';
 import 'package:tshop/src/input/gamepad_action.dart';
 import 'package:tshop/src/input/gamepad_scope.dart';
@@ -101,7 +102,10 @@ class ScreenshotViewerPage extends HookConsumerWidget {
       if (shots.isEmpty) return;
       final from = target.value ?? activeIndex;
       final next = (from + step).clamp(0, shots.length - 1);
-      if (next != from) select(next);
+      if (next != from) {
+        unawaited(HapticFeedback.selectionClick());
+        select(next);
+      }
     }
 
     void goBack() {
@@ -168,23 +172,36 @@ class ScreenshotViewerPage extends HookConsumerWidget {
                       dragDevices: {...ScrollConfiguration.of(context).dragDevices, PointerDeviceKind.mouse},
                     ),
                     itemCount: shots.length,
-                    onPageChanged: (index) => selectedIndex.value = index,
+                    onPageChanged: (index) {
+                      if (selectedIndex.value != index) {
+                        selectedIndex.value = index;
+                      }
+                    },
                     itemBuilder: (context, index) => Semantics(
                       image: true,
                       label: '$appName screenshot ${index + 1}',
-                      child: CachedNetworkImage(
-                        key: ValueKey<String>(shots[index].fullUrl),
-                        imageUrl: shots[index].fullUrl,
-                        cacheManager: cacheManager,
-                        fadeInDuration: reduced ? Duration.zero : const Duration(milliseconds: 120),
-                        fadeOutDuration: reduced ? Duration.zero : const Duration(milliseconds: 120),
-                        fit: BoxFit.contain,
-                        placeholder: (context, url) => const SizedBox.shrink(),
-                        errorWidget: (context, url, error) => const Center(
-                          child: Icon(
-                            Icons.broken_image_outlined,
-                            color: Colors.white54,
-                            size: 40,
+                      child: HeroMode(
+                        enabled: !reduced && index == activeIndex,
+                        child: screenshotHero(
+                          context,
+                          packageName: packageName,
+                          index: index,
+                          enabled: !reduced && index == activeIndex,
+                          child: CachedNetworkImage(
+                            key: ValueKey<String>(shots[index].fullUrl),
+                            imageUrl: shots[index].fullUrl,
+                            cacheManager: cacheManager,
+                            fadeInDuration: reduced ? Duration.zero : const Duration(milliseconds: 120),
+                            fadeOutDuration: reduced ? Duration.zero : const Duration(milliseconds: 120),
+                            fit: BoxFit.contain,
+                            placeholder: (context, url) => const SizedBox.shrink(),
+                            errorWidget: (context, url, error) => const Center(
+                              child: Icon(
+                                Icons.broken_image_outlined,
+                                color: Colors.white54,
+                                size: 40,
+                              ),
+                            ),
                           ),
                         ),
                       ),

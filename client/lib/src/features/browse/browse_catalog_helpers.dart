@@ -568,6 +568,18 @@ LinearGradient parseTileBackdrop(CatalogTile tile) {
   return LinearGradient(begin: -direction, end: direction, colors: colors);
 }
 
+/// Returns the lead backdrop color from [tile] for subtle ambient wallpaper
+/// tinting, or `null` when no valid hex color is specified.
+Color? parseTileAmbientTint(CatalogTile tile) {
+  for (final raw in tile.backdropColors) {
+    final color = parseHexColor(raw);
+    if (color != null) {
+      return color;
+    }
+  }
+  return null;
+}
+
 /// Safely parses a CSS hex color string (`#RGB`, `#RRGGBB`, or `#AARRGGBB`)
 /// into a [Color], returning `null` when malformed.
 Color? parseHexColor(String value) {
